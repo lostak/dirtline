@@ -1,5 +1,6 @@
 // Renderer, sky, light and fog.
 import * as THREE from '../vendor/three.module.min.js';
+import { asksWhy } from './ready.js';
 import { setWeather } from './rain.js';
 import { CLOUD_AT, setClouds, driftClouds } from './cloudshade.js';
 import { CLOUD_SKY_GLSL, CLOUD_U, SKYC, fadeClouds, heaps } from './clouds.js';
@@ -26,6 +27,7 @@ installMatter();         // and what each surface makes of it: roughness, metal,
 installSkyLight();       // the sky's light by which way a surface faces, and the sky mirrored in what shines
 import { FARV } from './farview.js';
 import { SKYFIT } from './atmosphere.js';
+import { clock } from './clock.js';
 import { SKY_F, SKY_GLSL, Skies, means } from './sky.js';
 import { HAZE_LIT_GLSL, LOOK, SKY_SHOWN_GLSL, TONE } from './look.js';
 
@@ -146,7 +148,7 @@ export function baseFov(aspect) {
 // gold came out cream. Pale land and snow get less of it (src/eye.js Meter), or they would be white all over.
 export const LIGHTS = {
   day: { dir: [-0.45, 0.62, 0.64], sun: '#fff1dc', si: 1.55, up: 1.7, sky: 0.86, zen: '#3a5e9d', hor: '#c9d7e0', fog: 0.000045, hs: '#dfe9f3', hg: '#5b5040', hi: 1.25, exp: 1.05, cloud: 0.55, lit: 0, rays: 0.22, disc: 1, air: [38, 0.369] },
-  golden: { dir: [-0.78, 0.2, 0.6], sun: '#ffae5c', si: 4, up: 1.35, sky: 0.68, zen: '#3f6399', hor: '#f7b56e', mid: [0.04, 0.09, 0.09], fog: 0.00006, hs: '#d9d3d6', hg: '#7d5c3a', hi: 1.35, exp: 1.2, cloud: 0.45, lit: 0.3, rays: 0.6, mist: [0.0009, 90], disc: 1, air: [2.8, 0.28] },
+  golden: { dir: [-0.78, 0.2, 0.6], sun: '#ffc687', si: 3.6, up: 1.35, sky: 0.68, zen: '#3f6399', hor: '#f7b56e', mid: [0.04, 0.09, 0.09], fog: 0.00006, hs: '#d6d6dc', hg: '#7a614a', hi: 1.35, exp: 1.2, cloud: 0.45, lit: 0.3, rays: 0.6, mist: [0.0009, 90], disc: 1, air: [2.8, 0.28] },
   overcast: { dir: [-0.3, 0.85, 0.42], sun: '#e8eef2', si: 0.55, up: 1.6, zen: '#8d9aa6', hor: '#c4ccd2', fog: 0.00011, hs: '#e6ecf0', hg: '#5d5a52', hi: 1.75, exp: 1.0, cloud: 1.0, lit: 0.2, mist: [0.0016, 110], disc: 1 },
   // rain: low cloud, flat light, short visibility, wet ground and falling rain (wet/rain: see src/rain.js)
   rain: { dir: [-0.25, 0.9, 0.35], sun: '#d9e0e6', si: 0.32, up: 1.5, zen: '#68747f', hor: '#a1a9b0', fog: 0.00024, hs: '#cdd5dc', hg: '#45433e', hi: 1.6, exp: 1.05, cloud: 1.0, lit: 0.45, wet: 1, rain: 1, mist: [0.003, 140], disc: 1 },
@@ -156,13 +158,15 @@ export const LIGHTS = {
   // and the rider's helmet lamp (lamp: its strength, 0..1). night: the sky's night look (moon disc, dark clouds)
   night: { dir: [0.42, 0.62, 0.66], sun: '#a9bde6', si: 0.3, up: 1, zen: '#0c1633', hor: '#232c48', fog: 0.00007, hs: '#6079b0', hg: '#1c1d26', hi: 0.62, exp: 1.45, cloud: 0.3, lit: 1, rays: 0, mist: [0.0012, 80], disc: 1, night: 1, stars: 1, lamp: 1, phase: [1, 1] },
 };
+// lightning: how much brighter the picture is for a moment, by day and by night
+export const FLASH = [0.85, 3.2];
 // how much light falls on the land in a preset, against a clear day (sun x its share + sky x its share), 0.1..1
 export function lightLevelOf(L) {
   const D = LIGHTS.day, v = (L.si * 0.45 + L.hi * 0.55) / (D.si * 0.45 + D.hi * 0.55);
   return Math.max(0.1, Math.min(1, v));
 }
 export function createScene(canvas, { antialias = true } = {}) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias, powerPreference: 'high-performance', stencil: false });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias, powerPreference: 'high-performance', stencil: false }); renderer.debug.checkShaderErrors = asksWhy(globalThis.navigator, globalThis.location);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = TONE;
   renderer.toneMappingExposure = 1.05;
@@ -251,7 +255,7 @@ export function createScene(canvas, { antialias = true } = {}) {
   // draw the frame into target (null: the screen). farRoot: the world's far ring (drawn only when it's ready)
   function draw(target, farRoot) {
     renderer.setRenderTarget(target);
-    if (!farRoot || !farRoot.visible || !farRoot.children.length) { renderer.render(scene, camera); return false; }
+    if (!farRoot || !farRoot.visible || !farRoot.children.length) { range(0, SPLIT); renderer.render(scene, camera); range(0, 1); return false; }   // (the same share while the far view loads: src/ao.js and src/lastlook.js read distances from it)
     if (farRoot.parent !== farScene) farScene.add(farRoot);
     camera.updateMatrixWorld(); if (farRoot.userData.aim) farRoot.userData.aim(camera);
     farCam.matrixWorld.copy(camera.matrixWorld); farCam.matrixWorldInverse.copy(camera.matrixWorldInverse);
@@ -272,8 +276,8 @@ export function createScene(canvas, { antialias = true } = {}) {
   }
 
 
-  let cloudSky = 0.55, cloudsOn = true, lightName = 'day', lampLevel = 0, lightLevel = 1, baseExp = 1.05, eyeK = 1, lightK = 1;
-  const light0 = [1, 1]; let landUp = 1, landK = 1;
+  let cloudSky = 0.55, cloudsOn = true, lightName = 'day', lampLevel = 0, lightLevel = 1, baseExp = 1.05, eyeK = 1, lightK = 1, flashK = 1;
+  let dark = 0; const light0 = [1, 1]; let landUp = 1, landK = 1;
   function lightLand() { const k = 1 + (landUp - 1) * landK; sun.intensity = light0[0] * k; hemi.intensity = light0[1] * k; }
   // the sky's colours where one has to do for all of it: the clouds', the water's, the fog's
   const skies = new Skies(); let skyT = 0;
@@ -291,7 +295,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     skies.set(L, shown(L.hor), shown(L.zen), L.mid || [0, 0, 0]); scene.fog.density = L.fog; skyNow();
     hemi.color.set(L.hs); hemi.groundColor.set(L.hg);
     lightLand();
-    baseExp = L.exp; renderer.toneMappingExposure = baseExp * eyeK * lightK;
+    baseExp = L.exp; dark = L.night || 0; renderer.toneMappingExposure = baseExp * eyeK * lightK * flashK;
     sky.material.uniforms.cloud.value = (L.cloud ?? 0.5) + (L.rain ? SKYC.RAIN : 0); CLOUD_U.volK.value.z = 1 - THREE.MathUtils.smoothstep(L.cloud ?? 0.5, ...SKYC.DECK);
     cloudSky = L.cloud ?? 0.5; setClouds(cloudSky, cloudsOn, sunDir.toArray()); lightSky();
     windowLight.value = L.lit || 0; nightTime.value = L.night || 0;
@@ -308,9 +312,11 @@ export function createScene(canvas, { antialias = true } = {}) {
   return {
     renderer, scene, camera, sky, sun, sunDir, hemi, setLight, turnStars, LIGHTS, draw, passes, farScene, farCam,
     // the eye's adjustment to the shade (src/eye.js), on top of the preset's exposure
-    setEye(k) { eyeK = k; renderer.toneMappingExposure = baseExp * k * lightK; },
+    setEye(k) { eyeK = k; renderer.toneMappingExposure = baseExp * k * lightK * flashK; },
+    // lightning (src/storm.js), 0 .. 1: more of it by night
+    setFlash(v) { const k = 1 + v * (FLASH[0] + (FLASH[1] - FLASH[0]) * dark); if (k === flashK) return; flashK = k; renderer.toneMappingExposure = baseExp * eyeK * lightK * k; },
     // the picture brighter or darker, as the player likes it
-    setBright(k) { lightK = k; renderer.toneMappingExposure = baseExp * eyeK * k; },
+    setBright(k) { lightK = k; renderer.toneMappingExposure = baseExp * eyeK * k * flashK; },
     get eye() { return eyeK; },
     // how much of the land's extra light it gets here, 0..1 (src/eye.js Meter)
     setLand(k) { if (Math.abs(k - landK) > 1e-4) { landK = k; lightLand(); } },
@@ -323,14 +329,15 @@ export function createScene(canvas, { antialias = true } = {}) {
     setShadows(on) { renderer.shadowMap.enabled = on; sun.castShadow = on; },
     // cloud shadows drift with the wind; on: the quality has them (not on Low)
     drift(dt, on) { if (on !== cloudsOn) { cloudsOn = on; setClouds(cloudSky, on); } driftClouds(dt); },
-    follow(p) { const now = performance.now(), dt = Math.min(0.1, (now - skyT) / 1000); skyT = now; if (skies.tick(dt, p.y, () => performance.now())) { skyNow(); if ((litT += dt) > SKYLIGHT.EVERY) { litT = 0; lightSky(); } } fadeClouds(); sky.material.uniforms.time.value = performance.now() / 1000; sky.position.set(p.x, 0, p.z); showStars(sky.material.uniforms, sky.position, sunDir, this.ratio || renderer.getPixelRatio()); sun.target.position.set(p.x, p.y, p.z); sun.position.set(p.x + sunDir.x * 80, p.y + sunDir.y * 80, p.z + sunDir.z * 80); },
+    follow(p) { const now = clock.now(), dt = Math.min(0.1, (now - skyT) / 1000); skyT = now; if (skies.tick(dt, p.y, () => performance.now())) { skyNow(); if ((litT += dt) > SKYLIGHT.EVERY) { litT = 0; lightSky(); } } fadeClouds(); sky.material.uniforms.time.value = clock.now() / 1000; sky.position.set(p.x, 0, p.z); showStars(sky.material.uniforms, sky.position, sunDir, this.ratio || renderer.getPixelRatio()); sun.target.position.set(p.x, p.y, p.z); sun.position.set(p.x + sunDir.x * 80, p.y + sunDir.y * 80, p.z + sunDir.z * 80); },
     // the clouds of fair weather, a little more of the next picture of them a frame (src/cloudmarch.js). p: where you are; under a closed lid there are none
-    march(p, yaw, tier, dt) { return cloudSky < SKYC.DECK[1] && cloudSky > 0 && heaps.tend(renderer, { x: p.x + CLOUD_AT.x, z: p.z + CLOUD_AT.z, sun: sunDir, edge: CLOUD_AT.edge, time: performance.now() / 1000, yaw, tier }, dt); },
+    march(p, yaw, tier, dt) { return cloudSky < SKYC.DECK[1] && cloudSky > 0 && heaps.tend(renderer, { x: p.x + CLOUD_AT.x, z: p.z + CLOUD_AT.z, sun: sunDir, edge: CLOUD_AT.edge, time: clock.now() / 1000, yaw, tier }, dt); },
     // the browser gave the graphics back after a crash (src/regain.js): three.js has a new shadow map by then, and the clouds' pictures are empty
     lost() { near = 0; far = 1; wholeShadows(); heaps.lost(); },
+    size: null,                           // [w, h] pixels: a picture of its own size instead of the screen's (a film: src/filming.js)
     resize(dprCap) {
-      const w = innerWidth, h = innerHeight;
-      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, dprCap));
+      const [w, h] = this.size || [innerWidth, innerHeight];
+      renderer.setPixelRatio(this.size ? 1 : Math.min(devicePixelRatio || 1, dprCap));
       renderer.setSize(w, h, false);
       camera.aspect = w / h; camera.fov = baseFov(w / h); camera.updateProjectionMatrix();
     },

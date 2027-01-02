@@ -42,7 +42,7 @@ async function visit(ctx, log) {
     const d = window.__dirtline, marks = {};
     for (const e of performance.getEntriesByType('mark')) if (e.name.startsWith('dl:')) marks[e.name.slice(3)] = Math.round(e.startTime);
     const sent = performance.getEntriesByType('resource').filter((e) => /terrarium\/14|data\/trails/.test(e.name)).map((e) => e.startTime).sort((a, b) => a - b);
-    return { marks, sent, dressed: d.world.dressedNear(d.bike.p.x, d.bike.p.z, 150), planned: d.world.index.map.constructor.name === 'Cells', maplibre: !!window.maplibregl };
+    return { marks, sent, dressed: d.world.dressedNear(d.bike.p.x, d.bike.p.z, 150), planned: d.world.index.map.constructor.name === 'Cells', kept: !!d.world.planned.kept, sum: [d.world.trails.length, d.world.featureList.length, d.world.ladders.length, d.world.mapped.length, Math.round(d.bike.p.x * 100), Math.round(d.bike.p.z * 100)], maplibre: !!window.maplibregl };
   });
   return { page, cdp, ...m };
 }
@@ -125,6 +125,8 @@ try {
   }));
   const cached = await first.page.evaluate(async () => (await (await caches.open('dirtline-tiles-v1')).keys()).map((r) => r.url).filter((u) => u.includes('/terrarium/')));
   assert.ok(cached.length >= 9, `${cached.length} terrain tiles kept`);
+  // (and what the park was worked out to is put away a few seconds into the ride: src/plankeep.js)
+  assert.equal(first.kept, false); await first.page.waitForFunction(async () => (await (await (await import('./src/plankeep.js')).shelf()).list()).length === 1, null, { timeout: 60000 });
   await first.page.close();
   log.reqs = [];
   const second = await visit(ctx, log);
@@ -133,6 +135,7 @@ try {
   const own = log.reqs.filter((r) => r.url.startsWith(origin) && !/\/sw\.js$|\/src\/swcore\.js$/.test(r.url));
   assert.deepEqual(own.map((r) => r.url.replace(origin, '')), [], 'every game file from the snapshot');
   console.log('second visit', JSON.stringify(second.marks), `${log.reqs.length} requests, ${terr2.length} terrain from the network (${cached.length} cached)`);
+  assert.ok(second.planned && second.kept, 'its trails were not worked out a second time'); assert.deepEqual(second.sum, first.sum, 'and they are the same ones, with the start in the same spot');
   assert.equal(again.length, 0, 'no cached terrain tile is downloaded again');
   // Riding is network-bound only on the first visit. The area setup after the ground gate (trail prep, tile meshes,
   // dressing: ~1-2 s of CPU under the throttle) overlaps the terrain download the first time; with the terrain

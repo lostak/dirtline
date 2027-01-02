@@ -1,4 +1,4 @@
-// Three bikes (src/bikes.js): the trail bike rides as it always has, the others are better and worse where they say they are,
+// The bikes (src/bikes.js; the electric one's motor: tests/emotor.accuracy.test.js): the trail bike rides as it always has, the others are better and worse where they say they are,
 // each looks like what it is, and friends see which one you are on.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,9 +27,10 @@ test('each is better at what it says: pedalling, rough ground, hops, spins, land
   assert.ok(high('jump') > high('trail') * 1.2 && high('trail') > high('dh') * 1.15);
   const spin = (kind) => { const b = newBike(0, 0, 0, 0, kind); b.p.y = 30; b.grounded = false; b.air = { t: 0, spin: 0, flip: 0, whip: 0, whipMax: 0, y0: 30, maxY: 30, hop: false, pitchV: 0, spinV: 0, lock: false, scrub: 0 }; for (let i = 0; i < 120; i++) step(flat, b, { ...still, steer: 1 }, DT); return b.air.spin; };
   assert.ok(spin('jump') > spin('trail') * 1.1 && spin('trail') > spin('dh') * 1.1);
+  assert.ok(high('electric') < high('trail') && high('electric') < high('dh') && spin('electric') < spin('trail'), 'the motor and its battery are weight');
   // dropped from the same height: the downhill bike rides it out
   const drop = (kind, y) => { const b = newBike(0, y, 0, 0, kind); b.grounded = false; b.v.z = -14; b.air = { t: 0, spin: 0, flip: 0, whip: 0, whipMax: 0, y0: y, maxY: y, hop: false, pitchV: 0, spinV: 0, lock: false, scrub: 0 }; b.pitch = 0; for (let i = 0; i < 400; i++) for (const e of step(flat, b, still, DT)) if (e.type === 'land' || e.type === 'crash') return e.type; return null; };
-  assert.deepEqual(BIKE_IDS.map((k) => drop(k, 7.5)), ['crash', 'land', 'crash']); assert.deepEqual(BIKE_IDS.map((k) => drop(k, 5.5)), ['land', 'land', 'crash']); assert.deepEqual(BIKE_IDS.map((k) => drop(k, 2)), ['land', 'land', 'land']);
+  assert.deepEqual(BIKE_IDS.map((k) => drop(k, 7.5)), ['crash', 'land', 'crash', 'crash']); assert.deepEqual(BIKE_IDS.map((k) => drop(k, 5.5)), ['land', 'land', 'crash', 'land']); assert.deepEqual(BIKE_IDS.map((k) => drop(k, 2)), ['land', 'land', 'land', 'land']);
 });
 
 test('the springs stay inside their travel, and a dirt jumper has none at the back', () => {
@@ -41,12 +42,12 @@ test('the springs stay inside their travel, and a dirt jumper has none at the ba
 });
 
 test('the bars in the garage say what the numbers do', () => {
-  const at = (id) => Object.fromEntries(ratings(id)); for (const id of BIKE_IDS) for (const [what, n] of ratings(id)) assert.ok(Number.isInteger(n) && n >= 1 && n <= 5, `${id} ${what} ${n}`);
-  assert.ok(at('dh')['Rough ground'] > at('trail')['Rough ground'] && at('trail')['Rough ground'] > at('jump')['Rough ground']); assert.ok(at('trail').Pedalling > at('dh').Pedalling); assert.ok(at('jump')['Jumps and tricks'] > at('trail')['Jumps and tricks'] && at('trail')['Jumps and tricks'] > at('dh')['Jumps and tricks']); assert.ok(at('dh')['Hard landings'] > at('jump')['Hard landings']);
+  const at = (id) => Object.fromEntries(ratings(id)); for (const id of BIKE_IDS) for (const [what, n] of ratings(id)) assert.ok(Number.isInteger(n) && n >= 1 && n <= 10, `${id} ${what} ${n}`);
+  assert.ok(at('dh')['Rough ground'] > at('trail')['Rough ground'] && at('trail')['Rough ground'] > at('jump')['Rough ground']); assert.ok(at('trail').Pedalling > at('dh').Pedalling); assert.ok(at('electric').Climbing === 10 && at('trail').Climbing > at('dh').Climbing && at('trail').Climbing > at('jump').Climbing); assert.ok(at('jump')['Jumps and tricks'] > at('trail')['Jumps and tricks'] && at('trail')['Jumps and tricks'] > at('dh')['Jumps and tricks']); assert.ok(at('dh')['Hard landings'] > at('jump')['Hard landings']);
   assert.equal(bikeCards('dh').match(/aria-checked="true" data-bike="(\w+)"/)[1], 'dh'); assert.equal(bikeCards('nope').match(/aria-checked="true" data-bike="(\w+)"/)[1], 'trail');
 });
 
-test('three shapes, the same height on the ground and the same places to hold and stand on; each built once', () => {
+test('their own shapes, the same height on the ground and the same places to hold and stand on; each built once', () => {
   for (const k of BIKE_IDS) {
     const T = TYRES[k], P = bikeParts(k); assert.ok(Math.abs(T.R + T.r + T.KNOB - 0.386) < 1e-9, k); assert.ok(T.R - T.r > 0.283 && T.R - T.r < 0.306, `${k}: the tyre sits on the rim`); assert.equal(bikeParts(k), P);
     const A = buildRider({ bike: k }), B = buildRider({ bike: k }); assert.equal(A.userData.whole.geometry, B.userData.whole.geometry); poseRider(A, { susp: 0.05 }); A.updateMatrixWorld(true);

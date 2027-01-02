@@ -120,7 +120,7 @@ test('points, words, the wire and the game of B-I-K-E know them all', () => {
     const ev = land({ bars, tails, sup, noh, whip, airtime: 1.4 }), back = unpackTrick(JSON.parse(JSON.stringify(packTrick(ev)))); assert.deepEqual(describeLanding(back), describeLanding(ev)); assert.equal(trickPoints(back), trickPoints(ev));
     assert.ok(matches(packTrick(ev), ev)); if (bars) assert.ok(!matches(packTrick(ev), { ...ev, bars: bars - 1 })); if (sup) assert.ok(!matches(packTrick(ev), { ...ev, sup: false, scrub: true }));
   }
-  assert.equal(unpackTrick([0, 0, 12, 12, 1]), null, 'a manual in the air'); assert.equal(unpackTrick([0, 0, 512, 12, 1]), null); assert.equal(unpackTrick([0, 0, 4, 30, 1]).manual, true);
+  assert.equal(unpackTrick([0, 0, 12, 12, 1]), null, 'a manual in the air'); assert.equal(unpackTrick([0, 0, 513, 12, 1]), null); assert.equal(unpackTrick([0, 0, 512, 12, 1]).wall, true, 'a wall ride: tests/wallride.accuracy.test.js'); assert.equal(unpackTrick([0, 0, 4, 30, 1]).manual, true);
   assert.ok(TRICKS.POINTS.tail > TRICKS.POINTS.bars);
 });
 

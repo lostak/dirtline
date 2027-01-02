@@ -230,7 +230,7 @@ test('turning lays the grass out again, standing still does not; looking straigh
   const down = grown('medium', meadow(), lookAt(0, { pitch: -1.45 })); assert.equal(down.mesh.count, grown('medium').mesh.count);
 });
 
-test('the game hands the grass its camera', async () => { const { readFile } = await import('node:fs/promises'); assert.ok((await readFile(new URL('../src/main.js', import.meta.url), 'utf8')).includes('grass.update(world, S.camera.position.x, S.camera.position.z, 2.5, S.camera);')); });
+test('the game hands the grass its camera', async () => { const { readFile } = await import('node:fs/promises'); assert.ok((await readFile(new URL('../src/main.js', import.meta.url), 'utf8')).includes('grass.update(world, S.camera.position.x, S.camera.position.z, 2.5 * B, S.camera);')); });
 
 test('phones get a sward too: at least one and a half times the old tufts, for no more flowers and few triangles', () => {
   const g = grown('low'), tris = (m) => m.count * (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3, area = Math.PI * RINGS.low.R ** 2;
@@ -394,4 +394,11 @@ test('a tile that is woods all over: its ground has the green of its own crowns,
   // whatever the open land is like whose colour the photo gives for it
   const green = (k) => { let r = 0, v = 0, m = 0; for (let i = 0; i < k.n; i++) if (Math.abs(k.mat[i * 16 + 14] - 40) < 2.4) { r += k.col[i * 3]; v += k.col[i * 3 + 1]; m++; } assert.ok(m > 20); return v / r; }, tan = { coverAt: () => [110, 107, 75] }, wood = green(grass(tan)), open = green(grass({ ...tan, canopyAt: () => 0 }));
   assert.ok(wood > 1.1 && wood > open * 1.15, `${wood} in the woods, ${open} in the open`);
+});
+import { stubbleAt } from '../src/grass.js';
+import { SNOW as DEEP } from '../src/winter.js';
+test('out of deep snow single dry stalks stick out, in drifts of them, and no tussock lies on it; as many as the share says', () => {
+  const G = new Grass(new THREE.Scene()), shade = (m) => { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; m.onBeforeCompile(sh); return sh.vertexShader; }, near = shade(G.mat), far = shade(G.beyond.mat);
+  assert.ok(near.includes('if (sod.z > 0.5) transformed *= 1.0 - wetP.w;') && !far.includes('sod.z')); for (const v of [near, far]) { const k = v.match(/< ([\d.]+) \* smoothstep\(0\.35, 0\.85, 0\.5 \+ 0\.25 \* \(sin\(instanceMatrix\[3\]\.x \* 0\.31 \+ 1\.7 \* sin\(instanceMatrix\[3\]\.z \* 0\.17\)\)/); assert.ok(k); assert.ok(Math.abs(Number(k[1]) - DEEP.GRASS.KEEP * 2) < 1e-3); }
+  let s = 0, n = 0, none = 0, top = 0; for (let x = -900; x < 900; x += 3.7) for (let z = -900; z < 900; z += 4.1) { const k = stubbleAt(x, z); assert.ok(k >= 0 && k <= DEEP.GRASS.KEEP * 2 + 1e-9); s += k; n++; if (k < 0.02) none++; top = Math.max(top, k); } assert.ok(Math.abs(s / n / DEEP.GRASS.KEEP - 0.85) < 0.25, `${s / n} of ${DEEP.GRASS.KEEP}`); assert.ok(none / n > 0.15 && none / n < 0.5, `${none / n}`); assert.ok(top > DEEP.GRASS.KEEP * 1.9);
 });

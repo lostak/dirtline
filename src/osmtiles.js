@@ -62,7 +62,7 @@ export function omtTags(t) {
   // footways only when somebody marked them for bikes (same rule as the Overpass query)
   if (sub === 'footway' && t.mtb_scale == null && !/^(yes|designated|permissive|customers)$/.test(t.bicycle || '')) return null;
   if (t.indoor === 1 || t.brunnel === 'tunnel') return null;
-  return clean({ highway: sub, 'mtb:scale': t.mtb_scale, bicycle: t.bicycle, oneway: t.oneway === 1 ? 'yes' : null });
+  return clean({ highway: sub, 'mtb:scale': t.mtb_scale, bicycle: t.bicycle, oneway: t.oneway === 1 ? 'yes' : null, ...(sub === 'cycleway' && { surface: t.surface, foot: t.foot === 'no' ? 'no' : null, access: t.access === 'no' ? 'no' : null }) });   // (what tells a bike park's line from a valley's cycle path: src/trails.js isLine)
 }
 const clean = (o) => { for (const k of Object.keys(o)) if (o[k] == null || o[k] === '') delete o[k]; else o[k] = String(o[k]); return o; };
 

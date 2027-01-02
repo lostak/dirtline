@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CROWD, planCrowd, settle, roomFor, watch, neckOf, folkMaterial, PER, Crowd } from '../src/crowd.js';
-import { POSES, RIDE, STRIDE, MM, packFolk, unpackFolk } from '../src/folk.js';
+import { CROWD, planCrowd, settle, roomFor, watch, neckOf, folkMaterial, PER, Crowd, NO_BIKE, shapeOf } from '../src/crowd.js';
+import { bakeFolk, bakeClose } from '../scripts/bake-folk.mjs';
+import { POSES, RIDE, CLOSE, STRIDE, MM, packFolk, unpackFolk } from '../src/folk.js';
 import { CALL, callGain } from '../src/sound.js';
 
 const near = (a, b, e, m) => assert.ok(Math.abs(a - b) <= e, `${m || ''} ${a} vs ${b}`), angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -71,6 +72,29 @@ test('the bodies: whole, the right size, on the ground, light enough for a phone
   });
 });
 
+const near2 = readFileSync(new URL('../data/folk-close.bin', import.meta.url)), C = unpackFolk(near2.buffer.slice(near2.byteOffset, near2.byteOffset + near2.length));
+test('a step away they are as finely made as you are: fetched then, read one at a time, in the same place as the plainer shape', () => {
+  assert.equal(C.length, POSES.length); assert.ok(near2.length < 1.35e6); const buf = near2.buffer.slice(near2.byteOffset, near2.byteOffset + near2.length);
+  C.forEach((g, i) => {
+    const pose = POSES[i], T = g.index.length / 3; assert.ok(T > 2 * F[i].index.length / 3 && T < 19500, `${pose}: ${T} triangles`); assert.ok(g.index.every((k) => k < g.n));
+    const one = unpackFolk(buf, i); assert.deepEqual(one.map((x) => !!x), POSES.map((_, k) => k === i)); assert.deepEqual(one[i].position, g.position); assert.deepEqual(one[i].index, g.index);
+    // going from one shape to the other moves nobody: the same box round them, the same neck to turn on
+    for (const k of ['position', 'cheer']) for (let a = 0; a < 3; a++) { const of = (P) => { let lo = 9, hi = -9; for (let j = a; j < P.length; j += 3) { lo = Math.min(lo, P[j]); hi = Math.max(hi, P[j]); } return [lo, hi]; }, [p, q] = [of(g[k]), of(F[i][k])]; near(p[0], q[0], 0.05, `${pose} ${k} ${a}`); near(p[1], q[1], 0.05, `${pose} ${k} ${a}`); }
+    neckOf(g).flat().forEach((v, k) => near(v, neckOf(F[i]).flat()[k], 0.03, 'neck'));
+    for (const t of [1, 2, 3]) assert.ok(g.part.some((v, k) => k % 4 === 0 && v === t), `${pose}: something in each of the three colours of a kit`);
+  });
+  for (const q of ['low', 'medium', 'high'].map((k) => CROWD[k])) { assert.ok(q.CLOSE < q.NEAR && CROWD.FETCH > q.CLOSE + 30); assert.equal(shapeOf('film', q.CLOSE + 0.1, q), 1); assert.equal(shapeOf('film', q.NEAR, q), 1 + POSES.length); assert.equal(shapeOf('ride', 1, q), RIDE); }
+  assert.equal(shapeOf('sit', 2, CROWD.high), CLOSE + 2); assert.equal(shapeOf('sit', 2, CROWD.low), 2, 'the slowest devices do without');
+});
+
+test('the baked people are today\'s rider: bake them again (node scripts/bake-folk.mjs) when the rider or the bike changes', () => {
+  for (const [baked, file, name] of [[bakeFolk(), F, 'folk.bin'], [bakeClose(), C, 'folk-close.bin']]) baked.forEach((g, i) => {
+    near(file[i].n / g.verts.length, 1, 0.01, `${name} ${i}: corners`); near(file[i].index.length / g.idx.length, 1, 0.01, `${name} ${i}: triangles`);
+    const mid = (n, at) => [0, 1, 2].map((a) => { let s = 0; for (let k = 0; k < n; k++) s += at(k, a); return s / n; });
+    mid(file[i].n, (k, a) => file[i].position[k * 3 + a]).forEach((v, a) => near(v, mid(g.verts.length, (k, b) => g.verts[k].p[b])[a], 0.003, `${name} ${i}: where it is`)); mid(file[i].n, (k, a) => Math.sqrt(file[i].color[k * 3 + a])).forEach((v, a) => near(v, mid(g.verts.length, (k, b) => Math.sqrt(Math.min(4, g.verts[k].c[b])))[a], 0.01, `${name} ${i}: colours`));
+  });
+});
+
 test('somebody riding past: one light shape, upright and crouched, wheels on the ground and feet on the pedals', () => {
   const g = F[RIDE], T = g.index.length / 3; assert.ok(T > 1000 && T < 5200, `${T} triangles`); assert.ok(g.index.every((k) => k < g.n));
   const lo = [9, 9, 9], hi = [-9, -9, -9], wheels = []; let top = -9; for (let k = 0; k < g.n; k++) { for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], g.position[k * 3 + i]); hi[i] = Math.max(hi[i], g.position[k * 3 + i]); } top = Math.max(top, g.cheer[k * 3 + 1]); if (g.position[k * 3 + 1] < 0.1) wheels.push(g.position[k * 3 + 2]); }
@@ -78,13 +102,21 @@ test('somebody riding past: one light shape, upright and crouched, wheels on the
   assert.ok(top < hi[1] - 0.05, 'lower when crouched'); near(Math.max(...wheels) - Math.min(...wheels), 1.18 + 0.5, 0.1, 'both wheels, a wheelbase apart');
 });
 
+test('on the judges\' stand without a bike: what lies to the right of whoever films is the bike, whole, and nothing of their own', () => {
+  for (const [name, file] of [['plain', 'folk'], ['near', 'folk-close']]) {
+    const b = readFileSync(new URL(`../data/${file}.bin`, import.meta.url)), F = unpackFolk(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); for (const k of name === 'plain' ? [1, 1 + POSES.length] : [1]) {
+      const g = F[k], right = (i) => g.position[i * 3] > NO_BIKE; for (let t = 0; t < g.index.length; t += 3) assert.ok(right(g.index[t]) === right(g.index[t + 1]) && right(g.index[t]) === right(g.index[t + 2]), 'no face torn in two');
+      let high = 0, own = 0; for (let i = 0; i < g.n; i++) { if (right(i)) { high = Math.max(high, g.position[i * 3 + 1]); assert.equal(g.part[i * 4 + 1], 0, 'no part of a head'); } else own = Math.max(own, g.position[i * 3 + 1]); } assert.ok(high < 1.1 && own > 1.6, `${high.toFixed(2)} ${own.toFixed(2)}`);
+    }
+  }
+});
 test('the file: what is packed comes out again', () => {
   const v = { p: [0.5, 1.25, -0.75], q: [1, 2, -1], n: [0, 1, 0], m: [0, 0, -1], c: [0.25, 1, 2], tint: 2, head: 1 }, o = { ...v, tint: 0, head: 0, p: [0, 0, 0] }, b = packFolk([{ verts: [v, o, o], idx: [0, 1, 2] }, { verts: [o], idx: [0, 0, 0] }]), [g, h] = unpackFolk(b.buffer);
   assert.equal(b.length, 4 + 8 + 3 * STRIDE + 8 + 8 + STRIDE + 8); v.p.forEach((x, i) => near(g.position[i], x, MM)); v.q.forEach((x, i) => near(g.cheer[i], x, MM)); v.c.forEach((x, i) => near(g.color[i], x, 0.03)); assert.deepEqual([...g.normal.slice(0, 3), ...g.cheerNormal.slice(0, 3)], [0, 127, 0, 0, 0, -127]); assert.deepEqual([...g.part.slice(0, 2), ...g.index], [2, 1, 0, 1, 2]); assert.equal(h.n, 1);
 });
 
 test('drawing them: the shader has all its parts, and nothing is left behind when a mountain is left', () => {
-  const m = folkMaterial({ value: 0 }, [[0, -0.1], [0, 0]]); assert.ok(m.customProgramCacheKey().includes('crowd')); assert.deepEqual(Object.keys(PER), ['at', 'pose', 'lie', 'kitA', 'kitB', 'kitC']);
+  const m = folkMaterial({ value: 0 }, [[0, -0.1], [0, 0]]); assert.ok(m.customProgramCacheKey().includes('crowd')); assert.equal(m.customProgramCacheKey(), folkMaterial({ value: 0 }, [[1, 1], [2, 2]]).customProgramCacheKey(), 'one program for all of them'); assert.deepEqual(Object.keys(PER), ['at', 'pose', 'lie', 'kitA', 'kitB', 'kitC']);
   const scene = { add() {}, remove() {} }, c = new Crowd(scene, { value: null }); c.setQuality('low'); c.meet([]); c.update(0.016, null, { x: 0, z: 0 }, []); c.reset(); assert.equal(c.runs, null); assert.equal(c.count, 0);
   assert.ok(CROWD.low.R < CROWD.medium.R && CROWD.medium.R < CROWD.high.R && CROWD.low.MAX < CROWD.high.MAX);
   assert.ok(callGain('cheer', 10) === CALL.cheer.vol && callGain('cheer', 100) < CALL.cheer.vol / 3);

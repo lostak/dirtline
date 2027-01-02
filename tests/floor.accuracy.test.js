@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FLOOR, paintFloor } from '../src/floor-paint.js';
-import { LYING, LITTER, LITTER_K, LITTER_MAP, GRAIN_MAP, RAGGED, ragged, leavesLie, floorOf } from '../src/groundcover.js';
+import { LYING, LITTER, LITTER_K, LITTER_MAP, GRAIN_MAP, RAGGED, ragged, leavesLie, floorOf, MOSSY, DAMP_U, mossy, mossShare } from '../src/groundcover.js';
 import { UNDER, SUNLIT, underTrees, seenHere, Grass } from '../src/grass.js';
 
 const N = FLOOR.SIZE, px = paintFloor(), ch = (c) => { const o = new Float32Array(N * N); for (let i = 0; i < N * N; i++) o[i] = px[i * 4 + c] / 255; return o; }, mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -56,4 +56,11 @@ test('grass stands along a trail through the woods, also where the whole tile is
   const woods = count(world(null, [70, 78, 52])); assert.ok(woods.n > 60, `${woods.n} tufts`); assert.ok(woods.by > woods.off * 1.8, `by the trail ${woods.by}, among the trees ${woods.off} a m of it`);
   assert.equal(count(world(null, [200, 200, 205])).n, 0, 'rock and snow stay bare'); assert.equal(count(world(null, null)).n, 0);
   const later = count(world(undefined, [70, 78, 52])); assert.equal(later.n, 0); assert.ok(later.incomplete, 'its photo is not in yet: asked again');
+});
+
+test('a wood floor is as wet as its climate: half moss and dark on a rain coast, dry and pale in the Rockies, and as it was in between', () => {
+  const share = (moss) => { mossy(moss); let s = 0, k = 0; for (let dn = 0.2; dn <= 0.8; dn += 0.01) for (let lies = 0.2; lies <= 0.8; lies += 0.02) { s += mossShare(dn, lies); k++; } return s / k; };
+  const coast = share(1), alps = share(0.72), rockies = share(0.16); assert.ok(coast > alps * 1.8 && alps > rockies * 2, `${coast.toFixed(2)} ${alps.toFixed(2)} ${rockies.toFixed(2)}`); assert.ok(coast < 0.55);
+  mossy(1); assert.equal(DAMP_U.value, 1); assert.equal(mossShare(0.9, 0.5), 0); assert.ok(mossShare(0.3, 0.2) > 0.89);
+  for (const v of [MOSSY.UP[0].toFixed(2), MOSSY.UP[1].toFixed(2), `upK + ${MOSSY.BAND.toFixed(2)}, dn`, `- 0.5) * ${MOSSY.BARE.toFixed(2)}`, `${MOSSY.DAMP.toFixed(2)} * mossK`, `duff *= 1.0 - ${MOSSY.DARK.toFixed(2)} * mossK * (1.0 - leaf)`]) assert.ok(LITTER_MAP.includes(v), v);
 });

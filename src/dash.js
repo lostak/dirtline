@@ -107,7 +107,7 @@ export function dashWords(s, me, name) {
     if (alone && mine && !(s.win === me && mine[1] > s.b * 10)) return !there(mine) ? 'Not there this time' : s.win === me ? `${dashTime(mine[1])}: ${((s.b * 10 - mine[1]) / 100).toFixed(1)} s to spare` : `${dashTime(mine[1])}. The time to beat was ${dashTime(s.b * 10)}`;
     return !s.win ? 'Nobody got there' : s.win === me ? `You were there first${T.length > 1 ? ` by ${((T[1][1] - T[0][1]) / 100).toFixed(1)} s` : ''}!` : `${name(s.win)} was there first`;
   }
-  if (!mine) return `${s.p.length} riders race to a spot`; const any = 'Any line: first there wins'; if (s.ph === 'set') return alone ? `To ${s.w}: any line` : any;
+  if (!mine) return `${s.p.length === 1 ? '1 rider races' : `${s.p.length} riders race`} to a spot`; const any = 'Any line: first there wins'; if (s.ph === 'set') return alone ? `To ${s.w}: any line` : any;
   if (lost(mine)) return 'You are out: only riding counts'; if (there(mine)) return `You are there: ${dashTime(mine[1])}`;
   return T.length ? `${name(T[0][0])} is there. Keep going!` : alone ? `To ${s.w} in ${dashTime(s.b * 10)}` : any;
 }

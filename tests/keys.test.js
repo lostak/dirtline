@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { route, isTextField, submitFor, allowMenu } from '../src/keys.js';
+import { readFileSync, readdirSync } from 'node:fs';
+import { route, isTextField, submitFor, allowMenu, takenBy } from '../src/keys.js';
+import { helpRows } from '../src/controls.js';
 
 const input = (type = 'text', extra = {}) => ({ tagName: 'INPUT', type, ...extra });
 const body = { tagName: 'BODY' };
@@ -17,10 +19,23 @@ test('game keys still work when nothing is focused', () => {
   for (const code of ['KeyW', 'Space', 'KeyR', 'KeyC', 'KeyM', 'KeyJ']) assert.equal(route(ev(code)).act, 'game', code);
 });
 
-test('Ctrl is still the tuck key: the Ctrl key itself is a game key, held keys still steer, no one-shot actions', () => {
-  assert.equal(route(ev('ControlLeft', { ctrl: true })).act, 'game');
-  assert.equal(route(ev('ControlRight', { ctrl: true })).act, 'game');
-  for (const code of ['KeyW', 'KeyA', 'KeyD']) assert.equal(route(ev(code, { ctrl: true })).act, 'held', `tuck + ${code}`);
+test('no key of the game is one the browser or Windows keeps: every key it listens to, read out of its source', () => {
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'), heard = new Map();
+  for (const f of readdirSync(new URL('../src/', import.meta.url)).filter((n) => n.endsWith('.js') && n !== 'keys.js')) for (const m of src(f).matchAll(/'((?:Key[A-Z]|Digit\d|Arrow[A-Z][a-z]+|(?:Shift|Control|Alt|Meta|OS)(?:Left|Right)|F\d{1,2}|Space|Escape|Enter|Tab|CapsLock|Backquote|Backspace|Insert|Delete|Home|End|PageUp|PageDown|Slash|Quote))'/g)) heard.set(m[1], [...(heard.get(m[1]) || []), f]);
+  assert.ok(heard.size >= 25, `${heard.size} keys`); for (const k of ['KeyW', 'KeyF', 'ShiftLeft', 'Space', 'F3']) assert.ok(heard.has(k), k);
+  // (the garage names Tab only to leave it to the browser)
+  for (const [k, files] of heard) if (!(k === 'Tab' && files.every((f) => f === 'garage.js'))) assert.equal(takenBy(k), null, `${k} in ${files}`);
+  // the ones with a meaning in the browser that a page may take over are taken over
+  const main = src('main.js'); assert.match(main, /'F3'\) \{ e\.preventDefault\(\)/); assert.equal(route(ev('F5', { key: 'F5' })).prevent, true); assert.match(main, /\['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'\]\.includes\(e\.code\)\) e\.preventDefault\(\)/);
+  for (const k of ['ControlLeft', 'ControlRight', 'AltLeft', 'MetaLeft', 'ShiftRight', 'F1', 'F11', 'F12', 'Tab']) assert.ok(takenBy(k), k);
+  // and the help tells of no other
+  for (const touch of [false, true]) assert.doesNotMatch(helpRows(touch).flat().join(' '), /Ctrl|Alt\b|right Shift|F1\b|F1[0-2]|Tab\b/i);
+});
+
+test('Ctrl does nothing by itself; keys held with it still steer, and no one-shot action fires', () => {
+  for (const k of ['ControlLeft', 'ControlRight']) assert.deepEqual(route(ev(k, { ctrl: true })), { act: 'held', prevent: false });
+  for (const code of ['KeyW', 'KeyA', 'KeyD']) assert.equal(route(ev(code, { ctrl: true })).act, 'held', code);
+  assert.equal(route(ev('ShiftLeft', { shift: true })).act, 'game'); assert.equal(route(ev('KeyW', { shift: true })).act, 'game');
   // Ctrl+C must not cycle the camera, Ctrl+X/V/A/Z/Y fire nothing in the game
   for (const code of ['KeyC', 'KeyX', 'KeyV', 'KeyA', 'KeyZ', 'KeyY']) assert.notEqual(route(ev(code, { ctrl: true })).act, 'game', code);
 });

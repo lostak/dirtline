@@ -3,41 +3,60 @@ import { pointAt, polyLen, progressAlong } from './trails.js';
 import { isDrawn } from './drawnid.js';
 
 // Join OSM ways that share a name and kind and meet end to end into whole trails.
-export function mergeRoutes(trails, tol = 4) {
-  const groups = new Map();
+export function mergeRoutes(trails, tol = 4, lifts = []) {
+  const groups = new Map(), bare = [];
   for (const t of trails) {
+    if (!t.name && t.kind === 'mtb' && !(t.tags && t.tags.highway === 'track')) bare.push(t);
     if (!t.name || t.kind === 'track') continue;
-    const k = isDrawn(t.id) ? t.id : `${t.kind}|${t.name.toLowerCase()}`;   // (two people may give their own trails one name)
+    const k = isDrawn(t.id) ? t.id : `${t.kind}|${t.name.toLowerCase()}${t.via ? '|via' : ''}`;   // (two people may give their own trails one name)
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(t);
   }
-  const close = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) < tol;
-  const routes = [];
-  for (const list of groups.values()) {
-    const left = list.slice();
-    while (left.length) {
-      const first = left.shift();
-      let pts = first.pts.slice(), parts = [first];
-      let grew = true;
-      while (grew) {
-        grew = false;
-        for (let i = 0; i < left.length; i++) {
-          const t = left[i], s = t.pts[0], e = t.pts[t.pts.length - 1], S = pts[0], E = pts[pts.length - 1];
-          if (close(E, s)) pts = pts.concat(t.pts.slice(1));
-          else if (close(E, e)) pts = pts.concat(t.pts.slice(0, -1).reverse());
-          else if (close(S, e)) pts = t.pts.slice(0, -1).concat(pts);
-          else if (close(S, s)) pts = t.pts.slice(1).reverse().concat(pts);
-          else continue;
-          parts.push(t); left.splice(i, 1); grew = true; break;
-        }
+  const routes = [], taken = new Map(), low = (r) => r.name.toLowerCase();
+  const count = (r) => { const k = low(r), n = (taken.get(k) || 0) + 1; taken.set(k, n); return n; };
+  for (const list of groups.values()) if (!list[0].via) for (const r of chains(list, tol)) { routes.push(r); taken.set(low(r), 1); }
+  // named by the bike route they are part of: one route may come in pieces, with roads between them. The longest has the name, the next "... 2"
+  for (const list of groups.values()) if (list[0].via) for (const r of chains(list, tol).sort((a, b) => b.len - a.len || byId(a, b))) { r.via = true; if (r.len > SHORT) { const n = count(r); if (n > 1) r.name += ` ${n}`; } routes.push(r); }
+  // and those nobody gave a name: whole ones, from end to end, called after the lift they start or end at
+  for (const r of chains(bare.sort(byId), tol, true).filter((r) => r.len >= NAMELESS.LEN).sort(byId)) { const l = liftNear(r, lifts); r.nameless = true; r.name = l ? `${l} trail` : 'Trail'; r.name += ` ${count(r)}`; routes.push(r); }
+  return routes;
+}
+// Trails the map has without a name. LEN: m, shorter ones are links; LIFT: m from one of their ends to a lift's, to go by its name; TURN: of several that go on, the straightest, and none that turns back (cosine)
+export const NAMELESS = { LEN: 300, LIFT: 500, TURN: -0.5 };
+const SHORT = 120, num = (id) => Number(String(id).split('/').pop()) || 0, byId = (a, b) => num(a.id) - num(b.id) || (String(a.id) < String(b.id) ? -1 : 1);
+function liftNear(r, lifts) {
+  let best = null, bd = NAMELESS.LIFT; for (const l of lifts) { if (!l.rideable || !l.name || l.pts.length < 2 || PLAIN_LIFT.test(l.name)) continue; for (const p of [l.pts[0], l.pts[l.pts.length - 1]]) for (const q of [r.pts[0], r.pts[r.pts.length - 1]]) { const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < bd) { bd = d; best = liftName(l.name); } } }
+  return best;
+}
+// A lift's name as one says it: without its number on the piste map, the kind of chair or the station the map put the name on
+export function liftName(s) {
+  const n = s.replace(/^\d+[a-z]?\s*\((\D+)\)$/i, '$1').replace(/^\d+\s*-\s+(?=\D)/, '').replace(/\s*\([^)]*\)\s*$/, '').replace(/^(tal|berg|mittel)station\s+/i, '').replace(/\s+(top|bottom|lower|upper|mid|tal|berg)[\s-]*station$/i, '').replace(/\s+(upper|lower) lift house$/i, '').replace(/\s*-\s*(high speed|upper|lower)$/i, '').trim();
+  return n || s;
+}
+const PLAIN_LIFT = /^(chairlift|gondola|cable car|chair\/gondola|funicular|lift)$/i;   // (what a lift without a name is called: src/trails.js liftLabel)
+// Ways that meet end to end, as whole lines. straight: where several go on from an end, the one that goes straight on
+function chains(list, tol, straight = false) {
+  const close = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) < tol, routes = [], left = list.slice();
+  // (how a line goes on from p, having come from o, along q: 1 straight on, -1 back)
+  const on = (o, p, q) => { const ax = p.x - o.x, az = p.z - o.z, bx = q.x - p.x, bz = q.z - p.z; return (ax * bx + az * bz) / ((Math.hypot(ax, az) || 1) * (Math.hypot(bx, bz) || 1)); };
+  while (left.length) {
+    const first = left.shift(); let pts = first.pts.slice(), grew = true; const parts = [first];
+    while (grew) {
+      grew = false; let pick = null;
+      for (let i = 0; i < left.length; i++) {
+        const q = left[i].pts, s = q[0], e = q[q.length - 1], S = pts[0], E = pts[pts.length - 1], way = close(E, s) ? 0 : close(E, e) ? 1 : close(S, e) ? 2 : close(S, s) ? 3 : -1; if (way < 0) continue;
+        if (!straight) { pick = { i, way }; break; }
+        const k = way < 2 ? on(pts[pts.length - 2], E, way ? q[q.length - 2] : q[1]) : on(pts[1], S, way === 2 ? q[q.length - 2] : q[1]); if (k >= NAMELESS.TURN && (!pick || k > pick.k)) pick = { i, way, k };
       }
-      const diff = Math.max(...parts.map((p) => p.diff));
-      routes.push({ id: parts.map((p) => p.id).sort()[0], name: first.name, kind: first.kind, diff, gravity: parts.some((p) => p.gravity), pts, len: polyLen(pts), width: first.width, parts: parts.length });
+      if (!pick) break; const t = left[pick.i], fwd = t.pts, back = () => fwd.slice().reverse();
+      pts = pick.way === 0 ? pts.concat(fwd.slice(1)) : pick.way === 1 ? pts.concat(back().slice(1)) : pick.way === 2 ? fwd.slice(0, -1).concat(pts) : back().slice(0, -1).concat(pts);
+      parts.push(t); left.splice(pick.i, 1); grew = true;
     }
+    const diff = Math.max(...parts.map((p) => p.diff));
+    routes.push({ id: parts.map((p) => p.id).sort()[0], name: first.name, kind: first.kind, diff, gravity: parts.some((p) => p.gravity), pts, len: polyLen(pts), width: first.width, parts: parts.length, ...(parts.every((p) => p.late) && { late: true }) });
   }
   return routes;
 }
-
 // The routes worth listing: bike trails first, then ski runs, then long paths.
 // hasAt (optional) says whether terrain is loaded at a point; routes measured before their terrain
 // arrived keep statsOk = false and can be measured again later with routeStats.
@@ -64,6 +83,7 @@ export function listRoutes(routes, heightAt, hasAt, drops) {
 // ground every phone waits for (onStart: src/headstart.js's nine tiles), and it goes by the drop that came with the park's trails, or
 // else one measured on that ground alone. Which other ground is in by then is a matter of how fast it came: going by that, two
 // friends with one link started on trails 2 km apart, and a drop guessed from half a trail beat the measured ones
+// (and one the map has a name for before one it has none for, unless that is much the better trail)
 export const START_NEAR = 2600;   // m
 export function startRoute(listed, onStart = () => true) {
   const drop = (r) => r.fall ?? r.drop, near = listed.filter((r) => r.kind === 'mtb' && drop(r) > 20 && Math.hypot(r.pts[0].x, r.pts[0].z) < START_NEAR);
@@ -71,7 +91,7 @@ export function startRoute(listed, onStart = () => true) {
   // (nobody rated it: by how steep it is on the whole, its steepest 50 m taken for twice that: they are only known once all its
   // ground is here)
   const hard = (r) => (r.diff >= 0 && !r.diffEst ? r.diff : gradeOf(160 * drop(r) / (r.len || 1)));
-  const score = (r) => [200, 300, 150][hard(r)] || 50, id = (r) => String(r.id), all = (r) => score(r) + Math.min(400, drop(r)) + Math.min(200, r.len / 8) + (r.gravity ? 150 : 0);
+  const score = (r) => [200, 300, 150][hard(r)] || 50, id = (r) => String(r.id), all = (r) => score(r) + Math.min(400, drop(r)) + Math.min(200, r.len / 8) + (r.gravity ? 150 : 0) - (r.nameless ? 150 : 0);
   return (sure.length ? sure : near).sort((a, b) => all(b) - all(a) || (id(a) < id(b) ? -1 : 1))[0] || null;
 }
 

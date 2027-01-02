@@ -9,11 +9,18 @@ import { partOf } from './matter.js';
 import { wettenAs } from './rain.js';
 import { ballOf, castNear } from './nearcast.js';
 import { onLength, resolveDeck, rise } from './ladders.js';
+import { BARK, BARK_U } from './foliage.js';
+import { BARKS } from './bark-paint.js';
+import { MOSS_U } from './deadwood.js';
+import { SEESAW, resolveSaw, stepSaw } from './seesaw.js';
+import { OVER, ceiling } from './overpass.js';
+import { LOGS, resolveLog, holdOf, thickAt, flatOf } from './logs.js';
 
 export const BRIDGE = {
   MIN_CREEK: 2,          // m: narrower waterways (ditches, drains) run through a culvert
   END: 1.2,              // m of deck past each bank
   MIN_LEN: 4, MAX_LEN: 30,
+  TREES: 1.8,   // m from its boards that no tree stands in
   CLEAR: 0.5, CLEAR_RIVER: 1.4,   // m from the creek bed to the deck's underside, at least
   DECK: 0.22,            // m: deck top above the trail at its ends (planks on stringers)
   SEEN: 800,             // m: from further than this (and 12 m more for each m of its size) one is under a pixel high
@@ -43,15 +50,17 @@ export function planBridges(trails, lines, built = []) {
       segs.push(s);
     }
   }
-  const out = [];
+  const out = [], M = BRIDGE.MERGE, made = new Map(), cell = (v) => Math.floor(v / M);   // (those made, by where they are: a park has thousands of crossings)
+  const close = (X, Z) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const o of made.get(ck(cell(X) + i, cell(Z) + j)) || []) if (Math.hypot(o.cx - X, o.cz - Z) < M) return true; return false; };
   if (!segs.length) return out;
   for (const t of trails || []) {
     if (SKIP.has(t.kind) || !t.pts || t.pts.length < 2) continue;
     for (let i = 1; i < t.pts.length; i++) {
-      const a = t.pts[i - 1], b = t.pts[i], seen = new Set();
+      const a = t.pts[i - 1], b = t.pts[i]; let seen = null;
       for (let cx = Math.floor(Math.min(a.x, b.x) / C); cx <= Math.floor(Math.max(a.x, b.x) / C); cx++)
         for (let cz = Math.floor(Math.min(a.z, b.z) / C); cz <= Math.floor(Math.max(a.z, b.z) / C); cz++) {
-          for (const j of grid.get(ck(cx, cz)) || []) {
+          const here = grid.get(ck(cx, cz)); if (!here) continue; seen ||= new Set();   // (nearly every metre of trail is far from any creek: nothing is made for it)
+          for (const j of here) {
             if (seen.has(j)) continue; seen.add(j);
             const s = segs[j], rx = b.x - a.x, rz = b.z - a.z, qx = s.bx - s.ax, qz = s.bz - s.az;
             const den = rx * qz - rz * qx;
@@ -59,12 +68,13 @@ export function planBridges(trails, lines, built = []) {
             const wx = s.ax - a.x, wz = s.az - a.z, u = (wx * qz - wz * qx) / den, v = (wx * rz - wz * rx) / den;
             if (u < 0 || u > 1 || v < 0 || v > 1) continue;
             const X = a.x + rx * u, Z = a.z + rz * u;
-            if (out.some((o) => Math.hypot(o.cx - X, o.cz - Z) < BRIDGE.MERGE) || built.some((o) => under(o, X, Z, BRIDGE.MERGE))) continue;
+            if (close(X, Z) || built.some((o) => under(o, X, Z, BRIDGE.MERGE))) continue;
             const rl = Math.hypot(rx, rz), ql = Math.hypot(qx, qz), dx = rx / rl, dz = rz / rl;
             const sin = Math.abs(den) / (rl * ql);                       // crossing obliquely: a longer span
             const L = Math.min(BRIDGE.MAX_LEN, Math.max(BRIDGE.MIN_LEN, s.l.w / Math.max(0.35, sin) + 2 * BRIDGE.END));
             out.push({ x0: X - dx * L / 2, z0: Z - dz * L / 2, x1: X + dx * L / 2, z1: Z + dz * L / 2, L, hw: (t.width || 1.3) / 2 + 0.35,
               cx: X, cz: Z, creek: s.l.w, river: s.l.cls === 'river' || s.l.w >= 5, trail: t.name || null });
+            const k = ck(cell(X), cell(Z)), a2 = made.get(k); if (a2) a2.push(out[out.length - 1]); else made.set(k, [out[out.length - 1]]);
           }
         }
     }
@@ -73,6 +83,8 @@ export function planBridges(trails, lines, built = []) {
 }
 
 // is (x, z) under a deck, or within m of it?
+// could a deck come within m of another at all? (their boxes)
+export const beside = (a, b, m = 0) => { const R = m + a.hw; return Math.min(b.x0, b.x1) <= Math.max(a.x0, a.x1) + R && Math.max(b.x0, b.x1) >= Math.min(a.x0, a.x1) - R && Math.min(b.z0, b.z1) <= Math.max(a.z0, a.z1) + R && Math.max(b.z0, b.z1) >= Math.min(a.z0, a.z1) - R; };
 export function under(b, x, z, m = 0) {
   if (x < Math.min(b.x0, b.x1) - m - b.hw || x > Math.max(b.x0, b.x1) + m + b.hw || z < Math.min(b.z0, b.z1) - m - b.hw || z > Math.max(b.z0, b.z1) + m + b.hw) return false;
   if (!b.path) { const { t, s } = local(b, x, z); return Math.abs(s) <= b.hw + m && t >= -m / b.L && t <= 1 + m / b.L; }
@@ -115,6 +127,8 @@ export function onRoads(features, roads, built, step = 0.8) {
 // Deck heights for a bridge from the trail (base) at its ends and the creek bed (ground) under its middle;
 // false while that ground isn't loaded. Sets b.ya, b.yb (deck top at the ends) and b.arch.
 export function resolveBridge(b, base, ground) {
+  if (b.saw) return resolveSaw(b, base);
+  if (b.log) return resolveLog(b, base);
   if (b.settle) return b.settle(b, base);   // (a jetty: src/jetty.js)
   if (b.path) return resolveDeck(b, base, SINK);
   const a = base(b.x0, b.z0), c = base(b.x1, b.z1), g = ground(b.cx, b.cz);
@@ -136,10 +150,11 @@ const local = (b, x, z) => {
   return { t: (dx * ux + dz * uz) / b.L, s: dz * ux - dx * uz };
 };
 
+const CLOSE = 0.35;   // m round a log ride that are kept free
 export class Bridges {
-  constructor(root) { this.on1 = { t: 0, s: 0 }; this.root = root; this.list = []; this.grid = new Map(); this.meshes = new Map(); this.dirty = false; this.pending = 0; }
+  constructor(root) { this.on1 = { t: 0, s: 0 }; this.root = root; this.list = []; this.grid = new Map(); this.meshes = new Map(); this.saws = []; this.logs = []; this.planks = new Map(); this.dirty = false; this.pending = 0; this.overs = []; this.level = Infinity; }   // level: how high up the one is who asks for a height (World.level): on a deck over another trail, or under it
   set(list) {
-    this.drop(); this.list = list; this.grid = new Map(); this.dirty = list.length > 0; this.pending = list.length;
+    this.drop(); this.list = list; this.saws = list.filter((b) => b.saw); this.logs = list.filter((b) => b.log); this.overs = list.filter((b) => b.over); this.grid = new Map(); this.dirty = list.length > 0; this.pending = list.length;
     const C = BRIDGE.CELL, R = BRIDGE.RAMP + 1;
     for (const b of list) {
       // a deck that winds: each of its lengths, in the squares it is in
@@ -174,9 +189,10 @@ export class Bridges {
     return best;
   }
   // the height of a winding deck at (x, z), where that is on this length of it; else null. slope: how steeply it rises there instead
-  along({ b, i }, x, z, slope = false) {
+  // (any: also where the one who asks is under it)
+  along({ b, i }, x, z, slope = false, any = false) {
     if (b.ya == null) return null; const o = onLength(b, i, x, z, this.on1), more = b.hw * 0.12; if (Math.abs(o.s) > b.hw || o.t < (i ? -more : 0) || o.t > (i + 2 < b.path.length ? 1 + more : 1)) return null;
-    const v = slope ? b.up : b.y, t = Math.max(0, Math.min(1, o.t)); return v[i] * (1 - t) + v[i + 1] * t;
+    const v = slope ? b.up : b.y, t = Math.max(0, Math.min(1, o.t)); if (b.over && !any && this.level < b.y[i] * (1 - t) + b.y[i + 1] * t - OVER.UNDER) return null; return v[i] * (1 - t) + v[i + 1] * t;
   }
   // the winding deck at (x, z), and how far along it that is: { b, s }, or null
   ladderAt(x, z) {
@@ -184,10 +200,18 @@ export class Bridges {
     for (const e of a) if (e.b && e.b.ladder && this.along(e, x, z) != null) { const p = e.b.path; return { b: e.b, s: p[e.i].s + this.on1.t * (p[e.i + 1].s - p[e.i].s) }; }
     return null;
   }
+  // the log ride that holds a bike at (x, z) to its middle (src/logs.js holdOf), or null
+  holdAt(x, z) {
+    if (!this.logs.length) return null;
+    for (const b of this.logs) { if (b.ya == null || Math.abs(x - b.cx) > b.L || Math.abs(z - b.cz) > b.L) continue; const h = holdOf(b, x, z); if (h && h.k > 0) return h; }
+    return null;
+  }
+  // how high a camera may be there that follows who is under one
+  ceiling(x, z) { return this.overs.length ? ceiling(this.overs, x, z, this.level) : Infinity; }
   // are there boards over or under (x, z)?
   under(x, z) {
     const a = this.grid.get(ck(Math.floor(x / BRIDGE.CELL), Math.floor(z / BRIDGE.CELL))); if (!a) return false;
-    for (const e of a) { if (e.b) { if (this.along(e, x, z) != null) return true; } else if (e.ya != null) { const { t, s } = local(e, x, z); if (Math.abs(s) <= e.hw && t >= 0 && t <= 1) return true; } }
+    for (const e of a) { if (e.b) { if (this.along(e, x, z, false, true) != null) return true; } else if (e.ya != null) { const { t, s } = local(e, x, z); if (Math.abs(s) <= e.hw && t >= 0 && t <= 1) return true; } }
     return false;
   }
   // which way up is on the deck at (x, z): square to its boards, whatever lies beside it (a wheel near the edge was pulled over it);
@@ -203,11 +227,16 @@ export class Bridges {
     return best;
   }
   // on a deck (not its ramps), with a little margin: trail ribbons and rocks stay off
-  on(x, z, margin = 0.5) {
+  // (fixed: not a see-saw: the trail goes on under it)
+  // (a log lies close beside the trail: the trail's own rocks stay)
+  // (by: a trail's id: the one that runs under a deck goes on there. Who asks for what is under the tyres (most 0) and is under it is not on it)
+  on(x, z, most = 0.5, fixed = false, by = null) {
     const a = this.grid.get(ck(Math.floor(x / BRIDGE.CELL), Math.floor(z / BRIDGE.CELL)));
     if (a) for (const b of a) {
-      if (b.b) { const { path, hw, L, ramp } = b.b, o = onLength(b.b, b.i, x, z, this.on1), l = path[b.i + 1].s - path[b.i].s, s = path[b.i].s + o.t * l; if (Math.abs(o.s) <= hw + margin && o.t * l >= -margin - 0.1 && (o.t - 1) * l <= margin + 0.1 && rise(s, L, ramp) > (margin > 0 ? -1 : 0.12)) return true; continue; }
-      const { t, s } = local(b, x, z); if (Math.abs(s) <= b.hw + margin && t >= -margin / b.L && t <= 1 + margin / b.L) return true;
+      if (b.b && (b.b.none || b.b.saw && fixed)) continue;
+      if (b.b && b.b.over) { if (by && b.b.over.some((c) => c.id === by)) continue; if (!most && !fixed && this.along(b, x, z, false, true) != null && this.along(b, x, z) == null) continue; }
+      if (b.b) { const margin = b.b.log ? Math.min(most, CLOSE) : most; const { path, hw, L, ramp } = b.b, o = onLength(b.b, b.i, x, z, this.on1), l = path[b.i + 1].s - path[b.i].s, s = path[b.i].s + o.t * l; if (Math.abs(o.s) <= hw + margin && o.t * l >= -margin - 0.1 && (o.t - 1) * l <= margin + 0.1 && rise(s, L, ramp) > (margin > 0 ? -1 : 0.12)) return true; continue; }
+      const { t, s } = local(b, x, z); if (Math.abs(s) <= b.hw + most && t >= -most / b.L && t <= 1 + most / b.L) return true;
     }
     return false;
   }
@@ -222,7 +251,7 @@ export class Bridges {
     for (const b of list) {
       if (b.geo) continue;
       if (out || (b.ya == null && !resolveBridge(b, base, ground))) { pending++; continue; }
-      b.geo = b.path ? deckMesh(b, ground) : bridgeMesh(b, ground, base); added = true; this.fresh = (this.fresh || 0) + 1;
+      b.geo = b.saw ? standMesh(b, ground) : b.log ? logMesh(b, ground) : b.path ? deckMesh(b, ground) : bridgeMesh(b, ground, base); added = true; this.fresh = (this.fresh || 0) + 1;
       if (performance.now() - t0 > budget) out = true;
     }
     if (added) this.joinLater = true;
@@ -234,11 +263,32 @@ export class Bridges {
   touch() { if (this.pending > 0) this.dirty = true; }
   // the ground in these boxes [x0, x1, z0, z1] has changed: bridges there are set down again
   redo(boxes) { for (const b of this.list) if (boxes.some((o) => Math.max(b.x0, b.x1) > o[0] && Math.min(b.x0, b.x1) < o[1] && Math.max(b.z0, b.z1) > o[2] && Math.min(b.z0, b.z1) < o[3])) { b.geo = null; b.ya = null; this.dirty = true; } }
+  // the trunks of the log rides round (x, z), for the shade under them (src/groundshade.js): { turn, lying }
+  shade(x, z, ground, R = 120) {
+    const S = this.dark ||= { x: Infinity, z: 0, n: -1, turn: 0, lying: [] }, n = this.logs.reduce((k, b) => k + (b.geo ? 1 : 0), 0); if (S.n === n && (S.x - x) ** 2 + (S.z - z) ** 2 < 400) return S;
+    S.x = x; S.z = z; S.n = n; S.turn++; S.lying = []; for (const b of this.logs) {
+      if (!b.geo || b.none || Math.hypot(b.cx - x, b.cz - z) > R) continue; const { dx, dz } = b.path[0], h = b.trunk / 2, [a, e, l, r, m] = [[-h, 0], [h, 0], [0, -0.8], [0, 0.8], [0, 0]].map(([u, c]) => ground(b.cx + dx * u - dz * c, b.cz + dz * u + dx * c)), al = (a - e) / b.trunk, ac = (l - r) / 1.6;
+      if (Number.isFinite(al + ac + m)) S.lying.push({ x: b.cx, y: Math.max(m, (a + e) / 2), z: b.cz, r: (LOGS.R[0] + LOGS.R[1]) / 2, h: 0.3, fx: al * dx - ac * dz, fz: al * dz + ac * dx, long: b.trunk, yaw: (Math.atan2(-dz, dx) + 2 * Math.PI) % Math.PI });
+    } return S;
+  }
+  // the see-saws turn under these riders (src/seesaw.js stepSaw). -> the ends that have just hit the ground: [{ b, rate, x, z }]
+  sway(riders, dt, exact = false) {
+    let hit = null; for (const b of this.saws) { if (b.ya == null) continue; const r = stepSaw(b, riders, dt, exact); if (r) { const p = b.path[b.tilt > 0 ? 0 : 2]; (hit ||= []).push({ b, rate: r, x: p.x, z: p.z }); } }
+    return hit;
+  }
+  // their planks as they lie now; part: how far it is from the last step to this one (the bike is drawn so too)
+  planksAt(x, z, part = 1) {
+    for (const b of this.saws) {
+      let m = this.planks.get(b); const near = b.ya != null && Math.hypot(b.cx - x, b.cz - z) < SEEN_PLANK; if (!near) { if (m) m.visible = false; continue; }
+      if (!m) { m = new THREE.Mesh(this.plank ||= timberMesh(plankParts()), this.mat ||= timberLook()); m.name = 'seesaw'; m.castShadow = m.receiveShadow = true; m.rotation.order = 'YXZ'; const p = b.path[1]; m.rotation.y = Math.atan2(-p.dz, p.dx); this.planks.set(b, m); this.root.add(m); }
+      m.visible = true; m.position.set(b.path[1].x, b.pivot, b.path[1].z); m.rotation.z = b.was + (b.tilt - b.was) * part;
+    }
+  }
   // One mesh for each square of BRIDGE.JOIN metres, so that what is behind the rider or far down the hill is not drawn; a square
   // whose bridges are the same as before keeps its mesh. One square a call at least, until `until`; true: all of them are done
   join(until = Infinity) {
     const at = new Map();
-    for (const b of this.list) if (b.geo) { const k = ck(Math.floor((b.x0 + b.x1) / 2 / BRIDGE.JOIN), Math.floor((b.z0 + b.z1) / 2 / BRIDGE.JOIN)); let a = at.get(k); if (!a) at.set(k, (a = [])); a.push(b.geo); }
+    for (const b of this.list) if (b.geo && b.geo.pos.length) { const k = ck(Math.floor((b.x0 + b.x1) / 2 / BRIDGE.JOIN), Math.floor((b.z0 + b.z1) / 2 / BRIDGE.JOIN)); let a = at.get(k); if (!a) at.set(k, (a = [])); a.push(b.geo); }
     for (const [k, m] of this.meshes) { const a = at.get(k); if (a && a.length === m.userData.of.length && a.every((g, i) => g === m.userData.of[i])) at.delete(k); else if (!a) this.lose(k, m); }
     let some = false;
     for (const [k, of] of at) {
@@ -257,8 +307,8 @@ export class Bridges {
     for (const m of this.meshes.values()) { const s = m.geometry.boundingSphere, d = Math.hypot(s.center.x - x, s.center.z - z) - s.radius; m.visible = d < m.userData.far * (m.visible ? 1.04 : 1); }
   }
   lose(k, m) { this.root.remove(m); m.geometry.dispose(); this.meshes.delete(k); }
-  drop() { for (const [k, m] of this.meshes) this.lose(k, m); }
-  dispose() { this.drop(); if (this.mat) this.mat.dispose(); }
+  drop() { for (const [k, m] of this.meshes) this.lose(k, m); for (const m of this.planks.values()) this.root.remove(m); this.planks.clear(); }
+  dispose() { this.drop(); if (this.plank) this.plank.dispose(); if (this.mat) this.mat.dispose(); }
 }
 
 // per-vertex normals of flat triangles (each triangle's own face normal)
@@ -281,7 +331,7 @@ export function timberMesh(all) {
   for (const [name, k] of [['position', 'pos'], ['color', 'col'], ['normal', 'nrm'], ['wood', 'wood']]) geo.setAttribute(name, new THREE.BufferAttribute(all[k] instanceof Float32Array ? all[k] : new Float32Array(all[k]), 3));
   geo.computeBoundingSphere(); return geo;
 }
-export const KIND = { TIMBER: 0, DECK: 1, STONE: 2 };
+export const KIND = { TIMBER: 0, DECK: 1, STONE: 2, BARK: 3, HEWN: 4 };
 const face = (g, P, c, shade, W, N = null) => {
   const at = g.pos.length; for (const p of P) g.pos.push(...p);
   g.nrm.push(...(N ? N.flat() : flatNormals(g.pos.slice(at)))); for (const w of W) { g.wood.push(...w); g.col.push(c.r * shade, c.g * shade, c.b * shade); }
@@ -326,23 +376,43 @@ export function boards(g, c, row, n, ux, uz, hw) {
 // What the shader draws on it. STEP: a board and its gap; GAP: the share of it the gap is; COURSE: m high a row of stones,
 // LONG: m a stone; MUD: how much of the way riders' tyres have browned the middle.
 export const WOODWORK = { STEP: BRIDGE.PLANK + BRIDGE.GAP, GAP: BRIDGE.GAP / (BRIDGE.PLANK + BRIDGE.GAP), COURSE: 0.21, LONG: 0.42, JOINT: 0.09, MUD: 0.45, RAGGED: 0.12, SOIL: [0.13, 0.085, 0.05], MOSS: [0.1, 0.13, 0.05] };
+// a hewn trunk (src/logs.js): m from one cut across its flat to the next, and the share of that it is wide
+export const HEWN = { CUT: 0.13, WIDE: 0.16 };
 // the share of a pixel w wide (in boards) at x that is gap (JS twin of the shader's line): exact at any distance, so it never flickers
 export const gapShare = (x, w, G = WOODWORK.GAP) => { const I = (v) => Math.floor(v) * G + Math.min(v - Math.floor(v), G); return (I(x + w / 2) - I(x - w / 2)) / w; };
 // planks and poles, and the stones they rest on; mud on them is no smoother than on the trail
-export const timberLook = () => wettenAs(bridgeMaterial(), 'wood', undefined, 'wood', `if (vWood.z > 1.5) ${partOf('rock', '1.0')}`);
+export const timberLook = () => wettenAs(bridgeMaterial(), 'wood', undefined, 'wood', `if (vWood.z > 1.5 && vWood.z < 2.5) ${partOf('rock', '1.0')}`);
+const MOSSY = [0.1, 0.125, 0.043];   // linear: moss on a trunk
 export function bridgeMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true }), f2 = (v) => v.toFixed(3), W = WOODWORK, v3 = (v) => `vec3(${v.map(f2).join(', ')})`;
   m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 wood;\nvarying vec3 vWood;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWood = wood;');
+    sh.uniforms.barkMap = BARK_U; sh.uniforms.mossK = MOSS_U;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 wood;\nvarying vec3 vWood;\nvarying float vMossy;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWood = wood; vMossy = normal.y;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vWood;
+      varying vec3 vWood; varying float vMossy; uniform mediump sampler2DArray barkMap; uniform float mossK;
       float bh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
       float bn(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return mix(mix(bh(i), bh(i + vec2(1, 0)), f.x), mix(bh(i + vec2(0, 1)), bh(i + vec2(1, 1)), f.x), f.y); }
       vec2 gapI(vec2 v) { vec2 i = floor(v); return i * ${f2(W.GAP)} + min(v - i, ${f2(W.GAP)}); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
         vec2 q = vWood.xy; vec2 pw = max(fwidth(q), vec2(1e-4));
-        if (vWood.z > 1.5) {
+        if (vWood.z > 3.5) {
+          // hewn flat with an axe and a saw: pale wood, its grain along it, a cut across every hand's breadth for the tyres, mud down the middle
+          float s = abs(q.y), px = pw.x / ${f2(HEWN.CUT)}, c = q.x / ${f2(HEWN.CUT)} + (bn(vec2(q.x * 3.0, q.y * 2.0)) - 0.5) * 0.3, e = abs(fract(c) - 0.5) * 2.0;
+          float cut = mix(${f2(HEWN.WIDE)}, 1.0 - smoothstep(${f2(HEWN.WIDE)} - px, ${f2(HEWN.WIDE)} + px, 1.0 - e), clamp(1.6 - 2.0 * px, 0.0, 1.0));
+          float gw = pw.y * 22.0, grain = (bn(vec2(q.x * 1.1, q.y * 6.0)) - 0.5) * 0.5; if (gw < 1.4) grain += (bn(vec2(q.x * 2.3, q.y * 22.0)) - 0.5) * min(1.4 - gw, 1.0);
+          diffuseColor.rgb *= (1.0 + 0.5 * grain) * (1.0 - 0.5 * cut);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))) * vec3(1.06, 1.03, 1.0), 0.35);
+          float mud = (1.0 - smoothstep(0.2, 0.9, s + (bn(vec2(q.x * 1.7, q.y * 2.0)) - 0.5) * 0.7)) * (0.5 + 0.9 * bn(vec2(q.x * 9.0, q.y * 7.0)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(W.SOIL)}, ${f2(W.MUD)} * clamp(mud, 0.0, 1.0));
+        } else if (vWood.z > 2.5) {
+          // its bark: the painted sheet the trees wear (src/bark-paint.js), here and there come off down to the grey wood, moss on top of it
+          vec2 uv = vec2(q.y, q.x); vec4 bark = texture(barkMap, vec3(uv * vec2(${BARKS.M.map((v) => f2(1 / v)).join(', ')}), ${BARKS.FURROWS}.0)); float patches = bn(vec2(q.y * 1.6, q.x * 0.7) + 11.0), off = patches + (bark.r - 0.5) * 0.16, bare = smoothstep(0.8, 0.83, off);
+          diffuseColor.rgb = mix(diffuseColor.rgb * (${f2(BARK.TONE[0])} + ${f2(BARK.TONE[1])} * bark.r) * (1.0 - 0.6 * smoothstep(0.74, 0.8, off)), vec3(0.215, 0.185, 0.145) * (0.5 + 0.9 * bark.r), bare);
+          float cushion = bn(vec2(q.y * 7.0, q.x * 5.0) + 3.0), moss = mossK * smoothstep(0.3, 0.55, 0.5 * vMossy + (patches - 0.5) * 0.6 + (cushion - 0.5) * 0.45 + (bark.r - 0.5) * 0.4 + 0.2);
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(MOSSY)} * (0.5 + 0.7 * cushion) * (0.4 + 1.2 * bark.r), moss);
+          diffuseColor.rgb *= mix(0.3, 1.0, smoothstep(-0.95, 0.15, vMossy));   // little light gets in under it
+        } else if (vWood.z > 1.5) {
           // stones laid dry, each its own grey, dark joints between them, moss in the joints
           float row = floor(q.y / ${f2(W.COURSE)}), h = bh(vec2(row, 7.0)), sx = q.x / ${f2(W.LONG)} * (0.75 + 0.6 * h) + h * 9.0 + (bn(q * 7.0) - 0.5) * 0.16, col = floor(sx);
           vec2 f = abs(vec2(sx - col, q.y / ${f2(W.COURSE)} + (bn(q.yx * 7.0 + 3.0) - 0.5) * 0.2 - row) - 0.5), e = pw / vec2(${f2(W.LONG)}, ${f2(W.COURSE)});
@@ -366,7 +436,7 @@ export function bridgeMaterial() {
         }
       }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-bridge3';
+  m.customProgramCacheKey = () => 'dirtline-bridge4';
   return m;
 }
 
@@ -416,6 +486,8 @@ export function bridgeMesh(b, ground, base = ground) {
 // boards stick out, a share of its half width (the shader cuts each at its own length: WOODWORK), 0 for sawn ones; b.rails: with handrails
 export const DECKED = { POST: 2.4, R: 0.07, LOG: 0.085, BRACE: 0.75, IN: 0.16, RAIL: [0.95, 0.5] };
 const SPLIT = new THREE.Color('#a58a68');
+// where its posts stand, m along: none in the way of a trail that runs under it (src/overpass.js), a pair to either side of that
+export function clearOf(S, over) { if (!over) return S; const open = (s) => over.every((c) => Math.abs(s - c.s) > c.free - 0.01); return [...S.filter((s) => open(s) && over.every((c) => Math.abs(Math.abs(s - c.s) - c.free) > 0.8)), ...over.flatMap((c) => [c.s - c.free, c.s + c.free]).filter(open)].sort((a, b) => a - b); }
 export function deckMesh(b, ground) {
   const g = parts(), P = b.path, n = P.length, D = DECKED, out = 1 + (b.ragged || 0), K = KIND.DECK, wood = b.ragged ? SPLIT : WOOD;
   const at = (i, s, dy = 0) => [P[i].x - P[i].dz * b.hw * s, b.y[i] + dy, P[i].z + P[i].dx * b.hw * s];
@@ -430,12 +502,60 @@ export function deckMesh(b, ground) {
   const o = b.hw - D.IN, down = THICK + D.LOG, k = Math.max(1, Math.round(b.L / (b.beam || 2))), len = b.L / k;
   for (const s of [-1, 1]) for (let i = 0; i < k; i++) { const A = spot(i * len, s * o), B = spot((i + 1) * len, s * o); A[1] -= down; B[1] -= down; pole(g, BEAM, A, B, D.LOG, 1.25 + 0.3 * rnd(i + s + b.cx), i === 0 || i === k - 1); }
   // posts in pairs, a brace across the tall ones
-  const m = Math.max(1, Math.round((b.L - 1) / (b.every || D.POST)));
-  for (let i = 0; i <= m; i++) {
-    const s = 0.5 + (b.L - 1) * i / m, F = [-1, 1].map((e) => { const p = spot(s, e * (o + D.LOG + D.R * 0.6)), f = ground(p[0], p[2]); return [p, f == null ? p[1] - 0.6 : f]; }); if (F.every(([p, f]) => p[1] - f < 0.2)) continue;
+  const m = Math.max(1, Math.round((b.L - 1) / (b.every || D.POST))), stand = clearOf(Array.from({ length: m + 1 }, (_, i) => 0.5 + (b.L - 1) * i / m), b.over);
+  for (const [i, s] of stand.entries()) {
+    const F = [-1, 1].map((e) => { const p = spot(s, e * (o + D.LOG + D.R * 0.6)), f = ground(p[0], p[2]); return [p, f == null ? p[1] - 0.6 : f]; }); if (F.every(([p, f]) => p[1] - f < 0.2)) continue;
     F.forEach(([p, f], e) => pole(g, BEAM, [p[0], Math.min(f, p[1]) - 0.3, p[2]], [p[0], p[1] + (b.rails ? D.RAIL[0] + 0.08 : b.posts && i % 2 === 0 ? b.posts : -THICK - 0.01), p[2]], D.R, 1.1 + 0.4 * rnd(i * 3 + e + b.cz)));
     const [[p, f], [q, h]] = F; if (!b.posts && Math.min(p[1] - f, q[1] - h) > D.BRACE) { const [u, v] = i & 1 ? [p, q] : [q, p], [fu] = i & 1 ? [f] : [h]; pole(g, BEAM, [u[0], fu + 0.12, u[2]], [v[0], v[1] - THICK - 0.12, v[2]], D.R * 0.6, 1.2); }
   }
   if (b.rails) for (const s of [-1, 1]) for (const [j, h] of D.RAIL.entries()) for (let i = 0; i < k; i++) { const A = spot(i * len, s * (o + D.LOG)), B = spot((i + 1) * len, s * (o + D.LOG)); A[1] += h; B[1] += h; pole(g, RAIL, A, B, j ? 0.036 : 0.044, 0.9 + 0.2 * rnd(s + h + b.cx), i === 0 || i === k - 1); }
   return g;
 }
+
+// A see-saw: its plank, lying level along x with the top of its middle at 0, and what it turns on: an axle between two trestles
+const SEEN_PLANK = 260, SAW = { BEAM: 0.37, R: 0.055, OUT: 0.13, SPREAD: 0.42, AXLE: 0.045 };   // m; BEAM: share of its length the beams under it reach to either side (their ends stay off the ground)
+export function plankParts() {
+  const g = parts(), L = SEESAW.LONG, hw = SEESAW.HALF; boards(g, SPLIT, (i) => ({ x: (i - 0.5) * L, y: 0, z: 0, a: i * L }), 1, 1, 0, hw);
+  for (const s of [-1, 1]) { face(g, two(s < 0 ? [[-L / 2, -THICK, hw], [-L / 2, -THICK, -hw], [-L / 2, 0, -hw], [-L / 2, 0, hw]].reverse() : [[L / 2, -THICK, hw], [L / 2, -THICK, -hw], [L / 2, 0, -hw], [L / 2, 0, hw]]), BEAM, 1.3, two([[0, 0, 0], [0.8, 0, 0], [0.8, 0.05, 0], [0, 0.05, 0]])); pole(g, BEAM, [-L * SAW.BEAM, -THICK - SAW.R, s * (hw - 0.12)], [L * SAW.BEAM, -THICK - SAW.R, s * (hw - 0.12)], SAW.R, 1.3); }
+  return g;
+}
+export function standMesh(b, ground) {
+  const g = parts(); if (b.none) return g; const p = b.path[1], y = b.pivot - THICK - 2 * SAW.R - SAW.AXLE, at = (u, c, h) => [p.x + p.dx * u - p.dz * c, h, p.z + p.dz * u + p.dx * c], w = b.hw + SAW.OUT;
+  pole(g, BEAM, at(0, -w - 0.1, y), at(0, w + 0.1, y), SAW.AXLE, 0.8);
+  for (const s of [-1, 1]) for (const e of [-1, 1]) { const q = at(e * SAW.SPREAD, s * w, 0), f = ground(q[0], q[2]); pole(g, BEAM, [q[0], (f == null ? b.pivot - b.high : f) - 0.25, q[2]], at(-e * 0.07, s * (w + e * 0.05), y + 0.12), 0.06, 1.15 + 0.3 * rnd(s + 2 * e + b.cx)); }
+  return g;
+}
+
+// A log ride (src/logs.js): the trunk, round but for the flat hewn along its top, its bark on, sawn off at both ends, the stubs of its boughs;
+// and a ramp of split boards on two poles up to either end
+const TRUNK = { SIDES: 11, STEP: 1.1, LUMP: 0.045, STUBS: 5, STUB: [0.1, 0.3] }, SKIN = new THREE.Color('#8a7360'), HEART = new THREE.Color('#b8976b');
+export function logMesh(b, ground) {
+  const g = parts(); if (b.none) return g; const P = b.path, n = P.length, s0 = b.ramp, s1 = b.L - b.ramp, hw = b.hw, p0 = P[0], ux = p0.dx, uz = p0.dz, N = TRUNK.SIDES;
+  const yAt = (s) => { let i = 0; while (i + 2 < n && P[i + 1].s < s) i++; const t = (s - P[i].s) / (P[i + 1].s - P[i].s); return b.y[i] * (1 - t) + b.y[i + 1] * t; }, at = (s, o, y) => [p0.x + ux * s - uz * o, y, p0.z + uz * s + ux * o];
+  // round it from one edge of the flat to the other, the long way: its middle hangs under the flat
+  const k = Math.max(4, Math.round(b.trunk / TRUNK.STEP)), rings = []; for (let i = 0; i <= k; i++) {
+    const s = s0 + b.trunk * i / k, r = thickAt(b, s), y = yAt(s), from = Math.acos(flatOf(r) / r), R = []; for (let j = 0; j <= N; j++) {
+      const a = from + (2 * Math.PI - 2 * from) * j / N, edge = j === 0 || j === N, lump = edge ? 1 : 1 + (rnd(j * 7 + b.cx) - 0.5) * 2 * TRUNK.LUMP + (rnd(j * 3 + i * 5 + b.cz) - 0.5) * TRUNK.LUMP, o = Math.sin(a) * r * lump, h = Math.cos(a) * r * lump;
+      R.push({ p: at(s, o, y - flatOf(r) + h), n: [-uz * Math.sin(a), Math.cos(a), ux * Math.sin(a)], w: [s, a * 0.38, KIND.BARK] }); } rings.push({ s, y, R, c: at(s, 0, y - flatOf(r)) });
+  }
+  const quad = (Q, c, shade) => face(g, two(Q).map((q) => q.p), c, shade, two(Q).map((q) => q.w), two(Q).map((q) => q.n));
+  for (let i = 0; i < k; i++) {
+    const A = rings[i], B = rings[i + 1]; for (let j = 0; j < N; j++) quad([A.R[j], A.R[j + 1], B.R[j + 1], B.R[j]], SKIN, 1);
+    const top = (q, o) => ({ p: at(q.s, o * hw, q.y), n: [0, 1, 0], w: [q.s, o, KIND.HEWN] }); quad([top(A, -1), top(A, 1), top(B, 1), top(B, -1)], SPLIT, 1.08);
+  }
+  // its sawn ends, the rings of its years round the middle
+  for (const [q, d] of [[rings[0], -1], [rings[k], 1]]) { const m = [ux * d, 0, uz * d], rim = q.R; for (let j = 0; j <= N; j++) { const a = rim[j], e = rim[(j + 1) % (N + 1)], T = [q.c, a.p, e.p]; if (d < 0) T.reverse(); const R = thickAt(b, q.s); face(g, T, HEART, 0.9, (d < 0 ? [R, R, 0] : [0, R, R]).map((v) => [0.3, v * 0.7, KIND.TIMBER]), [m, m, m]); } }
+  // stubs, sawn off short, on the sides and below
+  for (let i = 0; i < TRUNK.STUBS; i++) {
+    const s = s0 + b.trunk * (0.12 + 0.76 * (i + rnd(i + b.cz)) / TRUNK.STUBS), r = thickAt(b, s), y = yAt(s) - flatOf(r), e = i % 2 ? 1 : -1, a = e * (1.75 + 0.6 * rnd(i * 5 + b.cx)), l = r + TRUNK.STUB[0] + (TRUNK.STUB[1] - TRUNK.STUB[0]) * rnd(i * 11 + b.cz) * (e === -b.side ? 0.3 : 1);
+    pole(g, SKIN, at(s, Math.sin(a) * r * 0.7, y + Math.cos(a) * r * 0.7), at(s + 0.08, Math.sin(a) * l, y + Math.cos(a) * l), 0.035 + 0.03 * rnd(i * 3 + b.cx), 1.1);
+  }
+  // the ramps
+  for (const far of [0, 1]) {
+    let q = P.map((p, i) => ({ ...p, y: b.y[i] })).filter((p) => (far ? p.s >= s1 : p.s <= s0)); const e = { ...at2(at, far ? s1 : s0), dx: ux, dz: uz, s: far ? s1 : s0, y: yAt(far ? s1 : s0) };
+    if (far) { if (q[0].s - s1 > 0.05) q = [e, ...q]; else q[0] = e; } else if (s0 - q[q.length - 1].s > 0.05) q = [...q, e]; else q[q.length - 1] = e;
+    const path = q.map((p) => ({ ...p, s: p.s - q[0].s })), m = deckMesh({ path, y: q.map((p) => p.y), hw: hw + 0.03, L: path[path.length - 1].s, ragged: 0.12, cx: b.cx + far, cz: b.cz, every: 1.5 }, ground); for (const f of ['pos', 'col', 'nrm', 'wood']) for (const v of m[f]) g[f].push(v);
+  }
+  return g;
+}
+const at2 = (at, s) => { const [x, , z] = at(s, 0, 0); return { x, z }; };

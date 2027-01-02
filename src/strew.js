@@ -107,7 +107,7 @@ const MAT = new THREE.Matrix4(), TONE = new THREE.Color(), Q = new THREE.Quatern
 // (WIDE), so a patch is a ragged carpet and not a row of balls; and its green: bilberry dark, clover light, some turning red
 export const SPREAD = { LOW: 0.5, HIGH: 0.95, WIDE: 0.95 };
 export const sprigWide = (s, t) => s * (0.9 + SPREAD.WIDE * ((t * 7.3) % 1));   // what it ducks by (understory.js), and its shadow with it
-function sprigAt(a, i, m, col) {
+export function sprigAt(a, i, m, col) {
   const s = a[i + 3], t = a[i + 7]; N.set(a[i + 4], Math.sqrt(Math.max(0, 1 - a[i + 4] ** 2 - a[i + 5] ** 2)), a[i + 5]); Q.setFromUnitVectors(UP, N).multiply(Q2.setFromAxisAngle(UP, a[i + 6]));
   m.compose(P0.set(a[i], a[i + 1] - 0.02, a[i + 2]), Q, SC.set(sprigWide(s, t), s * (SPREAD.LOW + (SPREAD.HIGH - SPREAD.LOW) * ((t * 3.1) % 1)), s * (0.9 + SPREAD.WIDE * ((t * 13.7) % 1)))); if (t > 0.93) col.setRGB(1.35, 0.68, 0.62); else col.setRGB(0.62 + 0.4 * t, 0.64 + 0.3 * t, 0.62 + 0.2 * t);
 }
@@ -146,16 +146,17 @@ export class Strew {
     const view = camera && viewOf(camera), was = this.view, turned = !view !== !was || (view && (view.fx * was.fx + view.fz * was.fz < Math.cos(TURN) || view.tan > was.tan * 1.02));
     if (!this.dirty && !turned && (x - this.cx) ** 2 + (z - this.cz) ** 2 < 4) return;
     this.cx = x; this.cz = z; this.dirty = false; this.view = view;
-    const g = this.mesh.geometry, A = g.attributes, im = this.sprigs; let n = 0, k = 0;
+    const g = this.mesh.geometry, A = g.attributes, im = this.sprigs, at = A.at.array, lie = A.lie.array, look = A.look.array, mats = im.instanceMatrix.array, tones = im.instanceColor.array; let n = 0, k = 0;
     for (const [, ci, cj] of want) {
       const ch = this.chunks.get(ci * 100003 + cj); if (!ch || (view && !inView(ci * K + K / 2 - x, cj * K + K / 2 - z, K * 0.71 + 3, view))) continue;
       for (let i = 0; i < ch.n && n < MAX; i++) {   // (nearest squares first)
         const dx = ch.at[i * 4] - x, dz = ch.at[i * 4 + 2] - z; if (dx * dx + dz * dz > NEAR * NEAR || (view && !inView(dx, dz, 2.5, view))) continue;
-        A.at.array.set(ch.at.subarray(i * 4, i * 4 + 4), n * 4); A.lie.array.set(ch.lie.subarray(i * 4, i * 4 + 4), n * 4); A.look.array.set(ch.look.subarray(i * 3, i * 3 + 3), n++ * 3);
+        for (let c = 0, a = i * 4, b = n * 4; c < 4; c++) { at[b + c] = ch.at[a + c]; lie[b + c] = ch.lie[a + c]; } for (let c = 0; c < 3; c++) look[n * 3 + c] = ch.look[i * 3 + c]; n++;
       }
+      if (!ch.stood) { const N = ch.sprigs.length / 8, m = new Float32Array(N * 16), t = new Float32Array(N * 3); for (let i = 0; i < N; i++) { sprigAt(ch.sprigs, i * 8, MAT, TONE); MAT.toArray(m, i * 16); TONE.toArray(t, i * 3); } ch.stood = [m, t]; }   // (worked out once: this is done again at each turn of the head)
       for (let i = 0; i < ch.sprigs.length && k < SPRIGS; i += 8) {
         const dx = ch.sprigs[i] - x, dz = ch.sprigs[i + 2] - z; if (dx * dx + dz * dz > R * R || (view && !inView(dx, dz, 2.5, view))) continue;
-        sprigAt(ch.sprigs, i, MAT, TONE); im.setMatrixAt(k, MAT); im.setColorAt(k++, TONE);
+        const [m, t] = ch.stood; for (let c = 0, a = i * 2, b = k * 16; c < 16; c++) mats[b + c] = m[a + c]; for (let c = 0, a = i / 8 * 3; c < 3; c++) tones[k * 3 + c] = t[a + c]; k++;
       }
     }
     g.instanceCount = n; this.mesh.visible = n > 0; im.count = k; im.visible = k > 0; sent(k, im.instanceMatrix, im.instanceColor); sent(n, A.at, A.lie, A.look);

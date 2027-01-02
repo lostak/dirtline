@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { plantUnder, fernOdds, shrubOdds, heathOdds, PLANT, UNDER, C } from '../src/understory.js';
+import { Understory, plantUnder, fernOdds, shrubOdds, heathOdds, thicken, thicketAt, PLANT, UNDER, C } from '../src/understory.js';
 import { fernGeometry, shrubGeometry } from '../src/foliage.js';
 
 // a world: canopy by a function, flat ground at y, a straight trail along z = 0 (width 1.2) unless none
@@ -116,4 +116,36 @@ test('a bush in the way ducks as a whole; one beside or beyond the rider stands'
   assert.ok(standing([1.4, -1.6, -2.5], 1.4, see) < standing([1.4, -1.6, -2.5], 0.6, see));
   for (const v of [DUCK.WIDE, DUCK.HIGH, ...DUCK.PATH, ...DUCK.ALONG, ...DUCK.LENS]) assert.ok(DUCK_GLSL.includes(v.toFixed(2)), `${v}`);
   for (const fern of [true, false]) { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; plantMaterial({ value: 30 }, fern).onBeforeCompile(sh); assert.match(sh.vertexShader, /standing\(instanceMatrix\[3\]/); assert.ok(sh.uniforms.uSee); assert.ok(!/seeHole\(vFogV/.test(sh.fragmentShader), 'no dots'); }
+});
+test('bushes stand together in thickets, as many of them as before: the biggest in the middle, open ground between', () => {
+  // as many: over a lot of land the odds come out as they went in
+  for (const odds of [0.03, 0.08, 0.2, 0.4, 0.7]) { let s = 0, n = 0; for (let x = -3000; x < 3000; x += 13.3) for (let z = -3000; z < 3000; z += 12.1) { s += thicken(odds, thicketAt(x, z))[0]; n++; } assert.ok(Math.abs(s / n / odds - 1) < 0.27, `${odds}: ${s / n}`); }
+  let lo = 1, hi = 0, above = 0, n = 0; for (let x = -2000; x < 2000; x += 7.7) for (let z = -2000; z < 2000; z += 9.1) { const r = thicketAt(x, z); lo = Math.min(lo, r); hi = Math.max(hi, r); if (r > 0.5) above++; n++; } assert.ok(lo >= 0 && hi <= 1 && Math.abs(above / n - 0.5) < 0.02); assert.deepEqual([...thicken(0, 1)], [0, 0]); assert.ok(thicken(0.05, 0.5)[0] < 0.01 && thicken(0.05, 0.99)[0] > 0.7); assert.ok(thicken(0.2, 0.99)[1] > thicken(0.2, 0.8)[1]); for (const o of [0.1, 0.5, 0.85]) for (let r = 0; r <= 1; r += 0.05) { const [p] = thicken(o, r); assert.ok(p >= 0 && p <= PLANT.THICK); }
+  // together: on an open slope most have another within 3 m, and nearly every one that stands big is among others
+  const w = { ...world({ canopy: () => 0, trail: false }), bareAt: () => 0.5 }, P = []; for (let ci = -10; ci < 10; ci++) for (let cj = -10; cj < 10; cj++) { const { shrubs } = plantUnder(w, ci, cj, 2.1); for (let i = 0; i < shrubs.length; i += 6) P.push([shrubs[i], shrubs[i + 2], shrubs[i + 3]]); }
+  const near = (p, d) => P.filter((q) => q !== p && Math.hypot(p[0] - q[0], p[1] - q[1]) < d).length, share = P.length / (320 / 2.1) ** 2, inner = P.filter((p) => Math.abs(p[0]) < 150 && Math.abs(p[1]) < 150), met = inner.reduce((a, p) => a + near(p, 5), 0) / inner.length, even = Math.PI * 25 / (2.1 * 2.1) * share; assert.ok(share > 0.05 && share < 0.5, `${share}`); assert.ok(met > even * 1.6, `${met.toFixed(1)} neighbours within 5 m, evenly spread ${even.toFixed(1)}`);
+  // desert sagebrush keeps its distance as it does, and a trail stays clear through a thicket
+  const k = count(world({ canopy: () => 0.45 })); for (const [, z] of k.pts) assert.ok(Math.abs(z) - 0.6 >= PLANT.TRAIL_GAP);
+});
+test('a bush on a slope lies on it above and below: its skirt leans with the ground, most of the way; on the flat it stands upright', () => {
+  for (const g of [0, 0.3, 0.6]) { const L = Math.hypot(g, 1), nrm = { x: -g / L, y: 1 / L, z: 0 }, W = { terrain: { has: () => true }, index: { nearest: () => null }, canopyAt: () => 0.45, ground: (x) => 900 + x * g, normal: () => nrm, wet: () => false, nearLift: () => false }, U = new Understory(new THREE.Scene()); U.setQuality('low'); U.update(W, 0, 0, 1e9);
+    const im = U.meshes[1], m = new THREE.Matrix4(), up = new THREE.Vector3(); assert.ok(im.count > 20, `${im.count}`); for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); up.setFromMatrixColumn(m, 1).normalize(); const a = up.angleTo(new THREE.Vector3(0, 1, 0)), to = up.angleTo(new THREE.Vector3(nrm.x, nrm.y, 0)), all = Math.atan(g); assert.ok(Math.abs(a + to - all) < 0.02, 'towards the slope and nowhere else'); assert.ok(g ? a > all * 0.6 && a < all * 0.85 : a < 1e-6, `${a} of ${all}`);
+      // the rim of its skirt, half a metre out downhill, is no more than some centimetres over the ground
+      if (g) { const sc = new THREE.Vector3().setFromMatrixScale(m), down = new THREE.Vector3(-0.5, 0, 0), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up), p = down.applyQuaternion(q).multiplyScalar(sc.x), o = new THREE.Vector3().setFromMatrixPosition(m); const gap = o.y + p.y - (900 + (o.x + p.x) * g); assert.ok(gap < 0.16, `${g}: ${gap.toFixed(2)} m`); assert.ok(gap < g * 0.5 * sc.x * 0.55, "less than half of what an upright one had"); } } }
+  const a = plantUnder({ ...world({ canopy: () => 0.45 }), tilt: () => ({ x: 0.1, z: 0.2 }) }, 0, 0, 2.1); assert.equal(a.tilts[1].length, a.shrubs.length / 3); assert.equal(a.tilts[0].length, a.ferns.length / 3);
+});
+
+test('a shrub\'s outline is no ball\'s: shoots stand out of it each way, no two bushes lean alike, and none leaves the ground it was given', async () => {
+  const { SHRUB_SHOOTS, SHRUB_TIERS, FOL } = await import('../src/foliage.js'), { LOOSE, FLOWER } = await import('../src/understory.js');
+  const body = () => SHRUB_TIERS.reduce((m, [, , r]) => Math.max(m, r), 0), way = SHRUB_SHOOTS.map(([a]) => a).sort((a, b) => a - b); way.forEach((a, i) => { const gap = (i ? a - way[i - 1] : a + Math.PI * 2 - way[way.length - 1]); assert.ok(gap > 0.6 && gap < 1.9, `${gap}`); });
+  const far = SHRUB_SHOOTS.map(([, r]) => r), high = SHRUB_SHOOTS.map(([, , y]) => y); assert.ok(Math.max(...far) > body() * 1.3); assert.ok(Math.max(...far) - Math.min(...far) > 0.3 && Math.max(...high) - Math.min(...high) > 0.3);
+  // the lean, as the shader does it: the foot stays where it is, and nothing grows by more than a third
+  const lean = ([x, y, z], ph) => { const c = Math.cos(ph * 5.3), s = Math.sin(ph * 5.3), side = x * c + z * s; return [x + c * side * LOOSE[0], y * (1 + LOOSE[1] * Math.max(-1, Math.min(1, side * 2))), z + s * side * LOOSE[0]]; };
+  assert.deepEqual(lean([0, 0, 0], 3).map(Math.abs), [0, 0, 0]); const P = shrubGeometry().attributes.position.array, tops = [];
+  for (let ph = 0; ph < 12; ph += 0.37) { let top = 0; for (let i = 0; i < P.length; i += 3) { const q = lean([P[i], P[i + 1], P[i + 2]], ph); assert.ok(Math.hypot(...q) <= Math.hypot(P[i], P[i + 1], P[i + 2]) * 1.34 + 1e-9); top = Math.max(top, q[1]); } tops.push(top); }
+  assert.ok(Math.max(...tops) - Math.min(...tops) > 0.08, 'some are taller');
+  // its flowers: about 2 cm across on the sprays they sit on, and from afar as much colour as they have near by
+  const cell = SHRUB_TIERS[0][4] / ((FOL.LEAF[2] - FOL.LEAF[0]) * FLOWER.PER); assert.ok(cell * FLOWER.R * 2 > 0.012 && cell * FLOWER.R * 2 < 0.035, `${cell * FLOWER.R * 2} m`);
+  let on = 0, n = 0; for (let b = 0.05; b < 1; b += 0.1) for (let x = -0.5; x < 0.5; x += 0.02) for (let y = -0.5; y < 0.5; y += 0.02) { n++; if (Math.hypot(x, y) < FLOWER.R * (0.82 + 0.18 * Math.cos(5 * Math.atan2(y, x) + b * 6.28)) * (0.75 + 0.4 * b)) on++; }
+  assert.ok(Math.abs(on / n - FLOWER.COVER) < 0.04, `${on / n} near by, ${FLOWER.COVER} from afar`);
 });

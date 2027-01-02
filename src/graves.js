@@ -26,6 +26,8 @@ export const STYLES = {
   alps: ALPS, sauerland: { ...ALPS, kinds: { slab: 0.72, cross: 0.12, rock: 0.16 }, wall: ['stone', 1.0, 0.42, ['#8a8378', '#7d776c']] },
   riviera: { kinds: { tomb: 0.5, slab: 0.3, cross: 0.2 }, wall: ['plaster', 1.9, 0.34, ['#d9b98c', '#d6c4a2', '#cfa67e']], cap: '#a5623f', bed: 0.3, lean: 0.01, tones: [...PALE, ...PALE, GREY[0]] },
   highlands: { kinds: { slab: 0.62, cross: 0.24, tomb: 0.14 }, wall: ['stone', 1.25, 0.48, ['#837d73', '#77726a']], bed: 0.08, lean: 0.07, tones: [...GREY, DARK[1]] },
+  nordic: { kinds: { slab: 0.72, rock: 0.16, cross: 0.12 }, wall: ['stone', 0.9, 0.5, ['#8a8780', '#77756f']], bed: 0.3, lean: 0.02, tones: [...GREY, DARK[0]] },
+  japan: { kinds: { tomb: 0.85, rock: 0.15 }, wall: ['stone', 0.7, 0.3, ['#8a8780', '#9a968d']], bed: 0, lean: 0.01, tones: [...GREY, GREY[2]] },
   west: { kinds: { slab: 0.5, plaque: 0.34, cross: 0.06, rock: 0.1 }, wall: ['iron', 1.1, 0.05, ['#1d1f21']], bed: 0.12, lean: 0.02, tones: [...GREY, DARK[0], DARK[2], PALE[1]] },
 };
 export const styleOf = (region) => STYLES[region] || STYLES.west;

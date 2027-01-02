@@ -29,6 +29,9 @@ export const BEYOND = { low: { R: 48, S: 0.92, wide: 1.6, C: 24 }, medium: { R: 
 // the way has something standing on it and not only its photo, a pale smear when seen edge-on
 export const YONDER = { low: { R: 118, S: 2.2, wide: 2.2, size: 1.9, C: 40 }, medium: { R: 170, S: 2.2, wide: 1.8, size: 2, C: 44 }, high: { R: 210, S: 2.0, wide: 1.5, size: 2, C: 44 } };
 export const RINGS = QUALITY;
+// what sticks out of deep snow: where the wind keeps it low, in drifts some ten metres across, and next to nothing between them. (JS twin: stubbleAt)
+const SNOW_KEEP = `${(SNOW.GRASS.KEEP * 2).toFixed(3)} * smoothstep(0.35, 0.85, 0.5 + 0.25 * (sin(instanceMatrix[3].x * 0.31 + 1.7 * sin(instanceMatrix[3].z * 0.17)) + sin(instanceMatrix[3].z * 0.37 + 1.3 * sin(instanceMatrix[3].x * 0.13))))`;
+export const stubbleAt = (x, z) => { const t = Math.min(1, Math.max(0, (0.5 + 0.25 * (Math.sin(x * 0.31 + 1.7 * Math.sin(z * 0.17)) + Math.sin(z * 0.37 + 1.3 * Math.sin(x * 0.13))) - 0.35) / 0.5)); return SNOW.GRASS.KEEP * 2 * t * t * (3 - 2 * t); };
 const IN = 8, LAID = [QUALITY, BEYOND, YONDER];
 // under tree canopy (world.canopyAt, from the imagery) the floor is needles and shade, not meadow: tufts thin
 // out to UNDER of their open-ground count at full canopy and turn toward the duff colour
@@ -58,6 +61,8 @@ export function seenHere(world, x, z, d) {
 export const VERGE = { GAP: 0.14, LOW: 0.55, WIDE: 1.1, FROM: 0.7, TO: 2.2 }, STEEP = 0.78;
 // ... and in dry country (juniperShare) most of the ground is bare between the shrubs
 export const STEPPE = 0.35;
+// how dried out a tuft is where the climate is dry (steppe 0..1); lot 0..1: some are greener than others
+export const sunDried = (steppe, lot) => steppe * Math.min(1, 0.72 + 0.5 * lot);
 const STRAW = [1.3, 1.06, 0.55];      // dried grass, times the ground's own brightness
 const DUFF = [0.06, 0.04, 0.018];     // linear: sRGB ~ (70, 56, 36), dry needles in shade
 // on a slope a tuft leans this far from upright to square with the ground, and so takes the sun as the ground does
@@ -220,13 +225,13 @@ function grassMaterial(radius, flower = false, from = null) {
     // in winter: a few dead tufts stick out of the snow, and no flowers
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec4 wetP;').replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
-          if (wetP.w > 0.0) { ${flower ? 'transformed *= 1.0 - wetP.w;' : `transformed *= mix(vec3(1.0), vec3(${SNOW.GRASS.THIN.toFixed(2)}, ${SNOW.GRASS.LOW.toFixed(2)}, ${SNOW.GRASS.THIN.toFixed(2)}), wetP.w) * (fract(instanceMatrix[3].x * 0.73 + instanceMatrix[3].z * 0.41) < ${SNOW.GRASS.KEEP.toFixed(2)} ? 1.0 : 1.0 - wetP.w);`} }
+          if (wetP.w > 0.0) { ${flower ? 'transformed *= 1.0 - wetP.w;' : `transformed *= mix(vec3(1.0), vec3(${SNOW.GRASS.THIN.toFixed(2)}, ${SNOW.GRASS.LOW.toFixed(2)}, ${SNOW.GRASS.THIN.toFixed(2)}), wetP.w) * (fract(instanceMatrix[3].x * 0.73 + instanceMatrix[3].z * 0.41) < ${SNOW_KEEP} ? 1.0 : 1.0 - wetP.w);${from ? '' : ' if (sod.z > 0.5) transformed *= 1.0 - wetP.w;'}`} }
         #endif`);
     dampen(sh);
     if (!flower) sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', `diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * vec3(${SNOW.GRASS.STRAW.map((v) => v.toFixed(2)).join(', ')}), wetP.w);\n#include <alphamap_fragment>`);
     if (!flower) { lightOnce(sh, true); hazeOnce(sh); }   // (a blade is a few pixels: one light, one haze a corner)
   };
-  m.customProgramCacheKey = () => (flower ? 'dirtline-flower3' : from ? 'dirtline-grass-beyond4' : 'dirtline-grass6');
+  m.customProgramCacheKey = () => (flower ? 'dirtline-flower3' : from ? 'dirtline-grass-beyond5' : 'dirtline-grass7');
   return m;
 }
 
@@ -318,7 +323,7 @@ export class Grass {
       // the ground's own colour here: how thick the grass is, and what colour
       const own = world.coverAt && world.coverAt(gx, gz); let dry = 0; if (own === undefined && !wait) wait = [gx, gz];
       c.setRGB(...(own || tint).map((v) => v / 255), THREE.SRGBColorSpace);
-      if (own) { const w = hayed(moored(coverOf(c.r, c.g, c.b), c.r * 0.3 + c.g * 0.59 + c.b * 0.11), [c.r, c.g, c.b], 1 - straw); if (hash(i - 47, j + 83) > (w.moor || 0) * STAND.moor + w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = Math.max(1 - w.veg, steppe * 0.6) * 0.8; }
+      if (own) { const w = hayed(moored(coverOf(c.r, c.g, c.b), c.r * 0.3 + c.g * 0.59 + c.b * 0.11), [c.r, c.g, c.b], 1 - straw); if (hash(i - 47, j + 83) > (w.moor || 0) * STAND.moor + w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = Math.max(1 - w.veg, sunDried(steppe, h2)) * 0.8; }
       if (steppe > 0 && hash(i + 61, j - 29) < steppe * (1 - STEPPE)) continue;
       const sc = (0.75 + h1 * 0.6) * (this.q.size || 1) * (VERGE.LOW + (1 - VERGE.LOW) * verge);
       q.setFromAxisAngle(up, h2 * 6.283).premultiply(tq.setFromUnitVectors(up, nv.set(nr.x * LEAN, 1 + (nr.y - 1) * LEAN, nr.z * LEAN).normalize()));
@@ -326,7 +331,7 @@ export class Grass {
       m.compose(p, q, s); mat.push(...m.elements);
       const v = 0.85 + h2 * 0.3;
       { const k = shadowShare(c.r * 0.3 + c.g * 0.59 + c.b * 0.11), G = SHADOWED.GRASS; if (k > 0) c.setRGB(c.r + (G[0] - c.r) * k, c.g + (G[1] - c.g) * k, c.b + (G[2] - c.b) * k); }
-      const glade = cv * (this.far ? 0 : lightOf(off)); dry *= 1 - glade;   // (the ground there wears the crowns' green in the photo, whatever the open land round it looks like, and so does its grass)
+      const glade = cv * (this.far ? 0 : lightOf(off)); dry *= 1 - glade * (1 - steppe);   // (the ground there wears the crowns' green in the photo, whatever the open land round it looks like, and so does its grass)
       c.setRGB(...meadow([c.r, c.g, c.b], hue)); if (glade > 0) { const u = (c.r * 0.3 + c.g * 0.59 + c.b * 0.11) * (1 - glade * (1 - GLADE.LIGHT)), k = glade * GLADE.K; c.setRGB(c.r + (u * hue[0] - c.r) * k, c.g + (u * hue[1] - c.g) * k, c.b + (u * hue[2] - c.b) * k); } const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
       c.setRGB(...[c.r, c.g, c.b].map((u, k) => u + (l * STRAW[k] - u) * dry));
       if (cv > 0) { const k = (cv - glade) * 0.42; c.setRGB(c.r + (DUFF[0] - c.r) * k, c.g + (DUFF[1] - c.g) * k, c.b + (DUFF[2] - c.b) * k); }

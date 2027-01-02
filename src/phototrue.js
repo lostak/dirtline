@@ -71,6 +71,7 @@ export function photoGlsl(L = DAY) {
     vec3 a = 1.0 - 0.983729 * y, b = 0.0245786 - 0.432951 * y, c = -(0.000090537 + 0.238081 * y);
     return (-b + sqrt(b * b - 4.0 * a * c)) / (2.0 * a);
   }
+  #define PHOTO_TRUE
   vec3 photoTrue(vec3 lin) {
     vec3 v = ${m(IN_INV)} * photoFitInv(${m(OUT_INV)} * lin);
     return max(v, 0.0) * ${f(0.6 / L.exp / flatIrradiance(L))};

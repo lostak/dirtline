@@ -6,6 +6,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { featureProfile } from './trails.js';
 import { edgeOf, runAt } from './drops.js';
 import { pole, KIND, THICK } from './bridges.js';
+import { planks } from './wallride.js';
 
 export const LADDER = {
   FOOT: 0.12,                // m: the planks come out of the trail where the ramp is this high
@@ -84,6 +85,40 @@ export function woodJump(g, f, cols, base, rise, far = false) {
       const a = p + (q - p) * i / n, foot = at(a, o); if (featureProfile(f, a) < LADDER.STAND) continue;
       foot[1] = Math.min(foot[1], base(foot[0], foot[2])) - 0.3; pole(g, POST, foot, at(a, o, 0.1 + 0.07 * rnd(i + s + f.z)), LADDER.POST, 0.9 + 0.4 * rnd(i * 3 + s + f.x));
     }
+  }
+  return g;
+}
+
+// The planks of a wall ride (src/wallride.js), on its mesh's own rows and columns (gr: src/lod.js featureGrid) so that they bend where the soil does:
+// boards that stand up across the bend, a log along their top, and posts behind it that come up out of the bank. far: only the planks
+export function woodWall(g, f, gr, base, far = false) {
+  const { na, nb } = gr, B = [], C = [], b = (j) => gr.ls[j * na] * f.w, a = (i) => gr.as[i];
+  for (let j = 0; j < nb; j++) if (planks(f, 0, b(j)) && (!B.length || b(j) > b(B[B.length - 1]) + 1e-6)) B.push(j);
+  for (let i = 0; i < na; i++) if (planks(f, a(i), f.w)) C.push(i);
+  if (B.length < 2 || C.length < 2) return g;
+  const at = (i, j, up = 0) => { const k = j * na + i; return [gr.xs[k], base(gr.xs[k], gr.zs[k]) + gr.hs[k] + up, gr.zs[k]]; }, U = LADDER.UP, row = (j) => j - B[0];
+  // (its faces look up and into the bend)
+  const N = new Map(), nrm = (i, j) => {
+    let n = N.get(j * na + i); if (n) return n; const i0 = Math.max(C[0], i - 1), i1 = Math.min(C[C.length - 1], i + 1), j0 = Math.max(B[0], j - 1), j1 = Math.min(B[B.length - 1], j + 1), [p, q, s, t] = [at(i0, j), at(i1, j), at(i, j0), at(i, j1)];
+    const u = [0, 1, 2].map((k) => q[k] - p[k]), v = [0, 1, 2].map((k) => t[k] - s[k]); n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const L = Math.hypot(...n) * (n[1] < 0 ? -1 : 1) || 1; n = n.map((k) => k / L); N.set(j * na + i, n); return n;
+  };
+  const put = (P, nn, W, shade) => { for (const i of [0, 1, 2, 0, 2, 3]) { g.pos.push(...P[i]); g.nrm.push(...nn[i]); g.col.push(PLANK.r * shade, PLANK.g * shade, PLANK.b * shade); g.wood.push(...W[i], KIND.DECK); } };
+  const across = (j) => -1 + 2 * row(j) / (B[B.length - 1] - B[0]);
+  for (let c = 0; c + 1 < C.length; c++) for (let r = 0; r + 1 < B.length; r++) {
+    const [i, k] = [C[c], C[c + 1]], [j, l] = [B[r], B[r + 1]], Q = [[i, j], [k, j], [k, l], [i, l]];
+    put(Q.map(([x, y]) => at(x, y, U)), Q.map(([x, y]) => nrm(x, y)), Q.map(([x, y]) => [a(x), across(y)]), 1);
+  }
+  // the sawn ends of the boards: along the top, seen from behind, and at either end of the wall
+  const edge = (p, q, n) => put([at(...p, U), at(...q, U), at(...q, -LADDER.SUNK), at(...p, -LADDER.SUNK)], [n, n, n, n], [[a(p[0]), 1], [a(q[0]), 1], [a(q[0]), 1], [a(p[0]), 1]], 0.6), top = B[B.length - 1], E = [C[0], C[C.length - 1]];
+  const away = (i) => { const k = top * na + i, x = gr.xs[k] - f.cx, z = gr.zs[k] - f.cz, L = Math.hypot(x, z); return [x / L, 0, z / L]; };
+  for (let c = 0; c + 1 < C.length; c++) edge([C[c], top], [C[c + 1], top], away(C[c]));
+  E.forEach((i, e) => { const o = away(i), s = e ? 1 : -1, n = [-o[2] * s, 0, o[0] * s]; for (let r = 0; r + 1 < B.length; r++) { const [p, q] = e ? [B[r + 1], B[r]] : [B[r], B[r + 1]]; edge([i, p], [i, q], n); } });
+  if (far) return g;
+  const out = (i, m, up) => { const o = away(i), p = at(i, top, up); return [p[0] + o[0] * m, p[1], p[2] + o[2] * m]; };
+  for (let c = 0; c + 1 < C.length; c++) pole(g, LOG, out(C[c], LADDER.LOG * 0.7, U - 0.01), out(C[c + 1], LADDER.LOG * 0.7, U - 0.01), LADDER.LOG, 0.9 + 0.2 * rnd(f.x), c === 0 || c + 2 === C.length);
+  let last = -Infinity; for (const i of C) {
+    if (a(i) - last < LADDER.EVERY * 0.9 || gr.hs[top * na + i] < LADDER.STAND) continue; last = a(i); const o = LADDER.LOG * 1.4 + LADDER.POST, p = out(i, o, 0.16 + 0.1 * rnd(i + f.z)), q = out(i, o + 0.1, 0); q[1] = Math.min(q[1], base(q[0], q[2])) - 0.3;
+    pole(g, POST, q, p, LADDER.POST, 0.9 + 0.4 * rnd(i * 3 + f.x));
   }
   return g;
 }

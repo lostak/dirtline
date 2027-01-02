@@ -1,6 +1,6 @@
 // The people beside the trails, as scripts/bake-folk.mjs baked them from the game's own rider: read from data/folk.bin, one light mesh
 // a pose, each with two shapes: at rest, and cheering. Pure packing and unpacking here; src/crowd.js draws them.
-export const POSES = ['astride', 'film', 'sit'], RIDE = POSES.length * 2;   // RIDE: after those, somebody riding (upright, and crouched)
+export const POSES = ['astride', 'film', 'sit'], RIDE = POSES.length * 2, CLOSE = RIDE + 1;   // RIDE: after those, somebody riding (upright, and crouched). CLOSE: from there on the poses again, for a step away (data/folk-close.bin)
 export const STRIDE = 24, MM = 1 / 1024;   // bytes a corner; m a step of a position
 // a corner: position (3 x int16), cheering position (3 x int16), normal, cheering normal (3 x int8 each), colour (3 x uint8, square root),
 // what it is: tint (0 its own colour, 1 jersey, 2 bike, 3 helmet) + 4 for the head
@@ -19,11 +19,13 @@ export function packFolk(folk) {
   }
   return new Uint8Array(buf);
 }
+// only: just that one of them, the others null (the big ones are read one at a time, so no frame has to wait for all)
 // -> [{ n, position, cheer, normal, cheerNormal, color, part, index }], one per pose, then the same again with fewer corners, for far off, then somebody riding
-export function unpackFolk(buf) {
+export function unpackFolk(buf, only = -1) {
   const d = new DataView(buf); let o = 4;
-  return Array.from({ length: d.getUint32(0, true) }, () => {
+  return Array.from({ length: d.getUint32(0, true) }, (_, k) => {
     const n = d.getUint32(o, true), m = d.getUint32(o + 4, true); o += 8;
+    if (only >= 0 && k !== only) { o += n * STRIDE + Math.ceil(m / 2) * 4; return null; }
     const g = { n, position: new Float32Array(n * 3), cheer: new Float32Array(n * 3), normal: new Int8Array(n * 4), cheerNormal: new Int8Array(n * 4), color: new Float32Array(n * 3), part: new Uint8Array(n * 4), index: new Uint16Array(m) };
     for (let i = 0; i < n; i++, o += STRIDE) {
       for (let k = 0; k < 3; k++) { g.position[i * 3 + k] = d.getInt16(o + k * 2, true) * MM; g.cheer[i * 3 + k] = d.getInt16(o + 6 + k * 2, true) * MM; g.normal[i * 4 + k] = d.getInt8(o + 12 + k); g.cheerNormal[i * 4 + k] = d.getInt8(o + 15 + k); g.color[i * 3 + k] = (d.getUint8(o + 18 + k) / 255) ** 2 * 4; }

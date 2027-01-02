@@ -6,7 +6,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import '../src/cloudshade.js';
 import { habitOf, wideAt } from '../src/stature.js';
 import { installTerrainShade } from '../src/terrainshade.js';
-import { TSH, CROWN, castPoint, OccField, GroundGrid, treeShadeAt, woodsOf, TreeShade, installTreeShade, TREE_TEX, TREE_R, TREE_S } from '../src/treeshade.js';
+import { TSH, CROWN, castPoint, OccField, GroundGrid, treeShadeAt, woodsOf, woodsKnown, unseen, KNOWN, UNSEEN, TREE_STATS, TreeShade, installTreeShade, TREE_TEX, TREE_R, TREE_S } from '../src/treeshade.js';
 import { LIGHTS } from '../src/scene.js';
 import { SPRUCE } from '../src/foliage.js';
 
@@ -244,4 +244,40 @@ test('a low sun slants in: its flecks are longer, brighter and more; far off the
   assert.ok(TSH.LOW.FLECK > TSH.FLECK && TSH.LOW.FLECK < 1);
   // day keeps its round ones, golden hour has the long ones in full
   const run = (d) => Math.hypot(d[0], d[2]) / d[1]; assert.ok(run(LIGHTS.day.dir) <= TSH.LOW.RUN[0], `day ${run(LIGHTS.day.dir)}`); assert.ok(run(LIGHTS.golden.dir) >= TSH.LOW.RUN[1], `golden ${run(LIGHTS.golden.dir)}`);
+});
+
+const through = (it) => { let r, n = 0; while (!(r = it.next()).done) n++; return [r.value, n]; };
+test('closed forest: its floor is forest floor between the drawn trunks too, a glade and a half-open wood are not', () => {
+  const gn = 65, x0 = -64, at = (W, x, z) => W[Math.round((z - x0) / TSH.GCELL) * gn + Math.round((x - x0) / TSH.GCELL)], cover = (x, z) => (x > 40 ? undefined : Math.hypot(x + 20, z) < 14 ? 0 : z > 30 ? 0.5 : 1);
+  const W = new Float32Array(gn * gn).fill(0.04), [deep, turns] = through(woodsKnown(W, cover, gn, x0, x0)); assert.ok(turns > 10, 'a few rows at a time');
+  assert.ok(Math.abs(at(W, 15, -30) - KNOWN.AS) < 1e-6, 'under a closed roof'); assert.ok(Math.abs(at(W, -20, 0) - 0.04) < 1e-6, 'the glade keeps its grass'); assert.ok(Math.abs(at(W, 0, 55) - 0.04) < 1e-6, 'half open: by the drawn trees alone'); assert.ok(Math.abs(at(W, 60, 0) - 0.04) < 1e-6, 'not known: no guess');
+  assert.ok(at(deep, 15, -30) > 0.4 && at(deep, -20, 0) === 0); W.fill(0.8); through(woodsKnown(W, cover, gn, x0, x0)); assert.ok(W.every((v) => v === Math.fround(0.8)), 'never less than the drawn trees say');
+  W.fill(0); assert.equal(through(woodsKnown(W, () => 1, gn, x0, x0, 1))[0], null, 'aspens stand in grass'); assert.equal(through(woodsKnown(W, () => 0.3, gn, x0, x0))[0], null); assert.ok(W.every((v) => v === 0));
+});
+
+test('the trees of a closed forest that are not drawn: where there is room for them, like the ones that are, the same each time', () => {
+  const gn = 65, x0 = -64, deep = new Float32Array(gn * gn).fill(KNOWN.AS); for (let j = 0; j < gn; j++) for (let i = 0; i < 32; i++) deep[j * gn + i] = 0;   // (open to the west)
+  const trees = []; for (let x = -60; x < 64; x += 11) for (let z = -60; z < 64; z += 11) trees.push(x, 0, z, 1.1, x % 2 ? 1 : 0); trees.push(30, 0, 30, 0.6, 3);   // (and a tree fern)
+  const [more] = through(unseen(deep, gn, x0, x0, trees)); assert.ok(more.length / 4 > 80, `${more.length / 4}`);
+  for (let q = 0; q < more.length; q += 4) { assert.ok(more[q] > -3, 'none in the open'); for (let t = 0; t < trees.length; t += 5) assert.ok(Math.hypot(trees[t] - more[q], trees[t + 2] - more[q + 1]) >= UNSEEN.NEAR); assert.ok(Math.abs(more[q + 2] - 1.1 * UNSEEN.SIZE) < 1e-9 && more[q + 3] < 2, 'takes after a tree, not a fern'); }
+  // a field that lies elsewhere has the same ones where the two overlap
+  const [other] = through(unseen(new Float32Array(gn * gn).fill(KNOWN.AS), gn, x0 + 20, x0 + 10, trees)), key = (a, q) => `${a[q].toFixed(3)},${a[q + 1].toFixed(3)}`, B = new Set(); for (let q = 0; q < other.length; q += 4) B.add(key(other, q));
+  let both = 0; for (let q = 0; q < more.length; q += 4) if (more[q] > 0 && more[q] < 62 && more[q + 1] > -50 && more[q + 1] < 62) { assert.ok(B.has(key(more, q))); both++; } assert.ok(both > 40);
+  assert.deepEqual(through(unseen(deep, gn, x0, x0, []))[0], [], 'no forest, no shade');
+  // the crown alone: no thin line of a trunk that isn't there
+  const sun = unit(1, 0.5, 0), one = (bare) => { const F = new OccField(128, 0.5, -32, -32); F.stamp(0, 0, 0, 1, 0, sun, flat, bare); return F; }, a = one(false), b = one(true); assert.ok(a.sample(a.sun, -1, 0) > 0.25 && b.sample(b.sun, -1, 0) < 0.02); assert.ok(b.sample(b.sun, -12, 0) > 0.5);
+});
+
+test('driver: under a closed roof it is dimmer, spots of sun are left, and it is worked out again when the photo of the forest comes in', () => {
+  const ts = new TreeShade(null), w = fakeWorld(11), sun = unit(0.6, 0.8, 0), mean = (F) => { let s = 0, k = 0; for (let z = -40; z < 40; z += 1.5) for (let x = -40; x < 40; x += 1.5) { s += F.sample(F.sun, x, z); k++; } return s / k; };
+  let cover; w.canopyAt = () => cover; let now = run(ts, w, 0, 0, sun); const before = ts.field, open = mean(before); assert.equal(TREE_STATS.unseen, 0);
+  for (let k = 0; k < 300; k++) ts.update(w, 0, 0, sun, 'high', (now += 16)); assert.equal(ts.field, before, 'nothing new: no work');
+  cover = 1; for (let k = 0; k < 20000 && (ts.field === before || ts.job); k++) ts.update(w, 0, 0, sun, 'high', (now += 16)); const shut = mean(ts.field); assert.notEqual(ts.field, before);
+  assert.ok(TREE_STATS.unseen > 300 && shut > open * 1.25 && shut < 0.9, `${open.toFixed(2)} then ${shut.toFixed(2)}`);
+  const last = ts.field; for (let k = 0; k < 400; k++) ts.update(w, 0, 0, sun, 'high', (now += 16)); assert.equal(ts.field, last, 'and once is enough');
+});
+
+test('driver: a machine that draws few frames gives each of them more of the work', () => {
+  const turns = (ms) => { const ts = new TreeShade(null), w = fakeWorld(4), sun = unit(1, 1, 0); let now = 0, n = 0; for (; n < 5000 && !ts.field; n++) ts.update(w, 0, 0, sun, 'high', (now += ms)); return n; };
+  const quick = turns(16), slow = turns(300); assert.ok(slow < quick * 0.5, `${quick} frames, ${slow} on the slow one`); assert.ok(TSH.MOST <= 20 && TSH.SHARE * 33 < 2.1, 'nothing changes at 30 frames a second');
 });

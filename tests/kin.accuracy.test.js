@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { kinAt, birchAt, aspenShare, beltAt, groves, paleWoods, PALE, ASPEN, fernsAt, fernShare, TREE_FERNS, bloomsAt, BLOOMS, BLOOM, setBlooms, bloomAt } from '../src/kin.js';
 import { habitOf, HABIT, plantUnder } from '../src/understory.js';
 import { scrubChunk } from '../src/scrub.js';
-import { KINDS, ASPENS, GUMS, LEAFY, TREE_FERN, treeFernGeometry, isBirch } from '../src/foliage.js';
+import { BARK, BARK_MAP, KINDS, ASPENS, GUMS, LEAFY, PINE, TREE_FERN, treeFernGeometry, isBirch, underCrown } from '../src/foliage.js';
 import { plantChunk, CHUNK } from '../src/forest.js';
 import { treeGeometries } from '../src/world.js';
 import { FEATURED } from '../src/spots.js';
@@ -14,7 +14,7 @@ const spot = (id) => { const s = FEATURED.find((f) => f.id === id); assert.ok(s,
 test('the kind of broadleaf tree in the featured parks', () => {
   for (const [kind, ids] of Object.entries({ aspen: ['trestle', 'crestedbutte', 'steamboat', 'keystone', 'parkcity', 'angelfire', 'bigsky'], gum: ['derby', 'thredbo'], birch: ['killington', 'kingdom', 'mtstanne', 'fortwilliam', 'winterberg', 'kickinghorse', 'sunpeaks'], maple: ['pisgah', 'bentonville', 'snowshoe', 'finale', 'rotorua', 'northstar'] }))
     for (const id of ids) assert.equal(kinAt(...spot(id)), kind, id);
-  assert.deepEqual(FEATURED.filter((f) => fernsAt(f.lat, f.lon)).map((f) => f.id).sort(), ['derby', 'rotorua']);
+  assert.deepEqual(FEATURED.filter((f) => fernsAt(f.lat, f.lon)).map((f) => f.id).sort(), ['derby', 'maydena', 'rotorua']);
   for (const id of ['killington', 'fortwilliam']) assert.ok(birchAt(...spot(id)) >= 0.2 && birchAt(...spot(id)) <= 0.5); assert.equal(birchAt(...spot('pisgah')), 0);
 });
 test('aspens grow in their belt of the mountain, in groves with a sharp edge', () => {
@@ -86,4 +86,17 @@ test('bushes in flower: the ones a place is known for, in their share, the same 
   const w = { canopyAt: () => 0, has: () => true, ground: () => 0, normalY: () => 1, trailEdge: () => Infinity, blocked: () => false, bareAt: () => 1 }, S = 2.6, far = scrubChunk(w, 3, 5, S), near = plantUnder(w, 3, 5, S, 32, true).shrubs; assert.ok(far.n > 20); let yellow = 0;
   for (let i = 0; i < far.n; i++) { const [x, , z, sc] = far.at.subarray(i * 4, i * 4 + 4), L = far.look.subarray(i * 4, i * 4 + 4); let k = -1; for (let j = 0; j < near.length; j += 6) if (Math.fround(x) === near[j] && z === near[j + 2]) k = j; assert.ok(k >= 0); const [, wide, high] = habitOf(near[k + 4], x, z); assert.ok(Math.abs(Math.abs(sc) - near[k + 3] * high) < 1e-5 && Math.abs(Math.abs(L[3] * sc) - near[k + 3] * wide) < 1e-5); if (bloomAt(x, z) === 0) { yellow++; assert.ok(L[0] > L[1] && L[1] > L[2] * 2.5, `yellow ${L}`); } else if (bloomAt(x, z) < 0) assert.ok(L[1] > L[0], 'green'); }
   assert.ok(yellow > 3); setBlooms([]); assert.equal(bloomAt(12.3, 45.6), -1);
+});
+test('a tree fern has a head: dark, round on top, and its fronds grow out of its sides', () => {
+  for (const far of [false, true]) {
+    const V = verts(treeFernGeometry(far)), T = TREE_FERN, bark = V.filter((q) => q.k < -0.5), at = (y) => bark.filter((q) => Math.abs(q.y - y) < 0.01).map((q) => Math.hypot(q.x, q.z));
+    assert.ok(Math.max(...at(T.TALL)) < 0.01, 'no flat top'); assert.ok(Math.max(...at(T.TALL - T.HEAD)) > T.TRUNK);
+    const live = V.filter((q) => q.k === 1 && Math.hypot(q.x, q.z) < T.WIDTH * 1.6 && q.y > T.TALL - 0.6); assert.ok(live.some((q) => q.y < T.TALL - 0.25), 'from below its top');
+  }
+});
+test('a pine trunk is in the shade where its own crown begins, and in the light further down; nobody else\'s is touched', () => {
+  const light = (y) => underCrown(y).reduce((a, b) => a + b) / 3; assert.equal(light(1), 1); assert.equal(light(PINE.BASE - 2.5), 1);
+  for (let y = 0; y < 12; y += 0.2) { assert.ok(light(y + 0.2) <= light(y) + 1e-12); assert.ok(light(y) - light(y + 0.2) < 0.12, 'no edge'); }
+  assert.ok(light(PINE.BASE) < 0.5 && light(PINE.BASE + 0.5) < 0.38);
+  const line = BARK_MAP.split('\n').filter((l) => l.includes('smoothstep(' + BARK.UNDER.map((v) => v.toFixed(2)).join(', ') + ', vFall.y)')); assert.equal(line.length, 1); assert.match(line[0], /if \(kind > [\d.]+\) diffuseColor\.rgb \*= mix\(vec3/);
 });

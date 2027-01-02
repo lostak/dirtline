@@ -2,10 +2,11 @@
 // every frame gives the numbers it always gave.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { placeSpires, spireGeometry } from '../src/farforest.js';
+import * as THREE from '../vendor/three.module.min.js';
+import { placeSpires, spiring, spireGeometry } from '../src/farforest.js';
 import { progressAlong, stretchesNear, alongAt } from '../src/trails.js';
 import { Grass } from '../src/grass.js';
-import { Strew, strewChunk } from '../src/strew.js';
+import { Strew, strewChunk, sprigAt } from '../src/strew.js';
 import { Understory } from '../src/understory.js';
 import { Scrub } from '../src/scrub.js';
 import { Terrain } from '../src/terrain.js';
@@ -19,7 +20,8 @@ test('the far forest: a few trees at a time, the same trees in the same places',
   const place = (u, v, i) => (i % 7 ? [u * 900, 40 * v, v * 900, i % 3 === 0, 1, 0.2, -0.1] : null), o = [450, 20, 450], job = placeSpires(raw, place); let turns = 1, s;
   while (!(s = job.next()).done) turns++;
   assert.ok(turns >= n / 40, `${turns} turns for ${n} trees`);
-  const a = spireGeometry(raw, null, o, null, s.value), b = spireGeometry(raw, place, o);
+  const build = spiring(raw, s.value, o); let steps = 1, g; while (!(g = build.next()).done) steps++; assert.ok(steps >= s.value.at.length / 70, `their cards too: ${steps} turns for ${s.value.at.length}`);
+  const a = g.value, b = spireGeometry(raw, place, o);
   for (const k of ['position', 'tint', 'form', 'lean']) assert.deepEqual(a.attributes[k].array, b.attributes[k].array); assert.deepEqual(a.index.array, b.index.array); assert.equal(a.userData.stay, b.userData.stay); assert.ok(b.attributes.position.count > 3000);
 });
 
@@ -74,6 +76,14 @@ test('what lies on the forest floor: the same bits whether laid in one go or in 
   assert.ok(s.chunks.size >= 12 && frames > s.chunks.size * 2, `${s.chunks.size} squares in ${frames} frames`); let bits = 0;
   for (const [key, ch] of s.chunks) { const ci = Math.round(key / 100003), cj = key - ci * 100003, one = strewChunk(Strew.view(w), ci, cj, s.q.S); assert.deepEqual([...ch.at], [...one.at]); assert.deepEqual([...ch.sprigs], [...one.sprigs]); bits += one.n + one.sprigs.length / 8; }
   assert.ok(bits > 50, `${bits}`);
+  // and drawn just as each was laid: nearest squares first, the stones and sticks only close by
+  const stones = [], sprigs = [], m = new THREE.Matrix4(), col = new THREE.Color(), { R, NEAR } = s.q, seen = s.chunks.values();
+  for (const ch of seen) { for (let i = 0; i < ch.n; i++) if (Math.hypot(ch.at[i * 4] - 4, ch.at[i * 4 + 2] - 4) <= NEAR) stones.push([...ch.at.subarray(i * 4, i * 4 + 4), ...ch.lie.subarray(i * 4, i * 4 + 4), ...ch.look.subarray(i * 3, i * 3 + 3)].join());
+    for (let i = 0; i < ch.sprigs.length; i += 8) if (Math.hypot(ch.sprigs[i] - 4, ch.sprigs[i + 2] - 4) <= R) { sprigAt(ch.sprigs, i, m, col); sprigs.push([...m.elements, col.r, col.g, col.b].map(Math.fround).join()); } }
+  s.dirty = true; s.update(w, 4, 4, 0.02); const A = s.mesh.geometry.attributes, n = s.mesh.geometry.instanceCount, k = s.sprigs.count, cut = (a, i, c) => a.array.slice(i * c, i * c + c);
+  assert.ok(n < s.q.MAX && k < s.q.SPRIGS && n > 20 && k > 20, `${n} stones, ${k} sprigs`);
+  assert.deepEqual(Array.from({ length: n }, (_, i) => [...cut(A.at, i, 4), ...cut(A.lie, i, 4), ...cut(A.look, i, 3)].join()).sort(), stones.sort());
+  assert.deepEqual(Array.from({ length: k }, (_, i) => [...cut(s.sprigs.instanceMatrix, i, 16), ...cut(s.sprigs.instanceColor, i, 3)].join()).sort(), sprigs.sort());
 });
 
 test('a phone so slow that only looking takes all the time there is still gets its plants, a little every frame', () => {

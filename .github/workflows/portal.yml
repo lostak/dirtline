@@ -41,17 +41,19 @@ jobs:
         run: node scripts/fetch-imagery.mjs
       - name: Build (fails past the portal's limits, or without photos)
         run: |
-          node scripts/portal-build.mjs dist/crazygames | tee /tmp/report.json
-          node -e "const r=JSON.parse(require('fs').readFileSync('/tmp/report.json'));if(!r.ok||r.photos<100){console.error('not ready to upload',r);process.exit(1)}"
+          npm install --no-save --no-audit --no-fund esbuild@0.28.0
+          node scripts/portal-build.mjs dist/crazygames --bundle | tee /tmp/report.json
+          node -e "const r=JSON.parse(require('fs').readFileSync('/tmp/report.json'));if(!r.ok||r.photos<100||!r.packed){console.error('not ready to upload',r);process.exit(1)}"
           node -e "require('fs').writeFileSync('dist/crazygames/build.json',JSON.stringify({commit:process.env.GITHUB_SHA,built:new Date().toISOString()}))"
       - name: Plays with a fake SDK
         run: |
-          npm install --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps chromium
+          npm install --no-save --no-audit --no-fund playwright@1.63.0 esbuild@0.28.0 && npx playwright install --with-deps chromium
           node tests/browser/portal.smoke.mjs
       - name: Zip and upload to the portal release
         run: |
           (cd dist/crazygames && zip -qr ../../dirtline-crazygames.zip .)
           ls -l dirtline-crazygames.zip; unzip -l dirtline-crazygames.zip | grep -E ' index.html$'
           gh release view portal >/dev/null 2>&1 || gh release create portal --prerelease --title "Dirtline for game portals" --notes "Upload-ready CrazyGames build."
-          gh release upload portal dirtline-crazygames.zip --clobber
+          # (--clobber takes the old file away first: when GitHub fails in between there is none, as on Jan 2 2027, so it is tried again)
+          for n in 1 2 3 4 5; do gh release upload portal dirtline-crazygames.zip --clobber && break; [ $n = 5 ] && exit 1; sleep $((n * 20)); done
           gh release edit portal --notes "Upload-ready CrazyGames build of $(git rev-parse --short HEAD) ($(date -u +%Y-%m-%d)). index.html at the top, relative paths only."

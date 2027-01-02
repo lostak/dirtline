@@ -157,10 +157,22 @@ export class TrailMap {
     g.lineWidth = 1.6 * px; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,255,255,.42)'; g.stroke(L.arrows);
   }
   // the trail being drawn: its colours say how steep it is, and where it climbs
+  // a piece that is put on a line (src/pieces.js)
+  mark(g, px, m) {
+    const near = Math.max(0.42, Math.min(1, this.scale * 1.3)), k = px * (m.held ? 1.45 : near), I = (this.icons ||= new Map()); let p = I.get(m.icon); if (!p) I.set(m.icon, p = new Path2D(m.icon)); g.save(); g.translate(m.x, m.z); g.scale(k, k); g.fillStyle = m.held ? '#ff7a2f' : '#f4f1e6'; g.strokeStyle = '#0c1411'; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 12, 0, 7); g.fill(); g.stroke(); if (near > 0.6 || m.held) { g.scale(0.72, 0.72); g.translate(-12, -12.5); g.lineWidth = 2.6; g.stroke(p); } g.restore();
+  }
+  // what a friend is drawing just now (src/planning.js): in their colour, with what is on it, and who it is
+  planned(g, px, p) {
+    const P = p.pts, a = P[0], e = P[P.length - 1]; g.save(); g.globalAlpha = this.pen && this.pen.line.length ? 0.55 : 1; g.lineCap = g.lineJoin = 'round'; for (const [w, c] of [[9, 'rgba(8,14,12,.9)'], [5, p.color]]) { g.strokeStyle = c; g.lineWidth = w * px; g.beginPath(); P.forEach((q, i) => (i ? g.lineTo(q.x, q.z) : g.moveTo(q.x, q.z))); g.stroke(); }
+    for (const [q, r, c] of [[a, 6, '#fff'], [e, 6, p.color]]) { g.fillStyle = c; g.strokeStyle = '#0c1411'; g.lineWidth = 2.5 * px; g.beginPath(); g.arc(q.x, q.z, r * px, 0, 7); g.fill(); g.stroke(); }
+    for (const m of p.marks) this.mark(g, px, m);
+    g.font = `600 ${12 * px}px Inter, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 3 * px; g.strokeStyle = 'rgba(8,14,12,.85)'; g.fillStyle = '#fff'; g.strokeText(p.name, a.x, a.z - 16 * px); g.fillText(p.name, a.x, a.z - 16 * px); g.restore();
+  }
   penned(g, px) {
     const P = this.pen.line; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = 'rgba(8,14,12,.9)'; g.lineWidth = 9 * px; g.beginPath(); P.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); g.stroke(); g.lineWidth = 5 * px;
     for (let i = 0; i + 1 < P.length;) { const c = this.pen.tone(i); g.strokeStyle = c; g.beginPath(); g.moveTo(P[i].x, P[i].z); do { i++; g.lineTo(P[i].x, P[i].z); } while (i + 1 < P.length && this.pen.tone(i) === c); g.stroke(); }
     const e = P[P.length - 1]; for (const [p, r, c] of [[P[0], 7, '#fff'], [e, 7, '#ff7a2f']]) { g.fillStyle = c; g.strokeStyle = '#0c1411'; g.lineWidth = 2.5 * px; g.beginPath(); g.arc(p.x, p.z, r * px, 0, 7); g.fill(); g.stroke(); }
+    for (const m of this.pen.marks ? this.pen.marks() : []) this.mark(g, px, m);
     const w = this.pen.where; if (w) { g.strokeStyle = '#ff4d4d'; g.lineWidth = 3 * px; g.beginPath(); g.arc(w.x, w.z, 16 * px, 0, 7); g.stroke(); }   // what is in the way
   }
   draw() {
@@ -199,6 +211,7 @@ export class TrailMap {
     for (const l of this.lifts || []) { line(l.pts); for (const p of [l.pts[0], l.pts[l.pts.length - 1]]) { g.fillStyle = '#cfd6dd'; g.fillRect(p.x - 3 * px, p.z - 3 * px, 6 * px, 6 * px); } }
     if (this.run) { g.strokeStyle = 'rgba(255,179,71,.8)'; g.lineWidth = 6 * px; line(this.run.route.pts); }
     if (this.sel) { g.strokeStyle = '#ff7a2f'; g.lineWidth = 7 * px; line(this.sel.item.pts); g.fillStyle = '#ff7a2f'; const s = this.sel.item.pts[0]; g.beginPath(); g.arc(s.x, s.z, 6 * px, 0, 7); g.fill(); }
+    for (const p of this.plans ? this.plans() : []) this.planned(g, px, p);
     if (this.pen && this.pen.line.length) this.penned(g, px);
     if (this.scale > DROPS_FROM) for (const f of this.drops || []) if (f.x > view.x0 && f.x < view.x1 && f.z > view.z0 && f.z < view.z1) { const t = dropMark(f, px); g.beginPath(); t.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); g.closePath(); g.lineWidth = 2.5 * px; g.strokeStyle = 'rgba(8,14,12,.9)'; g.stroke(); g.fillStyle = '#ffb347'; g.fill(); }
     g.restore();
@@ -226,6 +239,7 @@ export class TrailMap {
     // labels for bike trails when zoomed in enough to read them
     if (this.scale > 0.18) {
       g.font = '600 12px Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      for (const q of this.pen && this.pen.marks ? this.pen.marks() : []) { const [x, y] = this.toScreen(q.x, q.z); placed.push([x, y + 10]); }   // (no name over a piece you put there)
       for (const rt of this.routes || []) {
         if (rt.kind !== 'mtb' || !rt.name) continue;
         const m = rt.pts[Math.floor(rt.pts.length / 2)], [sx, sy] = this.toScreen(m.x, m.z);

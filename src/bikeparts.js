@@ -1,5 +1,5 @@
 // The bikes' shapes (src/bikes.js says how they ride): a full-suspension trail bike with moulded tubes that swell and taper into
-// each other, a downhill bike with a crown above and below the head tube and a number plate, and a dirt jumper with no shock at all. Everything rigid within a moving part (frame, front end, fork lowers, rear triangle, each wheel,
+// each other, a downhill bike with a crown above and below the head tube and a number plate, a dirt jumper with no shock at all, and an electric trail bike: a battery in a deep down tube and a motor round the cranks. Everything rigid within a moving part (frame, front end, fork lowers, rear triangle, each wheel,
 // cranks) is merged per material, built once and shared by every rider; model.js gives it colours and poses it.
 // Metres; forward is -z, the drivetrain is on +x. Shapes are placed on the bike at rest and shifted to the origin their
 // part turns about.
@@ -9,9 +9,13 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const HB0 = V(0, 0.8, -0.47), PIVOT = V(0, 0.36, 0.12), BB = V(0, 0.33, 0.1), HUB = { rear: V(0, 0.37, 0.59), front: V(0, 0.37, -0.59) };
 export const STAY = { x: 0.066, top: V(0, 0.62, 0.3) };        // the seat stays: posed between the rocker and the rear hub
 export const TYRE = { R: 0.335, r: 0.043, KNOB: 0.008 };       // to the knobs' tops: R + r + KNOB
+// which tyres are on (src/setup.js): how high their knobs stand over the kind's own, how many are left out between them, and how long and wide each is. No higher at the knobs' tops: what they gain comes off the casing
+export const KNOBBLY = { all: { KNOB: 1, N: 1, BIG: 1 }, fast: { KNOB: 0.5, N: 1.25, BIG: 0.8 }, mud: { KNOB: 1.5, N: 0.64, BIG: 1 } };
+export const tyreShape = (kind, tyres = 'all') => { const T = TYRES[kind], K = KNOBBLY[tyres]; if (!K || K === KNOBBLY.all) return T; const KNOB = T.KNOB * K.KNOB; return (T[tyres] ||= { R: T.R + (T.KNOB - KNOB) / 2, r: T.r + (T.KNOB - KNOB) / 2, KNOB, N: K.N, BIG: K.BIG, gum: T === TYRES.jump }); };
 // the same height for every bike: fatter and knobblier for downhill, nearly bald on a dirt jumper
-export const TYRES = { trail: TYRE, dh: { R: 0.331, r: 0.0465, KNOB: 0.0085 }, jump: { R: 0.341, r: 0.0415, KNOB: 0.0035 } };
+export const TYRES = { trail: TYRE, dh: { R: 0.331, r: 0.0465, KNOB: 0.0085 }, electric: { R: 0.333, r: 0.0448, KNOB: 0.0082 }, jump: { R: 0.341, r: 0.0415, KNOB: 0.0035 } };
 export const CHAIN_X = 0.08;
+export const POST = { LONG: 0.125, WAY: V(0, 0.055, 0.0175).normalize(), TOP: 0.843 };   // a dropper post: m it goes up, which way, and how high the saddle's top is when it is down (src/posture.js says when)
 
 // A few big buffers instead of many small ones (fewer draw calls)
 export function mergeGeometries(gs) {
@@ -44,7 +48,7 @@ export const PAINT = { black: '#16181d', alloy: '#8b939d', steel: '#5d636c', tyr
 function painted(g, name, T = TYRE) {
   const c = new THREE.Color(PAINT[name]), wall = new THREE.Color(PAINT.gum), n = g.attributes.position.count, a = new Float32Array(n * 3), P = g.attributes.position;
   // (a dirt jumper's tyres have tan side walls)
-  for (let i = 0; i < n; i++) { const q = name === 'tyre' && T === TYRES.jump && Math.hypot(P.getY(i), P.getZ(i)) < T.R + T.r * 0.45 ? wall : c; a.set([q.r, q.g, q.b], i * 3); }
+  for (let i = 0; i < n; i++) { const q = name === 'tyre' && (T === TYRES.jump || T.gum) && Math.hypot(P.getY(i), P.getZ(i)) < T.R + T.r * 0.45 ? wall : c; a.set([q.r, q.g, q.b], i * 3); }
   g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.setAttribute('tread', new THREE.BufferAttribute(name === 'tyre' ? treadOf(g, T) : new Float32Array(n), 1)); return g;
 }
 // how well dirt holds on to a tyre there, 0 .. 1: packed between the knobs, worn off their tops, less down the sides (src/grime.js)
@@ -132,8 +136,9 @@ const bow = (y, z, r, from, to, x, n = 14) => Array.from({ length: n + 1 }, (_, 
 
 // tyre: a round casing with separate knobs, pairs down the middle and a block on each shoulder, a half step apart
 function tyre(T) {
-  const casing = new THREE.TorusGeometry(T.R, T.r, fine ? 16 : 8, fine ? FINE.ROUND : 36).rotateY(Math.PI / 2), N = fine ? FINE.KNOBS : 38, pos = [], idx = [];
+  const casing = new THREE.TorusGeometry(T.R, T.r, fine ? 16 : 8, fine ? FINE.ROUND : 36).rotateY(Math.PI / 2), N = 2 * Math.round((fine ? FINE.KNOBS : 38) * (T.N || 1) / 2), B = T.BIG || 1, pos = [], idx = [];
   const knob = (a, v, wide, long) => {   // a: round the wheel, v: across the tread from its middle
+    wide *= B; long *= B;
     const c = [];
     for (const [lift, k] of [[-0.004, 1.15], [T.KNOB, 0.85]]) for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       const A = a + i * long * k / (2 * T.R), W = v + j * wide * k / (2 * T.r), R = T.R + Math.cos(W) * (T.r + lift);
@@ -150,7 +155,7 @@ function tyre(T) {
 // the sprockets at the back, big ones inside; the chain lies on ON
 const cog = (k) => ({ r: 0.076 - k * 0.0056, x: 0.044 + k * 0.0034 }), ON = 8;
 // spokes, rim, hub, disc (and the gears at the back), about the wheel's own centre
-function wheel(back, kind) {
+function wheel(back, kind, tyres) {
   const spokes = [];
   for (let i = 0; i < 28; i++) { const q = i * Math.PI / 14, h = q + (i % 4 < 2 ? 0.9 : -0.9), s = i % 2 ? 1 : -1; spokes.push(rod(V(0.03 * s, Math.cos(h) * 0.026, Math.sin(h) * 0.026), V(0.004 * s, Math.cos(q) * 0.29, Math.sin(q) * 0.29), 0.0022, { n: 3 })); }
   const line = [[0.283, -0.004], [0.291, -0.016], [0.306, -0.0165], [0.306, 0.0165], [0.291, 0.016], [0.283, 0.004], [0.283, -0.004]];
@@ -165,12 +170,12 @@ function wheel(back, kind) {
   const steel = [], alloy = [...disc, rod(V(-0.064, 0, 0), V(0.064, 0, 0), 0.016), rod(V(-0.04, 0, 0), V(-0.024, 0, 0), 0.03, { n: 12 }), rod(V(0.024, 0, 0), V(0.036, 0, 0), 0.03, { n: 12 })];
   if (back && fine && kind !== 'jump') for (let k = 0; k < FINE.COGS; k++) { const { r, x } = cog(k); (k % 2 ? steel : alloy).push(plate(x, 0.0135, r + 0.002, 0.0018, 0, Math.round(2 * Math.PI * r / FINE.LINK), !k, 0.0045)); }
   else if (back) for (let k = 0; k < (kind === 'jump' ? 1 : 6); k++) alloy.push(kind === 'jump' ? plate(CHAIN_X, 0.018, 0.042, 0.004, 0, 13) : plate(0.044 + k * 0.0062, 0.018, 0.078 - k * 0.0098, 0.0028, 0, 24 - k * 3, !k));
-  return byMaterial({ rim: [rim, ...spokes], alloy, ...(steel.length ? { steel } : {}), black, tyre: [tyre(TYRES[kind])] }, TYRES[kind]);
+  return byMaterial({ rim: [rim, ...spokes], alloy, ...(steel.length ? { steel } : {}), black, tyre: [tyre(tyreShape(kind, tyres))] }, tyreShape(kind, tyres));
 }
 
 function build(kind = 'trail') {
-  const dh = kind === 'dh', jump = kind === 'jump', k = dh ? 1.16 : 1;
-  const P = { bike: {}, front: {}, lowers: {}, rear: {} };
+  const dh = kind === 'dh', jump = kind === 'jump', volt = kind === 'electric', k = dh ? 1.16 : 1;
+  const P = { bike: {}, front: {}, lowers: {}, rear: {}, saddle: {} };
   const put = (part, mat, ...gs) => (P[part][mat] ||= []).push(...gs);
   // ---- frame: a boxy down tube that fills out into the bottom bracket, a slim top tube dropping to the seat tube
   if (jump) {
@@ -187,7 +192,8 @@ function build(kind = 'trail') {
     put('bike', 'alloy', rod(V(0, 0.682, 0.202), V(0, 0.702, 0.208), 0.0225, { n: 12 }), rod(V(0, 0.7, 0.2075), V(0, 0.795, 0.237), 0.0135));   // seat clamp, post
   } else {
     put('bike', 'frame',
-      loft([[V(0, 0.335, 0.085), 0.044 * k, 0.04 * k], [V(0, 0.42, -0.02), 0.036 * k, 0.036 * k], [V(0, 0.63, -0.232), 0.03 * k, 0.029 * k], [V(0, 0.8, -0.412), 0.028, 0.036], [V(0, 0.846, -0.458), 0.025, 0.04]], { n: 12, box: 0.72 }),
+      volt ? loft([[V(0, 0.372, 0.06), 0.043, 0.05], [V(0, 0.44, -0.022), 0.041, 0.05], [V(0, 0.63, -0.222), 0.039, 0.047], [V(0, 0.775, -0.378), 0.036, 0.045], [V(0, 0.846, -0.456), 0.027, 0.041]], { n: 14, box: 0.62 })   // (eight hundred watt hours lie in it)
+        : loft([[V(0, 0.335, 0.085), 0.044 * k, 0.04 * k], [V(0, 0.42, -0.02), 0.036 * k, 0.036 * k], [V(0, 0.63, -0.232), 0.03 * k, 0.029 * k], [V(0, 0.8, -0.412), 0.028, 0.036], [V(0, 0.846, -0.458), 0.025, 0.04]], { n: 12, box: 0.72 }),
       loft([[V(0, 0.7, 0.2), 0.017, 0.017], [V(0, 0.745, 0.06), 0.021, 0.016], [V(0, 0.83, -0.2), 0.023, 0.019], [V(0, 0.905, -0.39), 0.024, 0.029], [V(0, 0.92, -0.44), 0.022, 0.034]], { n: 12, box: 0.78 }),
       loft([[V(0, 0.34, 0.1), 0.034, 0.036], [V(0, 0.45, 0.13), 0.023, 0.026], [V(0, 0.6, 0.175), 0.02, 0.022], [V(0, 0.735, 0.218), 0.0195, 0.0195]], { n: 12 }),
       loft([[V(0, 0.625, 0.17), 0.009, 0.013], [V(0, 0.69, 0.12), 0.009, 0.011], [V(0, 0.738, 0.045), 0.01, 0.014]], { n: 8 }),
@@ -200,7 +206,7 @@ function build(kind = 'trail') {
       rod(V(0, 0.6, 0.082), V(0, 0.545, 0.052), 0.013), rod(V(0, 0.55, 0.055), V(0, 0.463, 0.007), 0.0185, { n: 10 }), loft([[V(0, 0.52, 0.076), 0.011, 0.011], [V(0, 0.45, 0.038), 0.011, 0.011]], { n: 8 }),
       loft([[V(0, 0.415, 0.0), 0.014, 0.03], [V(0, 0.466, 0.008), 0.014, 0.012]], { n: 6 }));
     put('bike', 'alloy',
-      rod(V(0, 0.722, 0.214), V(0, 0.742, 0.2205), 0.0235, { n: 12 }), rod(V(0, 0.74, 0.2195), V(0, 0.795, 0.237), 0.0145),                       // seat clamp, dropper post
+      rod(V(0, 0.722, 0.214), V(0, 0.742, 0.2205), 0.0235, { n: 12 }),                                                                         // seat clamp
       ...[1, -1].map((s) => loft([[V(0.026 * s, 0.603, 0.08), 0.004, 0.012], [V(0.031 * s, 0.606, 0.18), 0.005, 0.019], [V((STAY.x - 0.012) * s, 0.62, 0.3), 0.005, 0.011]], { n: 8, box: 0.7 })),   // rocker link
       rod(V(-0.034, 0.603, 0.08), V(0.034, 0.603, 0.08), 0.007), rod(V(-0.038, 0.606, 0.18), V(0.038, 0.606, 0.18), 0.009), rod(V(-STAY.x - 0.006, 0.62, 0.3), V(-STAY.x + 0.016, 0.62, 0.3), 0.008), rod(V(STAY.x - 0.016, 0.62, 0.3), V(STAY.x + 0.006, 0.62, 0.3), 0.008));
     { // the shock's coil
@@ -209,13 +215,22 @@ function build(kind = 'trail') {
       put('bike', 'rim', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), fine ? 170 : 54, dh ? 0.0068 : 0.005, fine ? 7 : 3));
     }
   }
+  if (volt) {
+    // the motor: a rounded housing the cranks go through, a cover with fins on either side; the battery's lid along the down tube; a display in the top tube, a switch by the left grip
+    put('bike', 'black',
+      loft([[V(-0.049, 0.352, 0.075), 0.05, 0.056], [V(-0.043, 0.352, 0.075), 0.072, 0.078], [V(0, 0.352, 0.075), 0.076, 0.082], [V(0.043, 0.352, 0.075), 0.072, 0.078], [V(0.049, 0.352, 0.075), 0.05, 0.056]], { across: V(0, 0, 1), n: 16, steps: 2, box: 0.8 }),
+      ...[1, -1].flatMap((s) => [-0.03, -0.01, 0.01].map((z) => box(0.006, 0.05, 0.005, V(0.0485 * s, 0.352, 0.075 + z * 1.3 - 0.018), 0.5))),
+      loft([[V(0, 0.425, -0.098), 0.029, 0.005], [V(0, 0.56, -0.24), 0.029, 0.005], [V(0, 0.7, -0.386), 0.026, 0.005]], { n: 8, box: 0.7 }),
+      loft([[V(0, 0.9, -0.345), 0.014, 0.006], [V(0, 0.921, -0.396), 0.014, 0.006]], { n: 8, box: 0.6 }));
+    put('front', 'black', box(0.022, 0.03, 0.026, V(-0.225, 1.022, -0.452), 0.3)); put('bike', 'plate', box(0.014, 0.0016, 0.026, V(0, 0.9195, -0.374), 0.39));
+  }
   { // saddle: a broad tail, a slim nose dipping at the tip, on two rails
     const g = new THREE.CapsuleGeometry(0.03, 0.2, fine ? 9 : 5, fine ? 24 : 12, fine ? 6 : 1).rotateX(Math.PI / 2), S = g.attributes.position;
     for (let i = 0; i < S.count; i++) { const k = Math.min(1, Math.max(0, (S.getZ(i) + 0.02) / 0.13)); S.setXYZ(i, S.getX(i) * (0.8 + 1.7 * k * k * (3 - 2 * k)), Math.max(-0.02, S.getY(i)) * 0.8 + 0.01 * k - 0.012 * Math.max(0, -S.getZ(i) * 9 - 0.4) + 0.012, S.getZ(i)); }
     g.computeVertexNormals(); for (let i = 0, N = g.attributes.normal; i < N.count; i++) if (!N.getX(i) && !N.getY(i) && !N.getZ(i)) N.setY(i, -1);   // the flat underside
     if (jump) g.scale(0.86, 1, 0.8).rotateX(0.3);   // small, and nose up out of the way
-    put('bike', 'black', g.translate(0, 0.8, 0.25));
-    for (const s of [1, -1]) put('bike', 'alloy', loft([[V(0.012 * s, 0.802, 0.15), 0.0035, 0.0035], [V(0.021 * s, 0.794, 0.21), 0.0035, 0.0035], [V(0.021 * s, 0.794, 0.27), 0.0035, 0.0035], [V(0.026 * s, 0.808, 0.33), 0.0035, 0.0035]], { n: 5, steps: 2 }));
+    put('saddle', 'black', g.translate(0, 0.8, 0.25)); if (!jump) { put('saddle', 'alloy', rod(V(0, 0.795, 0.237).addScaledVector(POST.WAY, -0.2), V(0, 0.795, 0.237), 0.0135, { n: 12 })); put('bike', 'black', rod(V(0, 0.741, 0.2202), V(0, 0.757, 0.2253), 0.0185, { n: 12 })); }   // (a dropper post, in its collar)
+    for (const s of [1, -1]) put('saddle', 'alloy', loft([[V(0.012 * s, 0.802, 0.15), 0.0035, 0.0035], [V(0.021 * s, 0.794, 0.21), 0.0035, 0.0035], [V(0.021 * s, 0.794, 0.27), 0.0035, 0.0035], [V(0.026 * s, 0.808, 0.33), 0.0035, 0.0035]], { n: 5, steps: 2 }));
   }
   // ---- front end: crown, stanchions, spacers and stem, a bar with rise and backsweep, levers, hoses
   put('front', 'black',
@@ -262,7 +277,7 @@ function build(kind = 'trail') {
   const crank = byMaterial({ alloy: [fine ? plate(CHAIN_X, 0.074, 0.0905, 0.0026, 0, 44, true, 0.0045) : plate(CHAIN_X, 0.072, 0.09, 0.0035, 0, 32), rod(V(-0.082, 0, 0), V(0.09, 0, 0), 0.0145, { n: 10 })],
     black: [0, 1, 2, 3].map((i) => { const a = i * Math.PI / 2 + 0.4; return loft([[V(CHAIN_X, 0, 0), 0.0035, 0.014], [V(CHAIN_X, Math.cos(a) * 0.076, Math.sin(a) * 0.076), 0.0025, 0.0055]], { n: 6 }); }) });
 
-  const O = { bike: V(0, 0, 0), front: HB0, lowers: HB0, rear: PIVOT }, out = {};
+  const O = { bike: V(0, 0, 0), saddle: V(0, 0, 0), front: HB0, lowers: HB0, rear: PIVOT }, out = {};
   for (const [part, mats] of Object.entries(P)) { out[part] = byMaterial(mats); for (const g of Object.values(out[part])) g.translate(-O[part].x, -O[part].y, -O[part].z); }
   // unit length along y, stretched between two points by model.js
   const Y = (y) => V(0, y, 0);
@@ -279,9 +294,10 @@ function build(kind = 'trail') {
 
 const parts = {}, all = new Set();
 /** detail 2: the finer one for a bike seen from close by (above, FINE) */
-export function bikeParts(kind = 'trail', detail = 1) {
-  const key = kind + detail; if (parts[key]) return parts[key];
+export function bikeParts(kind = 'trail', detail = 1, tyres = 'all') {
+  const key = `${kind} ${tyres} ${detail}`; if (parts[key]) return parts[key];
   const walk = (o) => { if (o.isBufferGeometry) all.add(o); else if (typeof o === 'object') Object.values(o).forEach(walk); };
-  fine = detail > 1; try { parts[key] = build(kind); } finally { fine = false; } walk(parts[key]); return parts[key];
+  const own = tyres !== 'all' && bikeParts(kind, detail);   // (the same bike, but for its wheels)
+  fine = detail > 1; try { parts[key] = !own ? build(kind) : { ...own, wheels: [true, false].map((back) => wheel(back, kind, tyres)) }; } finally { fine = false; } walk(parts[key]); return parts[key];
 }
 export const isBikeGeo = (g) => all.has(g);

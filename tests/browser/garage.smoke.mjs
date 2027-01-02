@@ -63,6 +63,16 @@ try {
       return out;
     });
     assert.deepEqual(bikes, ['dh', 'jump', 'trail'].map((k) => [k, true, k, k, k, k]), `${name}: the three bikes`);
+    // and how it is set up (src/setup.js): on the bike in the garage, on the one you ride, kept; back to what it came with
+    const setup = await page.evaluate(() => {
+      const D = window.__dirtline, G = D.garage, P = document.querySelector('#gPanel'), out = [];
+      for (const k of ['tyres:mud', 'springs:firm', 'tyres:fast', 'springs:soft', 'springs:mid', 'tyres:all']) {
+        const b = P.querySelector(`[data-setup="${k}"]`); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(), p = P.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), at = P.scrollTop; b.click();
+        const [what, id] = k.split(':'), now = P.querySelector(`[data-setup^="${what}:"][aria-checked="true"]`).dataset.setup; out.push([k, r.height >= 44 && r.width >= 60 && r.left >= p.left && r.right <= p.right && (hit === b || b.contains(hit)), Math.abs(P.scrollTop - at) < 2, what === 'tyres' ? G.rider.userData.tyres === id : true, !D.bike || D.bike[what] === id, JSON.parse(localStorage.getItem('dirtline:settings'))[what] === id, now === k]);
+      }
+      return out;
+    });
+    for (const [k, ...ok] of setup) assert.deepEqual(ok, [true, true, true, true, true, true], `${name}: ${k}`);
     if (process.env.SHOTS) { await page.evaluate(() => { document.querySelector('[data-bike="dh"]').click(); document.querySelector('#gPanel').scrollTop = 0; }); await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.SHOTS}-${name}.png` }); await page.evaluate(() => document.querySelector('[data-bike="trail"]').click()); }
     // who rides it: every part of the rider can be changed with a thumb, shows on the rider and is kept
     const who = await page.evaluate(() => {

@@ -9,7 +9,7 @@
 // air/ref/roll: turning about its middle in the air (src/airpose.js),
 // up: the front wheel in the air in a manual (src/manual.js), fall/ft: in a crash, which one it is (0: none) and how many seconds in (the falls themselves are kept by main.js),
 // bars/tail/sup/noh: tricks with the hands and feet (src/style.js)
-export const FIELDS = ['x', 'y', 'z', 'yaw', 'pitch', 'lean', 'steer', 'susp', 'crouch', 'wheel', 'crank', 'crash', 'spin', 'speed', 'fwd', 'sf', 'sr', 'da', 'stance', 'look', 'stand', 'air', 'ref', 'roll', 'fall', 'ft', 'up', 'bars', 'tail', 'sup', 'noh', 'cut'];
+export const FIELDS = ['x', 'y', 'z', 'yaw', 'pitch', 'lean', 'steer', 'susp', 'crouch', 'wheel', 'crank', 'crash', 'spin', 'speed', 'fwd', 'sf', 'sr', 'da', 'stance', 'look', 'stand', 'air', 'ref', 'roll', 'fall', 'ft', 'up', 'bars', 'tail', 'sup', 'noh', 'skid', 'brk', 'cut'];
 const N = FIELDS.length;
 const I = Object.fromEntries(FIELDS.map((f, i) => [f, i]));
 const ANGLES = new Set([I.yaw, I.pitch, I.lean, I.bars, I.tail]);   // wrap the short way round
@@ -183,8 +183,8 @@ export function shotAt(clip, t) {
 }
 
 // Where the camera is (eye) and what it looks at, for a camera mode at time t. ground(x, z) = terrain height.
-// free = { yaw, pitch, dist } for the free camera (orbits the rider).
-export function camAt(mode, clip, t, ground, free = { yaw: 0, pitch: 0.35, dist: 6 }) {
+// free = { yaw, pitch, dist } for the free camera (orbits the rider). shot: the director's, if a film has its own (src/film.js).
+export function camAt(mode, clip, t, ground, free = { yaw: 0, pitch: 0.35, dist: 6 }, shot = null) {
   const f = clip.sample(t);
   if (!f) return null;
   const look = { x: f.x, y: f.y + 1.0, z: f.z };
@@ -192,7 +192,7 @@ export function camAt(mode, clip, t, ground, free = { yaw: 0, pitch: 0.35, dist:
   const side = { x: -h.z, z: h.x };   // to the rider's right
   let eye, kind = mode;
   if (mode === 'auto') {
-    const s = shotAt(clip, t); kind = s.kind;
+    const s = shot || shotAt(clip, t); kind = s.kind;
     if (kind === 'trailside') {
       // a fixed spot by the trail, about where the rider will be two thirds of the way through the shot
       const at = s.from + (s.to - s.from) * 0.65, p = clip.sample(at), hh = clip.heading(at), sd = { x: -hh.z, z: hh.x };

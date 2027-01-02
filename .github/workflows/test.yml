@@ -21,14 +21,14 @@ jobs:
   # boots the real page offline; all of it on one machine took longer than a job may (tests/browser/run.mjs shares it out)
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25   # (a slow machine takes half as long again)
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     env:
       TZ: UTC
-      PART: ${{ matrix.part }}/4
+      PART: ${{ matrix.part }}/6
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

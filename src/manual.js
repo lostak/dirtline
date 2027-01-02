@@ -28,7 +28,7 @@ const over = (b, why, ev) => { const m = b.man; b.man = null; if (m && m.t >= M.
 export function stepManual(b, inp, speed, dt, ev, help = 1) {
   const slope = b.pitch - (b.manPitch ?? b.pitch); b.manPitch = b.pitch;
   if (!b.man) {
-    if (b.up > 0) { b.up = Math.max(0, b.up - M.DOWN * dt); b.upV = 0; }   // the front on its way down
+    if (b.nose) return null; if (b.up > 0) { b.up = Math.max(0, b.up - M.DOWN * dt); b.upV = 0; }   // the front on its way down
     if (!(pulls(inp) && speed > M.SLOW && !inp.hop && !(b.charge > 0))) return null;
     b.man = { t: 0, d: 0, saved: false }; b.upV = 1.2;
   }
@@ -45,8 +45,8 @@ export function stepManual(b, inp, speed, dt, ev, help = 1) {
 }
 // off the ground with the front up: the bike has that much more nose, and its middle is that much higher and further back
 export function leaveManual(b, fwd, ev) {
-  if (!(b.up > 0)) { b.man = null; return; }
-  b.pitch += b.up; b.p.y += Math.sin(b.up) * HALF; b.p.x -= fwd.x * HALF * (1 - Math.cos(b.up)); b.p.z -= fwd.z * HALF * (1 - Math.cos(b.up));
+  if (!b.up) { b.man = null; return; } const e = Math.sign(b.up);   // (below zero: the back wheel, src/nose.js)
+  b.pitch += b.up; b.p.y += Math.sin(Math.abs(b.up)) * HALF; b.p.x -= e * fwd.x * HALF * (1 - Math.cos(b.up)); b.p.z -= e * fwd.z * HALF * (1 - Math.cos(b.up));
   b.up = b.upV = 0; over(b, 'air', ev);
 }
 // The line you are on: each thing in it gets how many came before it (ev.link)
@@ -54,6 +54,6 @@ export function string(b, events, dt) {
   if (b.grounded && !b.man) { b.rolled = (b.rolled || 0) + dt; if (b.rolled > LINE.GAP) b.line = 0; } else b.rolled = 0;
   for (const ev of events) {
     if (ev.type === 'crash') b.line = 0;
-    else if (ev.type === 'manual' || (ev.type === 'land' && ev.quality !== 'sketchy' && ev.airtime >= LINE.AIR)) { ev.link = b.line || 0; b.line = Math.min(LINE.MOST, (b.line || 0) + 1); b.rolled = 0; }
+    else if (ev.type === 'manual' || ev.type === 'wall' || ev.type === 'nose' || (ev.type === 'land' && ev.quality !== 'sketchy' && ev.airtime >= LINE.AIR)) { ev.link = b.line || 0; b.line = Math.min(LINE.MOST, (b.line || 0) + 1); b.rolled = 0; }
   }
 }

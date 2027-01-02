@@ -2,6 +2,8 @@
 // Pure (no DOM): tiles are handed in as Float32Arrays. world.height(x, z) is what physics and rendering share.
 import { lonToPx, latToPx, tileKey } from './geo.js';
 import { lipOf } from './drops.js';
+import { hipOff } from './hips.js';
+import { wallAt } from './wallride.js';
 
 // The mercator formula takes a sine and a logarithm, and the ground is asked for a hundred thousand times before one rides and with every
 // tuft after. Within NEAR metres (north or south) of the frame's middle its Taylor row gives the same pixel, to a thousandth of a millimetre
@@ -31,10 +33,7 @@ export class Terrain {
   }
   dropTile(tx, ty) { this.tiles.delete(tileKey(this.z, tx, ty)); this.fast.delete(tx * 65536 + ty); this.lastK = -1; this.epoch++; }
   hasTile(tx, ty) { return this.tiles.has(tileKey(this.z, tx, ty)); }
-  toPx(x, z) {
-    const f = this.frame;
-    return [lonToPx(f.lon0 + x / f.kx, this.z), latToPx(f.lat0 - z / f.kz, this.z)];
-  }
+  toPx(x, z) { return [this.px0 + x * this.pxPerM, this.yOf(z)]; }
   yOf(z) { if (z > -NEAR && z < NEAR) { const c = this.near; return c[0] + z * (c[1] + z * (c[2] + z * (c[3] + z * (c[4] + z * c[5])))); } return latToPx(this.frame.lat0 - z / this.frame.kz, this.z); }
   // height of global pixel centre (ix, iy); null when its tile isn't loaded
   pix(ix, iy) {
@@ -74,9 +73,11 @@ export class Terrain {
     const h = b + this.built(x, z) + (this.detail ? this.detail.height(x, z) : 0), ice = this.ice ? this.ice(x, z) : null;
     return ice != null && ice > h ? ice : h;   // a frozen lake carries you
   }
-  lip(p, dir) { return lipOf(this.features, p, dir); }
+  lip(p, dir) { return lipOf(this.features, p, dir) || (this.bags && this.bags.all.length ? this.bags.lip(p, dir) : null); }
+  hip(p, v) { return hipOff(this.features, p, v); }
+  wall(x, z) { return wallAt(this.features, x, z); }
   // how high the jumps, rollers and berms are there, over base
-  built(x, z) { return this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; }
+  built(x, z) { const h = this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; return this.bags && this.bags.all.length || this.pumps && this.pumps.all.length ? Math.max(h, setUp(this, x, z)) : h; }
   normal(x, z, e = 0.6) {
     if (this.bridges && this.bridges.tilt) { const up = this.bridges.tilt(x, z, this.base(x, z)); if (up) return up; }   // (a deck: not what lies beside it; and beside one, not the deck)
     const bare = !!this.bridges && this.bridges.at(x, z, this.base(x, z)) == null, hx = this.height(x + e, z, bare) - this.height(x - e, z, bare);
@@ -86,13 +87,18 @@ export class Terrain {
   }
 }
 
+// what riders put up there: an air bag (src/airbag.js), a pump track (src/pumptrack.js)
+const setUp = (T, x, z) => Math.max(T.bags ? T.bags.high(x, z) : 0, T.pumps && !(T.features && T.features.more) ? T.pumps.high(x, z, T.baseFn ||= (a, b) => T.base(a, b)) : 0);
+
 // A flat-ish procedural field for tests and offline play.
 export class TestTerrain {
   constructor(fn) { this.fn = fn; this.features = null; this.tread = null; this.detail = null; }
   get features() { return this.built_; }
   set features(f) { this.built_ = f; if (f) f.land = this; }
   whole() { return true; }
-  lip(p, dir) { return lipOf(this.features, p, dir); }
+  lip(p, dir) { return lipOf(this.features, p, dir) || (this.bags && this.bags.all.length ? this.bags.lip(p, dir) : null); }
+  hip(p, v) { return hipOff(this.features, p, v); }
+  wall(x, z) { return wallAt(this.features, x, z); }
   ground(x, z) { return this.fn(x, z); }
   has() { return true; }
   base(x, z) { return this.tread ? this.tread.height(this.fn, x, z) : this.fn(x, z); }
@@ -102,6 +108,6 @@ export class TestTerrain {
     return b + this.built(x, z) + (this.detail ? this.detail.height(x, z) : 0);
   }
   // how high the jumps, rollers and berms are there, over base
-  built(x, z) { return this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; }
+  built(x, z) { const h = this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; return this.bags && this.bags.all.length || this.pumps && this.pumps.all.length ? Math.max(h, setUp(this, x, z)) : h; }
   normal(x, z, e = 0.6) { return Terrain.prototype.normal.call(this, x, z, e); }
 }

@@ -32,7 +32,7 @@ test('light on leaves: every shadow is looked up at the corners, once, and still
 test('light on the far forest: worked out at the corners, clouds and mountains in it, nothing per pixel but the card', () => {
   const sh = lambert(); spireMaterial({ value: new Float32Array([210, 90]) }).onBeforeCompile(sh);
   assert.ok(sh.vertexShader.includes('(cloudShade(litP) * terrainShade(litP))') && sh.vertexShader.includes('getHemisphereLightIrradiance(hemisphereLights[i], litN)') && !sh.vertexShader.includes('tTreeOcc'));
-  assert.ok(sh.fragmentShader.includes('reflectedLight.directDiffuse = diffuseColor.rgb * vLit;') && !/lights_fragment_begin|normal_fragment_begin|treeShade\(|cloudShade\(|terrainShade\(|hazeSun/.test(sh.fragmentShader));
+  assert.ok(sh.fragmentShader.includes('reflectedLight.directDiffuse = clamp(diffuseColor.rgb, 0.0, 1.0) * vLit;') && !/lights_fragment_begin|normal_fragment_begin|treeShade\(|cloudShade\(|terrainShade\(|hazeSun/.test(sh.fragmentShader));
   assert.equal(sh.fragmentShader.split('texture2D(').length - 1, 1, 'one look-up');
 });
 

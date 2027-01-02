@@ -1,9 +1,12 @@
 // Load-time work (Dec 18 2026, "make the builds even faster"): the faster pieces must give the same answers.
 // pointAt walks a trail by binary search over cached running lengths instead of a scan from the start;
 // planFeatures (berms, jumps along every trail) leans on it.
+import { HIP } from '../src/hips.js';
+import { WALL } from '../src/wallride.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pointAt, planFeatures } from '../src/trails.js';
+import { pointAt, planFeatures, RUNUP } from '../src/trails.js';
+import { BEND } from '../src/bends.js';
 
 // the scan pointAt used before (reference)
 function scanAt(pts, s) {
@@ -123,8 +126,12 @@ test('planning two real parks gives the same berms, jumps, rocks, roots, samples
   // Dec 24: roots bend less and wander more; the same check. A side root that lands on a jump is left out with its random draws, so a few items after it move.
   // Dec 25: the trails run in curves (src/bends.js, tests/bends.accuracy.test.js); the planning itself is as it was, on those lines;
   // then without what stands in another trail's way, tests/flow.accuracy.test.js;
-  // and without counting the tread's cells, which are filled as they are asked for since: tests/sent.accuracy.test.js)
-  const want = { whistler: 'e7c9deb5f9d89b986266231e496a6ba0ff427216', bigsky: 'b8f48f1de7aa90db27ce58d6705cc53d55caaabd' };
+  // and without counting the tread's cells, which are filled as they are asked for since: tests/sent.accuracy.test.js.
+  // Jan 1: without wall rides (src/wallride.js, tests/wallride.accuracy.test.js) and hips (src/hips.js), which take the roots and stones under them away; those have tests/hips.accuracy.test.js.
+  // Jan 2 2027: both again: 26 cycle paths of Whistler's valley, like the Valley Trail, are paths now, and a one-way cycle path in each park is a bike trail (src/trails.js isLine, which marks 20 of Big Sky's too); no planning file changed.
+  // And once more that day for Whistler: Lord of the Squirrels, Cut Yer Bars, Emerald Forest and nine others with a name that bikes may ride are bike trails, src/trails.js isRidden)
+  const share = HIP.SHARE, walls = WALL.SHARE, turn = RUNUP.TURN, round = BEND.ROUND; HIP.SHARE = WALL.SHARE = 0; RUNUP.TURN = Infinity; BEND.ROUND = [];   // (and with the jumps where luck put them: tests/runup.accuracy.test.js)
+  const want = { whistler: '2ff6d6190fa3bc0e82d4377e30b88deff6ac3d64', bigsky: '3bc5d3a495e372015d834a4811a647ed37178426' };
   const r6 = (v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
   const flat = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, r6(v)]));
   for (const spot of Object.keys(want)) {
@@ -143,4 +150,5 @@ test('planning two real parks gives the same berms, jumps, rocks, roots, samples
     const L = P.featureList;
     L.forEach((f, i) => { if (f.kind === 'berm') for (let j = 0; j < i; j++) assert.ok(Math.hypot(L[j].x - f.x, L[j].z - f.z) >= 14); });
   }
+  HIP.SHARE = share; WALL.SHARE = walls; RUNUP.TURN = turn; BEND.ROUND = round;
 });

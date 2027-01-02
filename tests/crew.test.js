@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Crew, encodeState, decodeState, cellOf, cellFor, roomFor, makeInvite, validInvite, cleanInvite, Interp, DELAY, EXTRAP, REACTIONS, cleanStart } from '../src/crew.js';
+import { Crew, encodeState, decodeState, cellOf, cellFor, roomFor, makeInvite, validInvite, cleanInvite, Interp, DELAY, EXTRAP, ROLL, REACTIONS, cleanStart } from '../src/crew.js';
 import { routeOf } from '../src/runs.js';
 import { makeFrame } from '../src/geo.js';
 
@@ -54,8 +54,8 @@ test('interpolation blends between snapshots, coasts briefly, then holds the las
   assert.ok(Math.abs(m.z - 0.5566) < 0.001, `halfway is 0.56 m north, got ${m.z}`);
   // past the newest snapshot it carries on at the last velocity (1.11 m per 100 ms)...
   assert.ok(Math.abs(it.raw(200).z - 2.2264) < 0.001);
-  // ...but only for EXTRAP ms, then holds
-  assert.equal(it.raw(100 + EXTRAP).z, it.raw(100 + EXTRAP + 5000).z);
+  // ...but only for EXTRAP ms, then it comes to rest, and holds
+  assert.equal(it.raw(100 + EXTRAP + ROLL).z, it.raw(100 + EXTRAP + 5000).z); assert.ok(it.raw(100 + EXTRAP + 50).z > it.raw(100 + EXTRAP).z);
   assert.equal(it.push(at(50, 9), 160), false, 'late packet ignored');
   assert.equal(it.buf.length, 2);
 });

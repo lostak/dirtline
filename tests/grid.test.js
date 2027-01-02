@@ -44,5 +44,5 @@ test('baked spot data keeps only what the game reads', () => {
   ] });
   assert.deepEqual(s.elements[0].tags, { highway: 'path', name: 'X', 'mtb:scale': '2', surface: 'dirt' });
   assert.equal(s.elements[0].geometry[0].lat, 1.123457);
-  assert.equal(s.elements[1].members.length, 1);
+  assert.deepEqual(s.elements[1].ways, [1]); assert.equal(s.elements[1].members, undefined);
 });

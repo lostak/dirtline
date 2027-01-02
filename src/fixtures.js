@@ -12,13 +12,13 @@ import { climberOf, holesOf } from './climbers.js';
 export const FIXTURES = {
   bike: { share: { other: 0.4 }, W: 0.88, LOW: 0, HIGH: 1.02, UP: [0, 0], OVER: true, OUT: 0.42, SNOW: false },
   skis: { share: { alps: 0.6, desert: 0.1, riviera: 0.15, other: 0.45 }, W: 0.55, LOW: 0, HIGH: 1.8, UP: [0, 0], OUT: 0.3, SNOW: true },
-  dish: { share: { alps: 0.42, sauerland: 0.5, highlands: 0.5, riviera: 0.4, other: 0.16 }, W: 0.42, LOW: 0.45, HIGH: 0.45, UP: null, OUT: 0.75 },
-  cooler: { share: { riviera: 0.45, desert: 0.5, south: 0.45, other: 0.08, highlands: 0, alps: 0.04 }, W: 0.46, LOW: 0.36, HIGH: 0.36, UP: [2.3, 3.2], OUT: 0.36 },
+  dish: { share: { alps: 0.42, sauerland: 0.5, highlands: 0.5, riviera: 0.4, nordic: 0.3, japan: 0.35, other: 0.16 }, W: 0.42, LOW: 0.45, HIGH: 0.45, UP: null, OUT: 0.75 },
+  cooler: { share: { riviera: 0.45, desert: 0.5, south: 0.45, japan: 0.8, other: 0.08, highlands: 0, alps: 0.04, nordic: 0.3 }, W: 0.46, LOW: 0.36, HIGH: 0.36, UP: [2.3, 3.2], OUT: 0.36 },
   meter: { share: { west: 0.8, east: 0.8, desert: 0.8, south: 0.75, other: 0 }, W: 0.2, LOW: 0.3, HIGH: 0.34, UP: [1.5, 1.6], OUT: 0.2, PIPE: true },
-  box: { share: { alps: 0.45, sauerland: 0.5, riviera: 0.6, highlands: 0.4, other: 0 }, W: 0.26, LOW: 0.34, HIGH: 0.34, UP: [0.85, 1.15], OUT: 0.07 },
+  box: { share: { alps: 0.45, sauerland: 0.5, riviera: 0.6, highlands: 0.4, nordic: 0.4, japan: 0.4, other: 0 }, W: 0.26, LOW: 0.34, HIGH: 0.34, UP: [0.85, 1.15], OUT: 0.07 },
   vent: { share: { other: 0.6 }, W: 0.17, LOW: 0.17, HIGH: 0.17, UP: [2.2, 2.6], OUT: 0.05 },
   hose: { share: { other: 0.3, desert: 0.45 }, W: 0.27, LOW: 0.34, HIGH: 0.36, UP: [0.85, 1], OUT: 0.14, SNOW: false },
-  ladder: { share: { alps: 0.3, sauerland: 0.2, west: 0.14, highlands: 0.12, other: 0.08 }, W: 1.75, LOW: 0.2, HIGH: 0.2, UP: [2.35, 2.75], OUT: 0.14 },
+  ladder: { share: { alps: 0.3, sauerland: 0.2, west: 0.14, highlands: 0.12, nordic: 0.45, other: 0.08 }, W: 1.75, LOW: 0.2, HIGH: 0.2, UP: [2.35, 2.75], OUT: 0.14 },
 };
 export const FIX = { GAP: 0.14, END: 0.55, TRIES: 24, EAVES: 0.75, PORCH: [1.35, 3.3], BENCH: 1.05, AREA: 30, MOST: 6, LEVEL: 0.17 };   // m between one thing and the next, from a wall's corner; places looked at for each; m under the eaves; what the little roof over the door takes, to each side and up; a bench's or the bins' room; m2 of the smallest house that has any; things to one; how steep the ground may be along the wall under one that stands (rise over run)
 const share = (T, region) => T.share[region] ?? T.share.other;

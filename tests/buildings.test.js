@@ -3,9 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { buildingsFromTile, buildingMesh, Buildings, BUILDING, offsetRing, rectOf, seesAll, facadeMaterial, minRect, convex, mesh, guessHeight, facadeGeometry, LIT, untangle } from '../src/buildings.js';
+import { ridThrough, cutBack, freeTrails, THROUGH, buildingsFromTile, buildingMesh, Buildings, BUILDING, offsetRing, rectOf, seesAll, facadeMaterial, minRect, convex, mesh, guessHeight, facadeGeometry, LIT, untangle } from '../src/buildings.js';
 import { placeAt } from '../src/house-style.js';
 import { ringArea } from '../src/water.js';
+import { TrailIndex } from '../src/trails.js';
 import { makeFrame, lonToPx, latToPx } from '../src/geo.js';
 
 const sq = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
@@ -173,7 +174,7 @@ test('facadeMaterial: every shader hook lands in three.js Lambert (coats, window
   const m = facadeMaterial(), L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader };
   m.onBeforeCompile(sh);
   assert.match(sh.vertexShader, /attribute vec4 fac, col, acc, sty, win;[\s\S]*vFac = fac;/);
-  for (const q of [/uniform mediump sampler2DArray coatMap, bayMap;/, /texture\(coatMap/, /texture\(bayMap/, /min\(abs\(qx\.x\) \+ abs\(qy\.x\), 0\.1\)\) b = vec4\(0\.5/, /vFac\.w > 0\.0 && vFac\.y < 0\.22/, /if \(cell\.y > vCol\.a - 1\.5 \|\| cell\.y < on - 0\.5\) role = 4\.0;/, /diffuseColor\.rgb = wall;/, /totalEmissiveRadiance \+= vec3\(1\.0, 0\.56, 0\.22\) \* lamp/, /outgoingLight \+= bGlass/]) assert.match(sh.fragmentShader, q);
+  for (const q of [/uniform mediump sampler2DArray coatMap, bayMap;/, /texture\(coatMap/, /texture\(bayMap/, /min\(abs\(qx\.x\) \+ abs\(qy\.x\), 0\.1\)\) b = vec4\(0\.5/, /vFac\.w > 0\.0 && vFac\.y < 0\.22/, /if \(cell\.y > vCol\.a - 1\.5 \|\| cell\.y < on - 0\.5\) role = 4\.0;/, /lies = wetP\.w \* smoothstep\(0\.55, 0\.8, dot\(normalize\(vNormal\), viewMatrix\[1\]\.xyz\)\)/, /diffuseColor\.rgb = wall;/, /totalEmissiveRadiance \+= vec3\(1\.0, 0\.56, 0\.22\) \* lamp/, /outgoingLight \+= bGlass/]) assert.match(sh.fragmentShader, q);
   assert.ok(!/\bsin\(/.test(sh.fragmentShader.slice(sh.fragmentShader.indexOf('vec2 coat'), sh.fragmentShader.indexOf('diffuseColor.rgb = wall')).replace(/\/\/.*/g, '')), 'no sin() hashes');
   assert.equal(m.side, THREE.FrontSide, 'every piece is wound to look outwards: the far walls of a house are not painted');
 });
@@ -265,4 +266,26 @@ test('a room behind each pane: its walls stand where the look through the glass 
   const M = mesh(), b = { id: 5, h: 6, outer: [[0, 0], [12, 0], [12, 8], [0, 8]], holes: [] }; buildingMesh(b, 0, M, placeAt(46.5, 10.1)); const g = facadeGeometry(M).toNonIndexed(), P = g.attributes.position, N = g.attributes.normal, F = g.attributes.fac; let seen = 0;
   for (let i = 0; i < P.count; i += 3) { if (Math.abs(N.getY(i)) > 0.01 || !(M.win[i * 4 + 3] > 0)) continue; const n = [N.getX(i), N.getZ(i)], right = [n[1], -n[0]]; for (const [j, k] of [[i, i + 1], [i + 1, i + 2]]) { const along = (P.getX(k) - P.getX(j)) * right[0] + (P.getZ(k) - P.getZ(j)) * right[1]; assert.ok(Math.abs(along - (F.getX(k) - F.getX(j))) < 0.08, `${along} of ${F.getX(k) - F.getX(j)}`); } seen++; }
   assert.ok(seen >= 8);
+});
+
+// Jan 2 2027: a trail at Hafjell ran for 60 m through a hotel, and every rider came to a stop at its wall
+test('a house in the middle of a bike trail is out of its way; one beside it, at its end, or on a path or a road stays', () => {
+  const at = (id, x, z, w, d) => ({ id, outer: [[x, z], [x + w, z], [x + w, z + d], [x, z + d]], holes: [], h: 6 }), on = at(1, -5, 40, 10, 60), beside = at(2, 0.6, 120, 8, 10), door = at(3, -5, 196, 10, 10), list = [on, beside, door], trail = (pts, kind = 'mtb') => ({ kind, pts: pts.map(([x, z]) => ({ x, z })) }), ids = (l, T) => ridThrough(l, new TrailIndex(T)).map((r) => r.b.id);
+  assert.deepEqual(ids(list, [trail([[0, 0], [0, 200]])]), [1]); assert.deepEqual(ids(list, [trail([[0, 200], [0, 110], [0, 0]])]), [1], 'whichever way it runs');
+  assert.equal(ids(list, [trail([[0, 0], [0, 200]], 'path'), trail([[0, 0], [0, 200]], 'track')]).length, 0); assert.deepEqual(ids(list, [trail([[0, 30], [0, 52]])]), [1], 'well into it, where a trail is in pieces'); assert.equal(ids(list, [trail([[0, 30], [0, 40 + THROUGH.END - 1]])]).length, 0, 'it ends at the door');
+  assert.deepEqual(ids([at(9, 0, 0, 1.2, 30)], [trail([[-20, 15], [20, 15]])]), [9], 'a wall across it'); assert.equal(ids([], [trail([[0, 0], [0, 9]])]).length, 0);
+  // through its middle: left out. Past its corner: it ends beside the trail, and nothing of it is nearer than ROOM
+  const same = [trail([[0, 0], [0, 200]])]; assert.deepEqual(freeTrails(list, new TrailIndex(same)).map((b) => b.id), [2, 3]); assert.equal(freeTrails([beside, door], new TrailIndex(same)).length, 2);
+  const lodge = at(5, 0, 0, 40, 38), past = [trail([[-10, 8], [18, -6]]), trail([[36, -5], [36, 60]])], left = freeTrails([lodge], new TrailIndex(past)); assert.equal(left.length, 1); assert.equal(ridThrough(left, new TrailIndex(past)).length, 0);
+  const A = Math.abs(ringArea(left[0].outer)); assert.ok(A > 0.6 * 40 * 38 && A < 40 * 38, `${A}`); for (const [x] of left[0].outer) assert.ok(x < 36 - THROUGH.ROOM + 1e-6); for (const [x, z] of left[0].outer) assert.ok(((x + 10) * 14 + (z - 8) * 28) / Math.hypot(14, 28) > THROUGH.ROOM - 1e-6, 'room beside the trail');
+  assert.equal(lodge.outer.length, 4, 'the map\'s own stays as it was'); assert.equal(cutBack({ ...lodge, holes: [[[5, 5], [6, 5], [6, 6]]] }, [[1, 1], [9, 1]]), null);
+});
+
+test('no tree stands within a porch\'s depth of a wall, whatever side, and the garden past it is free for them', async () => {
+  const { PORCH } = await import('../src/house-dress.js'), B = new Buildings(new THREE.Group()); assert.equal(B.walled(0, 0), false, 'no houses yet');
+  B.set([{ id: 5, outer: [[0, 0], [10, 0], [10, 8], [0, 8]], holes: [], h: 6 }]);
+  for (const [x, z] of [[5, 4], [5, -1.5], [5, 9.6], [-1.6, 4], [11.7, 4], [-1, -1]]) assert.ok(B.walled(x, z), `${x}, ${z}`);
+  for (const [x, z] of [[5, -2.6], [5, 10.8], [-2.6, 4], [12.7, 4], [400, 4]]) assert.ok(!B.walled(x, z), `${x}, ${z}`);
+  assert.ok(BUILDING.TRUNK > PORCH.DEEP + PORCH.STEP + 0.5, 'a trunk half a metre thick clears the step');
+  const src = (await import('node:fs')).readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'); assert.equal(src.split('this.buildings.walled(x, z)').length, 3, 'the trees of the photo and those of the woods');
 });

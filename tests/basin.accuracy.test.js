@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { BASIN, coverOfLake, reachOf, digLake, digTile, joinParts, shoreCells, SHORE } from '../src/basin.js';
 import { makeFrame, tileAt, tileRect, latToPx, lonToPx, rng } from '../src/geo.js';
 import { Terrain } from '../src/terrain.js';
-import { lakeLevel, boxOf, inPoly, Water, WATER } from '../src/water.js';
+import { lakeLevel, boxOf, inPoly, triangulate, Water, WATER } from '../src/water.js';
 import { wade, WADE } from '../src/bike.js';
 import { iceSnow } from '../src/winter.js';
 
@@ -70,12 +70,51 @@ test('tiles agree, whatever order lakes are dug in, and a tile without a lake is
   for (let y = 0; y < 256; y++) assert.ok(Math.abs(L[y * 256 + 255] - R[y * 256]) < 2.2, `row ${y}: ${L[y * 256 + 255]} ${R[y * 256]}`);
 });
 
+test('land under the water is raised to a bank that holds it, and falls away behind: all round, and by the rules for trails and rivers', () => {
+  const H = Float32Array.from({ length: 65536 }, (_, k) => { const [x] = centre(k); return 100 - Math.max(0, x - MX - 120) * 0.05; }), lake = { outer: ring(MX, MZ, 160), holes: [], level: 100 }, go = (...a) => dug(H, digTile(H, [lake], frame, Z, at.tx, at.ty, ...a)), G = go();
+  let low = 0, held = 0; const off = (k) => { const [x, z] = centre(k); return Math.hypot(x - MX, z - MZ) - 160; };
+  for (let k = 0; k < 65536; k++) {
+    const d = off(k); if (d > PX && d < 1.5 * PX) { assert.ok(G[k] >= lake.level + 0.2, `${d.toFixed(1)} m out: ${G[k]}`); held++; if (H[k] < lake.level) low++; }
+    assert.ok(G[k] - H[k] <= BASIN.RIM[0] + 1e-3); if (d > BASIN.REACH + PX) assert.equal(G[k], H[k]); if (d < -2 * PX) assert.ok(G[k] <= lake.level - BASIN.DEEP + 1e-3);
+    if (d > 2 * PX && (k & 255) < 254) assert.ok(Math.abs(G[k] - G[k + 1]) < (BASIN.RIM[2] * 1.45 + 0.1) * PX + 1e-3, `a step of ${Math.abs(G[k] - G[k + 1]).toFixed(1)} m behind it`);
+  }
+  assert.ok(held > 80 && low > 20, `${held} ${low}`);
+  // the water drawn ends on that bank, nowhere along the map's outline
+  const T = new Terrain(frame, Z); T.setTile(at.tx, at.ty, G); const S = shoreCells([lake], T, MX, MZ, 0.06); let rim = 0; for (let i = 0; i < S.pos.length; i += 3) { const d = Math.hypot(S.pos[i] - MX, S.pos[i + 2] - MZ) - 160; assert.ok(d < 1.5 * PX, `water ${d.toFixed(1)} m past the shore`); if (d > -PX && S.deep[i / 3 * 2] === 0) rim++; } assert.ok(rim > 100, `${rim} of ${S.pos.length / 3}`);
+  // and the wet earth over it fades out wherever it is not followed any further
+  const cut = new Terrain(frame, Z); cut.setTile(at.tx, at.ty, H); for (const Q of [T, cut]) { const D = shoreCells([lake], Q, MX, MZ, 0.06).damp, sides = new Map(), key = (i) => `${D[i * 4].toFixed(2)},${D[i * 4 + 2].toFixed(2)}`; for (let t = 0; t < D.length / 4; t += 3) for (const [a, b] of [[t, t + 1], [t + 1, t + 2], [t + 2, t]]) { const k = [key(a), key(b)].sort().join('|'), w = Math.min(D[a * 4 + 3], D[b * 4 + 3]), q = sides.get(k); if (q) q.n++; else sides.set(k, { n: 1, w, y: Math.max(D[a * 4 + 1], D[b * 4 + 1]) }); } let ends = 0; for (const e of sides.values()) if (e.n === 1 && e.w > 0.05 && e.y > lake.level + 0.061) ends++; assert.equal(ends, 0, `${ends} hard ends`); }
+  // nor is there water on land that lies over it, also where the water would run off and ends along the map's outline
+  const bumpy = new Terrain(frame, Z); bumpy.setTile(at.tx, at.ty, Float32Array.from(H, (h, k) => h + 0.5 * Math.sin(k * 0.9) * Math.sin(k >> 8))); const over = shoreCells([{ ...lake, tris: triangulate(lake) }], bumpy, MX, MZ, 0.06); let high = -9; for (let i = 0; i < over.pos.length; i += 3) if (over.deep[i / 3 * 2] < SHORE.OPEN) high = Math.max(high, bumpy.ground(over.pos[i], over.pos[i + 2]) - over.pos[i + 1]); assert.ok(high < 0.06, `${high.toFixed(2)} m of land over the water`);
+  // a trail keeps its ground; where a river runs there is a gap
+  const edge = MX + 168, room = (x, _, max = Infinity) => { const r = Math.abs(x - edge) - 0.8; return r > max ? Infinity : r; }, A = go(room), B = go(null, (x, z) => x > MX && Math.abs(z - MZ) < 20); let gap = 0;
+  for (let k = 0; k < 65536; k++) { const [x, z] = centre(k), r = room(x); if (r < BASIN.KEEP[2]) assert.ok(Math.abs(A[k] - H[k]) <= Math.max(0, r - BASIN.KEEP[0]) * BASIN.KEEP[1] + 1e-3); if (x > MX && Math.abs(z - MZ) < 20) { assert.ok(B[k] <= H[k]); if (G[k] > H[k]) gap++; } } assert.ok(gap > 3);
+  // the bank of one does not stand in its neighbour, lower down
+  const low2 = { outer: ring(MX + 230, MZ, 55), holes: [], level: 97 }, two = dug(H, digTile(H, [lake, low2], frame, Z, at.tx, at.ty)); assert.deepEqual(two, dug(H, digTile(H, [low2, lake], frame, Z, at.tx, at.ty)));
+  for (let k = 0; k < 65536; k++) { const [x, z] = centre(k); if (Math.hypot(x - MX - 230, z - MZ) < 55 - 2 * PX) assert.ok(two[k] <= 97 - BASIN.DEEP + 1e-3); }
+});
+
+test('a swimming pool on a slope stands on a level piece of ground: no lawn over its water', () => {
+  const H = Float32Array.from({ length: 65536 }, (_, k) => 100 + (centre(k)[1] - MZ) * 0.35), p = { cls: 'swimming_pool', flat: true, outer: [[MX - 12, MZ - 4], [MX + 12, MZ - 4], [MX + 12, MZ + 4], [MX - 12, MZ + 4]], holes: [] }, T = new Terrain(frame, Z); T.setTile(at.tx, at.ty, H);
+  p.level = lakeLevel(p, (x, z) => T.ground(x, z)); const buried = () => { let n = 0; for (let x = -12; x <= 12; x += 2) for (let z = -4; z <= 4; z++) if (T.ground(MX + x, MZ + z) > p.level + 0.14) n++; return n; }; assert.ok(buried() > 20); const d = digTile(H, [p], frame, Z, at.tx, at.ty); T.setPixels(at.tx, at.ty, d.idx, d.h);
+  assert.equal(buried(), 0); for (let x = -12; x <= 12; x += 4) for (const z of [-4.5, 4.5]) assert.ok(Math.abs(T.ground(MX + x, MZ + z) - p.level) < 0.1, `${T.ground(MX + x, MZ + z) - p.level}`);
+});
+
+test('a lake never stands over the land that holds it', () => {
+  // flat land round 100 m with the lake's own ground a little higher (a height map's noise): the water goes under its banks
+  const p = { cls: 'lake', flat: true, outer: ring(0, 0, 100), holes: [] }, inside = (x, z) => Math.hypot(x, z) < 101, at2 = (rim, lake = 100.2) => lakeLevel(p, (x, z) => (inside(x, z) ? lake : rim(Math.atan2(z, x))));
+  const [, share, under, most] = WATER.BANKS; assert.ok(Math.abs(at2(() => 100) - (100 - under)) < 1e-9); assert.equal(at2(() => 103), 100.2, 'high banks: as it was'); assert.ok(Math.abs(at2(() => 90) - (100.2 - most)) < 1e-9, 'and never far: the land is raised there');
+  assert.equal(at2((a) => (Math.abs(a) < share * 2.5 ? 90 : 101)), 100.2, 'a gap for the stream that leaves it does not empty it');
+  assert.equal(lakeLevel({ ...p, cls: 'swimming_pool' }, (x, z) => (inside(x, z) ? 100 : 90)), 100, 'a pool has its wall'); assert.equal(lakeLevel(p, (x, z) => (inside(x, z) ? 100 : undefined)), null, 'waits for the banks');
+  // not where the map's tiles cut it: there is water on the other side
+  const [l, r] = joinParts([{ outer: [[0, 0], [100, 0], [100, 80], [0, 80]], holes: [] }, { outer: [[100, 0], [180, 0], [180, 80], [100, 80]], holes: [] }]); assert.equal(lakeLevel(l, (x, z) => (x > 0 && x < 180 && z > 0 && z < 80 ? 50 : 52)), 50); assert.equal(lakeLevel(r, (x, z) => (x > 0 && x < 180 && z > 0 && z < 80 ? 50 : 52)), 50);
+});
+
 test('a lake cut up by map tiles is one lake with one level; its neighbour is another', () => {
   const left = { outer: [[0, 0], [100, 0], [100, 80], [0, 80]], holes: [] }, right = { outer: [[100.004, 20], [180, 20], [180, 60], [100.004, 60]], holes: [] }, pond = { outer: ring(400, 0, 30), holes: [] };
   joinParts([left, right, pond]); assert.equal(left.parts, right.parts); assert.equal(left.parts.length, 2); assert.deepEqual(pond.parts, [pond]);
   const ground = (x) => 50 + x / 100; assert.equal(lakeLevel(left, ground), lakeLevel(right, ground)); assert.notEqual(lakeLevel(pond, ground), lakeLevel(left, ground));
   assert.equal(lakeLevel(left, (x) => (x > 150 ? undefined : 50)), null, 'waits for ground on its way');
-  assert.equal(lakeLevel(left, (x) => (x > 150 ? null : 50)), 50, 'not for ground that is not coming');
+  assert.equal(lakeLevel(left, (x) => (x > 150 ? null : 50)), 50 - WATER.BANKS[2], 'not for ground that is not coming');
 });
 
 test('water holds a bike back by its depth, and lets it out again', () => {
@@ -135,7 +174,7 @@ test('the shallows end where the land comes out of the water, know how deep it i
     assert.ok(deep > -1e-3 && Math.abs(top - T.ground(x, z) - deep) < 0.45, `${deep} m deep, the ground says ${top - T.ground(x, z)}`); assert.ok(S.deep[k * 2 + 1] >= 0);
   }
   assert.ok(open > 50, 'and the middle of the lake is among it'); let rim = 0; for (let k = 0; k < S.deep.length; k += 2) if (S.deep[k] < 1e-6) rim++; assert.ok(rim > 100, 'it runs out to nothing');
-  for (let k = 0; k < S.damp.length; k += 4) { const [, y, , wet] = S.damp.slice(k, k + 4); assert.ok(y >= top - 1e-3 && y <= top + SHORE.DAMP + 1e-3 && wet >= -1e-3 && wet <= 1.001); assert.ok(Math.abs(wet - (1 - (y - top) / SHORE.DAMP)) < 1e-3); }
+  let as = 0; for (let k = 0; k < S.damp.length; k += 4) { const [, y, , wet] = S.damp.slice(k, k + 4); assert.ok(y >= top - 1e-3 && y <= top + SHORE.DAMP + 1e-3 && wet >= -1e-3 && wet <= 1.001); const by = 1 - (y - top) / SHORE.DAMP; assert.ok(wet <= by + 1e-3); if (by - wet < 1e-3) as++; } assert.ok(as > S.damp.length / 4 * 0.75, `as wet as it is low, but where it ends: ${as} of ${S.damp.length / 4}`);
   const part = shoreCells([lake], T, MX + 180, MZ, 0.06, 60); assert.ok(part.pos.length < S.pos.length / 2 && part.pos.length > 0);
   for (let k = 0; k < part.pos.length; k += 3) assert.ok(Math.abs(part.pos[k] - MX - 180) < 60 + 2 * PX);
   assert.equal(shoreCells([lake], T, MX + 2000, MZ, 0.06).pos.length, 0);
@@ -175,4 +214,32 @@ test('a lake the map cuts in two has no ridge along the cut', () => {
   const bed = (lakes) => { const G = H.slice(); const c = digTile(G, lakes, frame, Z, at.tx, at.ty); c.idx.forEach((k, i) => { G[k] = c.h[i]; }); let hi = -1e9; for (let k = 0; k < 65536; k++) { const [x, z] = centre(k); if (Math.abs(x - MX) < 120 && Math.abs(z - MZ) < 100) hi = Math.max(hi, G[k]); } return hi; };
   assert.equal(bed(L), 100 - BASIN.DEEP); assert.equal(bed(L.map((l) => ({ ...l, cuts: [] }))), Math.fround(100 - BASIN.SHORE), 'as it was');
   let edge = 0; const G = H.slice(), c = digTile(G, L, frame, Z, at.tx, at.ty); c.idx.forEach((k, i) => { if (Math.abs(centre(k)[1] - MZ + 150) < PX && Math.abs(centre(k)[0] - MX) < 100 && c.h[i] > 99) edge++; }); assert.ok(edge > 10, 'the real shore is one still');
+});
+
+test('a pond on a hillside: where its shore goes by the map it runs out to nothing there too, and no dot of it is open water beside the shallows', () => {
+  const H = new Float32Array(65536).map((_, k) => 100 - ((k & 255) - 128) * 0.12), T = new Terrain(frame, Z), lake = { cls: 'pond', flat: true, outer: ring(MX, MZ, 24, 14), holes: [], level: 100 }; lake.tris = triangulate(lake);
+  T.setTile(at.tx, at.ty, H); const d = digLake(H, lake, frame, Z, at.tx, at.ty); T.setPixels(at.tx, at.ty, d.idx, d.h); const S = shoreCells([lake], T, MX, MZ, 0.06), n = S.pos.length / 3; assert.ok(n > 60);
+  const out = (x, z) => Math.min(...lake.outer.map((a, i) => { const b = lake.outer[(i + 1) % lake.outer.length], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); }));
+  let low = 0, dry = 0, by = new Map(); for (let k = 0; k < n; k++) { const x = S.pos[k * 3], z = S.pos[k * 3 + 2], deep = S.deep[k * 2], o = out(x, z); if (deep === SHORE.OPEN) { assert.ok(0.06 + 100 - T.ground(x, z) > SHORE.DEEP - 0.3 && o > 1, `open water ${o} m from the shore`); continue; } assert.ok(deep < SHORE.DEEP * 1.5 + 1e-6, `${deep}`); assert.ok(S.deep[k * 2 + 1] >= 0);
+    if (x > MX + 12 && o < 0.02) { low++; if (deep < 0.02) dry++; }
+    // the same place has the same depth in whichever triangle it is a corner (but for the last steps to the outline)
+    const key = `${x.toFixed(2)},${z.toFixed(2)}`, was = by.get(key); if (was !== undefined && o > SHORE.DEEP * 1.5 / SHORE.EDGE[0]) assert.ok(Math.abs(was - deep) < 0.02, `${was} ${deep}`); by.set(key, deep); }
+  assert.ok(low > 6 && dry / low > 0.9, `${dry} of ${low} corners on the downhill shore`);   // (a pixel with land on both sides still goes by the land)
+  for (let k = 0; k < n; k += 3) { const P = [0, 1, 2].map((e) => [S.pos[(k + e) * 3], S.pos[(k + e) * 3 + 2]]), a = (P[1][0] - P[0][0]) * (P[2][1] - P[0][1]) - (P[2][0] - P[0][0]) * (P[1][1] - P[0][1]); assert.ok(a < 1e-3, 'face up'); }
+});
+
+const { roundShore, CURVE, ringArea, inRing } = await import('../src/water.js');
+test('a pond has no corners and no ruled shore: rounded close to the map, the same area, and never across itself', () => {
+  const box = [[0, 0], [40, 0], [40, 24], [0, 24]], r = roundShore(box), off = (x, z) => Math.min(...box.map((a, i) => { const b = box[(i + 1) % 4], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); }));
+  let turn = 0, n = r.length; for (let i = 0; i < n; i++) { const a = r[(i + n - 1) % n], p = r[i], b = r[(i + 1) % n], c = Math.atan2((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]), (p[0] - a[0]) * (b[0] - p[0]) + (p[1] - a[1]) * (b[1] - p[1])); turn = Math.max(turn, Math.abs(c)); }
+  assert.ok(turn < 0.75, `sharpest ${turn.toFixed(2)} (it was 1.57)`); assert.ok(r.every(([x, z]) => off(x, z) <= CURVE.CUT * 0.36)); assert.ok(Math.abs(ringArea(r)) > 960 * 0.9 && Math.abs(ringArea(r)) < 965); assert.ok(inRing(r, 20, 12) && !inRing(r, 1, 1), 'the corner is land');
+  const cross = (a, b, c, d) => { const o = (p, q, s) => (q[0] - p[0]) * (s[1] - p[1]) - (q[1] - p[1]) * (s[0] - p[0]); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; };
+  for (const ring of [r, roundShore([[0, 0], [30, 2], [31, 4], [6, 5], [28, 9], [2, 14]])]) for (let i = 0; i < ring.length; i++) for (let j = i + 2; j < ring.length; j++) assert.ok(!cross(ring[i], ring[(i + 1) % ring.length], ring[j], ring[(j + 1) % ring.length]), `${i} ${j}`);
+  // the other way round it is the same shore
+  const back = roundShore([...box].reverse()); assert.ok(back.every(([x, z]) => r.some((q) => Math.hypot(q[0] - x, q[1] - z) < 1e-6)));
+});
+test('a pond cut by a map tile goes on from the same spot next door; fine outlines and tiny pools are left alone', () => {
+  const half = [[0, 0], [20, 0], [20, 24], [0, 24]], r = roundShore(half, [false, true, true, false]), has = (x, z) => r.some((p) => p[0] === x && p[1] === z); assert.ok(has(20, 0) && has(20, 24) && !has(0, 0)); assert.equal(r.filter((p) => p[0] > 19.99).length, 2, 'the cut is straight');
+  const fine = Array.from({ length: CURVE.MOST + 1 }, (_, i) => [60 * Math.cos(i / (CURVE.MOST + 1) * 6.2832), 60 * Math.sin(i / (CURVE.MOST + 1) * 6.2832)]); assert.equal(roundShore(fine), fine); const tiny = [[0, 0], [1, 0], [1, 1]]; assert.deepEqual(roundShore(tiny), tiny);
+  for (const k of ['swimming_pool', 'dock', 'ocean']) assert.ok(CURVE.KEEP.has(k));
 });

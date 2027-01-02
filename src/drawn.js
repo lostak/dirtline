@@ -5,6 +5,7 @@
 import { hashStr } from './geo.js';
 import { gradeOf } from './runs.js';
 import { cleanMap } from './wordfilter.js';
+import { BUILT, PIECES, piecesText } from './pieces.js';
 export { isDrawn } from './drawnid.js';
 
 export const DRAWN = {
@@ -21,6 +22,7 @@ export const STYLES = [
   { id: 'flow', label: 'Flow', says: 'Small jumps, and berms in tight bends', jumps: [0.5, 1.2, 18, 34, 0.55], type: 'dirt_jump' },
   { id: 'jumps', label: 'Jumps', says: 'Big tables all the way down', jumps: [1.1, 2.1, 42, 62, 0.05], type: 'dirt_jump' },
   { id: 'natural', label: 'Natural', says: 'Roots, rocks and the lie of the land', jumps: [0.25, 0.45, 90, 150, 1], type: '' },
+  { id: 'own', label: 'Custom', says: 'Every jump where you put it', jumps: [0.9, 1.5, 24, 24, 0], type: 'dirt_jump' },   // (what it holds: src/pieces.js)
 ];
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -81,9 +83,10 @@ const toText = (b) => { let s = ''; for (let i = 0; i < b.length; i += 3) { cons
 const toBytes = (s) => { const out = []; for (let i = 0; i < s.length; i += 4) { const q = [0, 1, 2, 3].map((k) => (i + k < s.length ? BACK.get(s[i + k]) : 0)), n = Math.min(4, s.length - i); if (n === 1 || q.some((v) => v === undefined)) return null; const v = q[0] << 18 | q[1] << 12 | q[2] << 6 | q[3]; out.push(v >> 16); if (n > 2) out.push(v >> 8 & 255); if (n > 3) out.push(v & 255); } return out; };
 // a name as it may be shown: no signs that do something, and not longer than there is room for
 export const nameOf = (s) => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').replace(/[\p{C}<>&"`]/gu, '').replace(/ +/g, ' ').trim().slice(0, DRAWN.NAME).trim() || 'My trail';
-// { name, style: 0..2, grade: 0..3, pts: [{ lat, lon }] from the top } -> text for a link
-export function encodeTrail({ name, style, grade, pts }) {
+// { name, style: 0..3, grade: 0..3, pts: [{ lat, lon }] from the top, pieces: what you put on it, if that is its style } -> text for a link
+export function encodeTrail({ name, style, grade, pts, pieces = [] }) {
   const b = [16 | (style & 3) << 2 | (grade & 3)], num = (v) => { let z = v < 0 ? -2 * v - 1 : 2 * v; do { b.push(z % 128 + (z > 127 ? 128 : 0)); z = Math.floor(z / 128); } while (z > 0); }, label = new TextEncoder().encode(nameOf(name)); num(label.length); b.push(...label);
+  if (STYLES[style] && STYLES[style].id === 'own') { let m = 0; num(pieces.length); for (const p of pieces) { num(p.k * 3 + p.size); num(p.s - m); m = p.s; } }
   let a = 0, o = 0; for (const p of pts) { const x = Math.round(p.lat / DRAWN.UNIT), y = Math.round(p.lon / DRAWN.UNIT); num(x - a); num(y - o); a = x; o = y; } return toText(b);
 }
 // back: { name, style, grade, pts, code, id }, or null if it is none (it comes from a link: anything may be in it)
@@ -91,22 +94,24 @@ export function decodeTrail(code) {
   if (typeof code !== 'string' || code.length < 12 || code.length > 2400) return null; const b = toBytes(code); if (!b || b[0] >> 4 !== 1) return null; let i = 1;
   const num = () => { let v = 0, k = 1; for (;;) { if (i >= b.length || k > 2 ** 35) return NaN; const q = b[i++]; v += (q & 127) * k; if (q < 128) break; k *= 128; } return v % 2 ? -(v + 1) / 2 : v / 2; };
   const style = b[0] >> 2 & 3, grade = b[0] & 3, n = num(); if (!(n >= 0 && n <= 120) || i + n > b.length || !STYLES[style]) return null; const name = cleanMap(nameOf(new TextDecoder().decode(new Uint8Array(b.slice(i, i + n))))); i += n;
-  const from = i, pts = []; let a = 0, o = 0; while (i < b.length) { a += num(); o += num(); if (!Number.isFinite(a) || !Number.isFinite(o) || pts.length >= DRAWN.POINTS + 2) return null; pts.push({ lat: a * DRAWN.UNIT, lon: o * DRAWN.UNIT }); }
+  const from = i, pieces = [];
+  if (STYLES[style].id === 'own') { const k = num(); if (!(k >= 0 && k <= BUILT.MOST)) return null; let m = 0; for (let j = 0; j < k; j++) { const w = num(), d = num(); m += d; if (!(w >= 0 && d >= 0 && m <= DRAWN.MAX * 1.1) || !PIECES[Math.floor(w / 3)]) return null; pieces.push({ k: Math.floor(w / 3), size: w % 3, s: m }); } }
+  const pts = []; let a = 0, o = 0; while (i < b.length) { a += num(); o += num(); if (!Number.isFinite(a) || !Number.isFinite(o) || pts.length >= DRAWN.POINTS + 2) return null; pts.push({ lat: a * DRAWN.UNIT, lon: o * DRAWN.UNIT }); }
   if (pts.length < 2 || pts.some((p) => Math.abs(p.lat) > 85 || Math.abs(p.lon) > 180)) return null;
   const k = 111320, c = Math.cos(pts[0].lat * Math.PI / 180), len = pts.reduce((s, p, j) => (j ? s + Math.hypot((p.lat - pts[j - 1].lat) * k, (p.lon - pts[j - 1].lon) * k * c) : 0), 0); if (len < DRAWN.MIN * 0.9 || len > DRAWN.MAX * 1.1) return null;
   // (what it is known by: where it runs and what is on it, not what it is called)
-  return { name, style, grade, pts, code, id: `drawn-${[hashStr(`${b[0]}:${b.slice(from).join()}`), hashStr(`${b.slice(from).reverse().join()}:${b[0]}`)].map((v) => (v >>> 0).toString(36)).join('')}` };
+  return { name, style, grade, pts, ...(STYLES[style].id === 'own' ? { pieces } : {}), code, id: `drawn-${[hashStr(`${b[0]}:${b.slice(from).join()}`), hashStr(`${b.slice(from).reverse().join()}:${b[0]}`)].map((v) => (v >>> 0).toString(36)).join('')}` };
 }
-// a line on the map -> its code: from the top, no more points than it needs. frame: the ride's (src/geo.js makeFrame)
-export function codeOf(P, { name, style, grade, down }, frame) {
-  const L = down === false ? [...P].reverse() : P; let tol = DRAWN.NEAR, Q = fewer(L, tol); while (Q.length > DRAWN.POINTS) Q = fewer(L, tol *= 1.3);
-  return encodeTrail({ name, style, grade, pts: Q.map((p) => frame.toGeo(p.x, p.z)) });
+// a line on the map -> its code: from the top, no more points than it needs (same: it came out of a code, and stays as it is). frame: the ride's (src/geo.js makeFrame)
+export function codeOf(P, { name, style, grade, down, pieces, same }, frame) {
+  const L = down === false ? [...P].reverse() : P; let tol = DRAWN.NEAR, Q = same && L.length <= DRAWN.POINTS + 2 ? L : fewer(L, tol); while (Q.length > DRAWN.POINTS) Q = fewer(L, tol *= 1.3);
+  return encodeTrail({ name, style, grade, pieces, pts: Q.map((p) => frame.toGeo(p.x, p.z)) });
 }
 
 // ---- in the world ----
 // as the map's own trails come (src/trails.js parseArea)
 export function wayOf(t) {
-  const S = STYLES[t.style]; return { type: 'way', id: t.id, geometry: t.pts, tags: { highway: 'path', name: t.name, oneway: 'yes', bicycle: 'designated', 'dirtline:drawn': 'yes', 'dirtline:jumps': S.jumps.join(' '), ...(S.type ? { 'mtb:scale:dh': String(t.grade), 'mtb:type': S.type } : { 'mtb:scale': String(t.grade) }) } };
+  const S = STYLES[t.style]; return { type: 'way', id: t.id, geometry: t.pts, tags: { highway: 'path', name: t.name, oneway: 'yes', bicycle: 'designated', 'dirtline:drawn': 'yes', 'dirtline:jumps': S.jumps.join(' '), ...(t.pieces ? { 'dirtline:pieces': piecesText(t.pieces) } : {}), ...(S.type ? { 'mtb:scale:dh': String(t.grade), 'mtb:type': S.type } : { 'mtb:scale': String(t.grade) }) } };
 }
 // the trails of `list` that begin within reach of (lat, lon)
 export const hereOf = (list, lat, lon) => { const c = Math.cos(lat * Math.PI / 180); return list.filter((t) => Math.hypot((t.pts[0].lat - lat) * 111320, (t.pts[0].lon - lon) * 111320 * c) < DRAWN.HERE); };

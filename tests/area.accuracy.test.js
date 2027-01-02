@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { workOut, openSteps, prepareArea, laddersOf, packCells, Cells } from '../src/area.js';
+import { workOut, openSteps, prepareArea, laddersOf, mappedOf, packCells, Cells } from '../src/area.js';
 import { parseArea } from '../src/trails.js';
 import { makeFrame, rng, packLine, unpackLine, packPark, unpackPark } from '../src/geo.js';
 import { parkOf } from '../src/headstart.js';
@@ -19,7 +19,7 @@ test('worked out by the worker or by the page: the same park', () => {
   for (const n of readdirSync(new URL('./fixtures/', import.meta.url)).filter((f) => f.endsWith('.json.gz')).map((f) => f.slice(0, -8))) {
     const j = park(n), F = makeFrame(j.lat, j.lon), A = parseArea(j.elements, F), P = prepareArea(A), L = laddersOf(A.trails, P, F);
     const { say, send } = workOut(j.elements, j.lat, j.lon), B = {}; for (const s of openSteps(structuredClone(say, { transfer: send }), B)) s(); const Q = B.prepared;
-    assert.deepEqual(B.trails.map(bare), A.trails.map(bare), n); assert.deepEqual(B.lifts, A.lifts); assert.deepEqual(B.spans, A.spans); assert.deepEqual(Q.featureList, P.featureList); assert.deepEqual(Q.ladders, L); assert.ok(A.trails.length > 50 && P.featureList.length > 50, n);
+    assert.deepEqual(B.trails.map(bare), A.trails.map(bare), n); assert.deepEqual(B.lifts, A.lifts); assert.deepEqual(B.spans, A.spans); assert.deepEqual(Q.featureList, P.featureList); assert.deepEqual(Q.ladders, L); assert.deepEqual(Q.mapped, mappedOf(A.trails, A.spans)); assert.ok(A.trails.length > 50 && P.featureList.length > 50, n);
     for (let i = 0; i < A.trails.length; i += 23) assert.deepEqual(B.trails[i].samples, A.trails[i].samples);
     // every square of every lookup, and squares where there is nothing
     const no = new Map([...A.trails.map((t, i) => [t, i]), ...B.trails.map((t, i) => [t, i]), ...P.featureList.map((t, i) => [t, i]), ...Q.featureList.map((t, i) => [t, i])]), num = (l) => l.map((v) => (typeof v === 'number' ? v : no.get(v)));
@@ -57,7 +57,7 @@ test('the parks as they are shipped: short, and to the last 0.1 m', () => {
 test('a park the worker has worked out is read by the page only when somebody asks for its ways', () => {
   const file = { v: 2, id: 'x', lat: 1, lon: 2, drops: { a: 3 }, elements: [{ type: 'way', id: 1, tags: { highway: 'path' }, geometry: [{ lat: 1, lon: 2 }, { lat: 1.001, lon: 2 }] }] }, text = JSON.stringify(packPark(file)); assert.deepEqual(parkOf(text, null), file);
   const { elements, ...about } = file, p = parkOf(text, { about }); assert.equal(p.drops, about.drops); assert.deepEqual(p.elements, elements); assert.equal(p.elements, p.elements);
-  const G = staticGraph('src/area.worker.js'); assert.ok(!G.some((f) => /three/.test(f)) && G.length < 10, `the worker is small: ${G}`);
+  const G = staticGraph('src/area.worker.js'); assert.ok(!G.some((f) => /three/.test(f)) && G.length < 17, `the worker is small: ${G}`);
   const own = readFileSync(new URL('../src/area.worker.js', import.meta.url), 'utf8'); for (const f of G) if (f !== 'src/area.worker.js') assert.ok(own.includes(`'./${f.slice(4)}'`), `${f} is asked for with the others`);
 });
 

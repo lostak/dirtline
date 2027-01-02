@@ -55,7 +55,7 @@ test('it is known by where it runs and what is on it, not by its name', () => {
   const ids = new Set(Array.from({ length: 300 }, (_, i) => decodeTrail(draw(snake(400, 900 + i))).id)); assert.equal(ids.size, 300);
 });
 test('a link may hold anything: only a trail comes out', () => {
-  const good = draw(snake()); for (const bad of [null, undefined, 5, '', 'AAAA', 'x'.repeat(5000), `${good}!`, `<${good}`, good.slice(0, 14), `A${good.slice(1)}`, 'EAAAAAAAAAAAAAAA', encodeTrail({ name: 'a', style: 3, grade: 0, pts: decodeTrail(good).pts })]) assert.equal(decodeTrail(bad), null, String(bad).slice(0, 30));
+  const good = draw(snake()); for (const bad of [null, undefined, 5, '', 'AAAA', 'x'.repeat(5000), `${good}!`, `<${good}`, good.slice(0, 14), `A${good.slice(1)}`, 'EAAAAAAAAAAAAAAA', encodeTrail({ name: 'a', style: 3, grade: 0, pts: decodeTrail(good).pts, pieces: [{ k: 40, size: 0, s: 50 }] })]) assert.equal(decodeTrail(bad), null, String(bad).slice(0, 30));
   const r = rng(3), L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'; for (let i = 0; i < 4000; i++) { const s = i % 2 ? good.slice(0, 20 + r() * 40) + Array.from({ length: 30 }, () => L[Math.floor(r() * 64)]).join('') : Array.from({ length: 12 + r() * 100 }, () => L[Math.floor(r() * 64)]).join(''); const t = decodeTrail(s); if (!t) continue; assert.ok(t.pts.length >= 2 && t.pts.every((p) => Math.abs(p.lat) <= 85 && Math.abs(p.lon) <= 180) && STYLES[t.style] && t.name.length <= DRAWN.NAME); }
   assert.equal(nameOf(' <img src=x onerror=1>\u202e\n "hi" & `so` '), 'img src=x onerror=1 hi so'); assert.equal(nameOf(''), 'My trail'); assert.equal(nameOf('Größte Abfahrt 山'), 'Größte Abfahrt 山');
 });

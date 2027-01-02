@@ -24,7 +24,7 @@ const each = (m, f) => { if (Array.isArray(m)) for (const x of m) f(x); else f(m
 const firstOf = (known, o) => { let is = false; const k = kindOf(o); each(o.material, (m) => { let s = known.get(m); if (!s) known.set(m, (s = new Set())); if (!s.has(k)) { s.add(k); is = true; } }); return is; };
 
 export class Ready {
-  constructor(renderer, now = () => performance.now()) { this.r = renderer; this.now = now; this.known = new WeakMap(); this.held = []; this.later = []; this.frame = 0; this.late = 0; }
+  constructor(renderer, now = () => performance.now()) { this.r = renderer; this.now = now; this.known = new WeakMap(); this.held = []; this.later = []; this.frame = this.far = 0; this.late = 0; }
   // the first of its kind? (and from now on it isn't)
   fresh(o) {
     const w = o[SEEN]; if (w && w[0] === o.material && w[1] === o.geometry && w[2] === o.instanceColor && w[3] === this.known) return false; o[SEEN] = [o.material, o.geometry, o.instanceColor, this.known];   // (asked of everything there is, every frame)
@@ -57,7 +57,17 @@ export class Ready {
       this.held.push({ o, mask: o.layers.mask, t: now, go: true }); o.layers.mask = 0; this.start([o], ...on); break;
     }
   }
+  // The far view has no time to wait out of sight (a hole in the mountains): what comes into it is started before it is turned on, one in STEP
+  // frames, and what is in the picture already at once. Each frame, like look
+  ahead(scene, camera, target) {
+    const list = []; let turn = ++this.far % READY.STEP === 0;
+    scene.traverse((o) => { if (drawn(o) && (shown(o) || turn) && this.fresh(o)) { if (!shown(o)) turn = false; list.push(o); } });
+    if (list.length) { this.start(list, scene, camera, target); this.late += list.length; }
+  }
 }
+// three.js asks each new program whether it has gone wrong: four questions that the page waits for the graphics driver with, while it has a picture
+// to draw. Only asked where somebody reads the answer: on a developer's own machine and in the browser checks
+export const asksWhy = (nav, loc) => !!(nav && nav.webdriver) || !!loc && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(loc.hostname || '');
 
 // Another picture of the same scenes (shadows on, into the post pass, four looks a pixel ...) made ready beside the one that is drawn. as(f) runs f with
 // the renderer set for the new one; passes(): [[scene, camera, target], ...]. step(), once a frame before the drawing, starts a few programs, and draws one

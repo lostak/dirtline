@@ -58,6 +58,25 @@ export function ghostMotion(g, t, step = 0.1, at) {
   return { speed, pitch: run > 0.2 ? clamp(Math.atan2(b.y - a.y, run), -0.9, 0.9) : 0, turn, lean: clamp(Math.atan(speed * turn / G), -0.75, 0.75) };
 }
 
+// Sliding round a flat bend, the inside foot comes off its pedal and skims along ahead of it, ready to catch the bike, with the weight over the other one.
+export const DAB = {
+  SKID: [0.45, 0.12], LEAN: [0.1, 0.05], V: [2.5, 15],   // how much it slides, and leans (rad), from which a foot goes out .. below which it is back; m/s
+  HOLD: 0.3, W: 11,                        // s it stays out at least; 1/s, how fast it goes (critically damped)
+  OUT: 0.34, AT: -0.3, OVER: 0.07,         // m from the bike: to the side, ahead of the pedals' axle; over the ground there
+  HIP: 0.05,                               // m the hips go the other way
+};
+export class Dab {
+  constructor() { this.k = 0; this.v = 0; this.side = 1; this.on = false; this.t = 0; this.y = 0; }
+  // one frame. lean: rad, right +; free: nothing else to do with the feet. Returns itself: k 0 (on the pedal) .. 1 (out), side (1 right), y: m over the wheels' ground, in the leaning bike's own frame
+  step(dt, { speed = 0, lean = 0, skid = 0, grounded = true, crashed = false, free = true }) {
+    if (crashed) { this.k = this.v = 0; this.on = false; return this; } const i = this.on ? 1 : 0, side = Math.sign(lean) || 1; this.t += dt;
+    const can = grounded && free && speed > DAB.V[0] && speed < DAB.V[1] && Math.abs(lean) > DAB.LEAN[i] && skid > DAB.SKID[i] && (side === this.side || this.k < 0.02);
+    if (can !== this.on && (can || this.t > DAB.HOLD || !grounded || side !== this.side)) { this.on = can; this.t = 0; if (can) this.side = side; }
+    const n = Math.max(1, Math.ceil(dt * DAB.W * 4)), h = dt / n; for (let q = 0; q < n; q++) { this.v += (DAB.W * DAB.W * ((this.on ? 1 : 0) - this.k) - 2 * DAB.W * this.v) * h; this.k += this.v * h; } this.k = clamp(this.k, 0, 1); if (!this.on && this.k < 1e-3) this.k = this.v = 0;
+    if (this.k > 0) this.y = DAB.OVER + DAB.OUT * Math.tan(clamp(this.side * lean, 0, 0.8)); return this;   // (the bike leans over to it: the ground comes up on that side)
+  }
+}
+
 // Standing still. Nobody balances on two pedals at the top of a trail: a foot goes down, on the higher side of the slope, the
 // bike leans over to it and the rider stands over the bar. With the first push it is back on its pedal.
 export const FOOT = {

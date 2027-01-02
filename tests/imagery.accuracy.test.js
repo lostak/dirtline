@@ -9,7 +9,7 @@ import path from 'node:path';
 import { tileBox, spotBox, cutRect, cutsFor, creditsAt, bakedList, mercX, mercY, latOf, lonOf, C } from '../src/baked.js';
 import { pxToLat, pxToLon } from '../src/geo.js';
 import { keepMpp, utm, mgrsSquare, granulesFor, plan, reaches, sourcesFor, chunks, exportUrl, xyzPlan, xyzUrl, credit, dirtlineJobs, redundant, DIRTLINE_LEVELS, summer } from '../scripts/imagery/geo.mjs';
-import { s2Tone, matchGain, writeIndex, Canvas, WHITE_BLOCK, whiteMask } from '../scripts/bake-imagery.mjs';
+import { s2Tone, matchGain, writeIndex, keepBetter, Canvas, WHITE_BLOCK, whiteMask } from '../scripts/bake-imagery.mjs';
 import { FEATURED } from '../src/spots.js';
 
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg}: ${a} vs ${b} (±${eps})`);
@@ -290,3 +290,24 @@ test('bake canvas: white outside the country is no data, white roofs inside a ph
   assert.deepEqual([...snow.rgb.subarray(31 * 32 * 3, 31 * 32 * 3 + 3)], [255, 255, 255]);
 });
 
+
+test('a map server that is away for an evening does not cost a spot the sharp photos it had', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dl-keep-')), was = `${root}/was`, now = `${root}/now`;
+  const jobs = dirtlineJobs(FEATURED.filter((f) => f.id === 'winterberg' || f.id === 'whistler')), job = (id) => jobs.find((j) => j.id === id);
+  const put = (dir, id, mpp, text, { filled = 1, bbox = plan(job(id)).bbox } = {}) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(`${dir}/${id}.json`, JSON.stringify({ v: 1, id, source: 's', bbox, w: 4, h: 4, mpp, filled }));
+    fs.writeFileSync(`${dir}/${id}.jpg`, text);
+  };
+  put(was, 'winterberg-far', 62.5, 'old'); put(now, 'winterberg-far', 62.5, 'new');        // as good: the new one
+  put(was, 'winterberg-mid', 5.86, 'old'); put(now, 'winterberg-mid', 10, 'new');           // coarser now: the old one
+  put(was, 'winterberg-near', 1.46, 'old');                                                 // not made this time: the old one
+  put(was, 'whistler-mid', 5.86, 'old', { filled: 0.5 }); put(now, 'whistler-mid', 10, 'new'); // sharp, but half of it was missing
+  put(was, 'whistler-near', 1.46, 'old', { bbox: plan({ ...job('whistler-near'), lat: 50.2 }).bbox });  // the spot moved
+  fs.writeFileSync(`${was}/gone-far.json`, JSON.stringify({ v: 1, id: 'gone-far', bbox: [0, 0, 1, 1], mpp: 62.5, filled: 1 })); fs.writeFileSync(`${was}/gone-far.jpg`, 'old');
+  fs.writeFileSync(`${was}/index.json`, '{}');
+  assert.deepEqual(keepBetter(now, was, jobs), ['winterberg-mid', 'winterberg-near']);
+  const got = Object.fromEntries(writeIndex(now).map((m) => [m.id, [m.mpp, fs.readFileSync(`${now}/${m.file}`, 'utf8')]]));
+  assert.deepEqual(got, { 'winterberg-far': [62.5, 'new'], 'winterberg-mid': [5.86, 'old'], 'winterberg-near': [1.46, 'old'], 'whistler-mid': [10, 'new'] });
+  fs.rmSync(root, { recursive: true });
+});

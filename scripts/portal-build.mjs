@@ -4,10 +4,12 @@
 //   node scripts/portal-build.mjs [outDir] [--portal crazygames] [--imagery dir]   (default dist/crazygames)
 // --imagery: the baked spot photos (scripts/bake-imagery.mjs; default dist/imagery when it exists, which
 // scripts/fetch-imagery.mjs fills from the latest bake), shipped as data/imagery/.
+// --bundle: the modules packed into a few small files (scripts/portal-bundle.mjs; needs esbuild: npm install --no-save esbuild).
 // Prints a JSON report; exits non-zero when a limit is broken. buildPortal() is what the tests call.
 import { readFile, writeFile, mkdir, readdir, stat, rm, copyFile } from 'node:fs/promises';
 import { join, dirname, relative, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ASIS, bundle, preload } from './portal-bundle.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('../', import.meta.url)));
 // the portal's limits (docs.crazygames.com/requirements/technical, read Dec 2026)
@@ -60,7 +62,7 @@ export function initialFiles(files, sizes) {
     || f === 'data/imagery/index.json' || (heavy && (PHOTO.exec(f) || [])[1] === heavy));
 }
 
-export async function buildPortal({ out = join(ROOT, 'dist', 'crazygames'), portal = 'crazygames', write = true, imagery = join(ROOT, 'dist', 'imagery') } = {}) {
+export async function buildPortal({ out = join(ROOT, 'dist', 'crazygames'), portal = 'crazygames', write = true, imagery = join(ROOT, 'dist', 'imagery'), esbuild = null } = {}) {
   const files = [];
   for (const s of SHIP) {
     const p = join(ROOT, s);
@@ -74,15 +76,18 @@ export async function buildPortal({ out = join(ROOT, 'dist', 'crazygames'), port
   if (imagery && (await stat(imagery).catch(() => null))?.isDirectory()) {
     for (const e of await readdir(imagery)) if (/\.(jpg|png|webp|json)$/.test(e) && e !== 'probe.json') from[`data/imagery/${e}`] = join(imagery, e);
   }
+  // packed: every module of the game gives way to what it went into
+  const pack = esbuild ? await bundle(esbuild, ROOT) : null;
+  if (pack) { for (const f of Object.keys(from)) if (/^src\/.*\.js$/.test(f) && !ASIS.includes(f)) delete from[f]; for (const f in pack.files) from[f] = null; }
   const rel = Object.keys(from).sort();
   const sizes = {};
-  for (const f of rel) sizes[f] = (await stat(from[f])).size;
-  const html = portalHtml(await readFile(join(ROOT, 'index.html'), 'utf8'), portal);
+  for (const f of rel) sizes[f] = from[f] ? (await stat(from[f])).size : Buffer.byteLength(pack.files[f]);
+  const page = await readFile(join(ROOT, 'index.html'), 'utf8'), html = portalHtml(pack ? preload(page, pack.first) : page, portal);
   sizes['index.html'] = Buffer.byteLength(html);
   const MB = 1024 * 1024, total = rel.reduce((s, f) => s + sizes[f], 0);
   const init = initialFiles(rel, sizes), initial = init.reduce((s, f) => s + (sizes[f] || 0), 0);
   const report = {
-    portal, files: rel.length, photos: rel.filter((f) => PHOTO.test(f)).length, totalMB: +(total / MB).toFixed(2), initialMB: +(initial / MB).toFixed(2),
+    portal, files: rel.length, packed: pack ? Object.keys(pack.files).length : 0, photos: rel.filter((f) => PHOTO.test(f)).length, totalMB: +(total / MB).toFixed(2), initialMB: +(initial / MB).toFixed(2),
     absolute: absolutePaths(html), biggestSpot: init.find((f) => f.startsWith('data/trails/')),
   };
   report.ok = report.files <= LIMITS.files && report.totalMB <= LIMITS.totalMB && report.initialMB <= LIMITS.mobileInitialMB && !report.absolute.length;
@@ -91,7 +96,7 @@ export async function buildPortal({ out = join(ROOT, 'dist', 'crazygames'), port
     for (const f of rel) {
       const to = join(out, f);
       await mkdir(dirname(to), { recursive: true });
-      if (f === 'index.html') await writeFile(to, html); else await copyFile(from[f], to);
+      if (f === 'index.html') await writeFile(to, html); else if (from[f]) await copyFile(from[f], to); else await writeFile(to, pack.files[f]);
     }
     await writeFile(join(out, 'portal-report.json'), JSON.stringify(report, null, 2));
   }
@@ -102,7 +107,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const args = process.argv.slice(2), pi = args.indexOf('--portal'), ii = args.indexOf('--imagery');
   const portal = pi >= 0 ? args[pi + 1] : 'crazygames';
   const out = args.find((a, i) => !a.startsWith('--') && (pi < 0 || i !== pi + 1) && (ii < 0 || i !== ii + 1));
-  const report = await buildPortal({ out: out ? resolve(out) : undefined, portal, ...(ii >= 0 ? { imagery: resolve(args[ii + 1]) } : {}) });
+  const esbuild = args.includes('--bundle') ? await import('esbuild') : null;
+  const report = await buildPortal({ out: out ? resolve(out) : undefined, portal, esbuild, ...(ii >= 0 ? { imagery: resolve(args[ii + 1]) } : {}) });
   console.log(JSON.stringify(report, null, 2));
   if (!report.ok) process.exit(1);
 }

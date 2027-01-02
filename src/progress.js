@@ -4,7 +4,11 @@
 
 import { draw } from './person.js';
 import { BIKE_IDS } from './bikes.js';
+import { PUMP, paceOf } from './pumptrack.js';
 import { logDaily, cleanDailyLog, mergeDailyLog } from './daily.js';
+import { logCup, cleanCups, mergeCups, cupsRidden } from './cup.js';
+import { cleanSeason, mergeSeasons } from './season.js';
+import { GOALS, cleanGoals, countOf } from './goals.js';
 import { keep } from './runs.js';
 // Gear. `free` items are always there; the rest unlock with an achievement or a rider level.
 export const GEAR = {
@@ -84,6 +88,17 @@ export const ACH = [
   A('gap2', 'Air', 'Gapped it', 'Clear 50 gap jumps', 'gaps', 50, 600),
   A('drop1', 'Air', 'Send it', 'Ride off a drop', 'drops', 1, 150),
   A('drop2', 'Air', 'Drop everything', 'Ride off 50 drops', 'drops', 50, 600),
+  A('hip1', 'Air', 'Hip to it', 'Turn with a hip in the air', 'hips', 1, 150),
+  A('hip2', 'Air', 'Round the bend', 'Turn with 50 hips', 'hips', 50, 600),
+  A('pump1', 'Tricks', 'Look, no pedals', 'Ride a lap of a pump track without pedalling', 'pumpLaps', 1, 150),
+  A('pump2', 'Tricks', 'Perpetual motion', 'Ride 50 laps of a pump track without pedalling', 'pumpLaps', 50, 500),
+  A('pump3', 'Tricks', 'Legs of gold', `Ride a lap of a pump track in ${PUMP.MEDALS[0]} s`, 'pumpGold', 1, 500),
+  A('wall1', 'Tricks', 'Off the ground floor', 'Ride a wall ride', 'walls', 1, 150),
+  A('drill1', 'Runs', 'Homework', 'Practise a place the coach shows you until you are quicker there', 'drills', 1, 150),
+  A('drill2', 'Runs', 'Top of the class', 'Be quicker in 25 places you practised', 'drills', 25, 600),
+  A('nose1', 'Tricks', 'Round the corner', 'Do a nose pivot', 'noses', 1, 150),
+  A('nose2', 'Tricks', 'Switchback specialist', 'Do 50 nose pivots', 'noses', 50, 600),
+  A('wall2', 'Tricks', 'Up the wall', 'Ride 50 wall rides', 'walls', 50, 600),
   A('lake1', 'Air', 'Off the deep end', 'Jump off a jetty into a lake', 'lakes', 1, 150),
   A('lake2', 'Air', 'Wetsuit weather', 'Jump off jetties 20 times', 'lakes', 20, 500),
   A('ladder1', 'Skill', 'Sure-footed', 'Ride a ladder bridge from end to end', 'ladders', 1, 100),
@@ -100,10 +115,20 @@ export const ACH = [
   A('gold10', 'Medals', 'Golden touch', 'Earn gold on 10 trails', 'golds', 10, 800),
   A('daily1', 'Daily', 'Daily rider', 'Finish 3 daily trails', 'daily', 3, 200),
   A('daily2', 'Daily', 'Habit forming', 'Finish 10 daily trails', 'daily', 10, 500),
-  A('race1', 'Racing', 'Mass start', 'Finish a race', 'races', 1, 100),
+  A('cup1', 'Daily', 'Cup rider', 'Ride all three stages of a weekly cup', 'cups', 1, 300),
+  A('cup2', 'Daily', 'A whole season', 'Ride all three stages of 8 weekly cups', 'cups', 8, 1000),
+  A('goal1', 'Trails', 'Hat trick', 'Reach all three goals of a trail', 'goalTrails', 1, 200),
+  A('goal2', 'Trails', 'By the book', 'Reach all three goals on 25 trails', 'goalTrails', 25, 1000),
+  A('goal3', 'Trails', 'All at once', 'Reach all three goals of a trail in one run', 'goalRuns', 1, 400),
+  A('sea1', 'Racing', 'Into the final', 'Qualify for the final of a season round', 'seaFinals', 1, 150),
+  A('sea2', 'Racing', 'Hot seat', 'Win a round of the season', 'seaWins', 1, 500),
+  A('sea3', 'Racing', 'Season champion', 'Win a season, in any class', 'seaTitles', 1, 1500),
+  A('race1', 'Racing', 'Wheel to wheel', 'Finish a race', 'races', 1, 100),
   A('race2', 'Racing', 'Podium', 'Finish a race in the top three', 'racePodiums', 1, 200),
   A('race3', 'Racing', 'First across the line', 'Win a race', 'raceWins', 1, 300),
   A('race4', 'Racing', 'Race winner', 'Win 10 races', 'raceWins', 10, 800),
+  A('mass1', 'Racing', 'Through the pack', 'Pass 20 riders in one mass start', 'massPassed', 20, 300),
+  A('mass2', 'Racing', 'Hole shot', 'Win a mass start', 'massWins', 1, 800),
   A('parts1', 'Racing', 'Clean sweep', 'Beat your best in every part of a trail', 'sweeps', 1, 300),
   A('parts2', 'Racing', 'Broom wagon', 'Beat your best in every part of a trail 10 times', 'sweeps', 10, 700),
   A('enduro1', 'Racing', 'All day long', 'Ride every stage of an enduro', 'enduros', 1, 200),
@@ -116,15 +141,27 @@ export const ACH = [
   A('group1', 'Together', 'Gate drop', 'Finish a group run', 'groupRuns', 1, 200),
   A('jam1', 'Tricks', 'Jam session', 'Score 1,500 in a trick jam', 'jamBest', 1500, 200),
   A('jam2', 'Tricks', 'Showstopper', 'Score 4,000 in a trick jam', 'jamBest', 4000, 600),
+  A('show1', 'Tricks', 'Crowd pleaser', 'Score 60 in a slopestyle run', 'showBest', 60, 250),
+  A('show2', 'Tricks', 'Gold run', 'Score 80 in a slopestyle run', 'showBest', 80, 700),
+  A('showwin', 'Together', 'Top of the podium', 'Win a slopestyle contest against at least one rider', 'showWins', 1, 300),
   A('jamwin', 'Together', 'Best in show', 'Win a trick jam against at least one rider', 'jamWins', 1, 300),
   A('fox1', 'Together', 'Quick brown fox', 'Win a game of Foxtail', 'foxWins', 1, 300),
+  A('night1', 'Together', 'One more round', 'Ride a game night to the end', 'nights', 1, 300),
+  A('night2', 'Together', 'Life of the party', 'Win a game night', 'nightWins', 1, 500),
+  A('hide1', 'Together', 'Not a trace', 'Stay hidden to the end of a game of hide and seek', 'hideWins', 1, 300),
+  A('hide2', 'Together', 'Ready or not', 'Find everybody in a game of hide and seek', 'seekWins', 1, 300),
   A('fox2', 'Together', 'Hard to catch', 'Keep the tail for 60 seconds in one game of Foxtail', 'foxBest', 60, 500),
+  A('relay1', 'Together', 'Safe hands', 'Bring a baton home with your team', 'relays', 1, 300),
+  A('relay2', 'Together', 'Flying handover', 'Hand the baton on, or take it, at 30 km/h', 'handBest', 30 / 3.6, 500),
   A('groupwin', 'Together', 'Podium top step', 'Win a group run against at least one rider', 'groupWins', 1, 400),
   A('fire1', 'Together', 'Fireside', 'Sit round a campfire with a friend', 'fires', 1, 200),
   A('note1', 'Together', 'Trail guide', 'A friend says thanks for a trail note of yours', 'thanked', 1, 200),
   A('goals1', 'Together', 'Team player', 'Reach a crew goal', 'crewGoals', 1, 200),
   A('goals2', 'Together', 'One of the crew', 'Reach 15 crew goals', 'crewGoals', 15, 600),
   A('five1', 'Together', 'Up high', 'Give another rider a high five', 'fives', 1, 150),
+  A('catch1', 'Together', 'Gotcha', 'Catch another rider on a pump track', 'pumpCatches', 1, 250),
+  A('tow1', 'Together', 'Free ride', 'Ride 500 m in the slipstream of another rider', 'towed', 500, 150, 'm'),
+  A('tow2', 'Together', 'Wheel sucker', 'Ride 10 km in the slipstream of other riders', 'towed', 10000, 500, 'm'),
   A('train1', 'Together', 'On the wheel', 'Ride 300 m in a train: close behind another rider, or one behind you', 'trainBest', 300, 150, 'm'),
   A('train2', 'Together', 'Long haul', 'Ride 2 km in one train', 'trainBest', 2000, 500, 'm'),
   A('train3', 'Together', 'Party train', 'Ride in a train of four', 'trainMost', 4, 400),
@@ -139,12 +176,12 @@ export function levelOf(xp) {
   return { level: L, into: xp - levelXp(L), need: levelXp(L + 1) - levelXp(L) };
 }
 
-const STATS = { dashes: 0, dashWins: 0, fires: 0, thanked: 0, sweeps: 0, dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, barspins: 0, tailwhips: 0, supermans: 0, nohanders: 0, bigManual: 0, bigLine: 0, ladders: 0, gaps: 0, drops: 0, lakes: 0, jamBest: 0, jamWins: 0, jams: 0, foxBest: 0, foxWins: 0, foxes: 0, fives: 0, crewGoals: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0, slaloms: 0, slalomWins: 0 };
+const STATS = { goals: 0, goalTrails: 0, goalRuns: 0, seaFinals: 0, seaWins: 0, seaTitles: 0, masses: 0, massPassed: 0, massWins: 0, nights: 0, nightWins: 0, cups: 0, hides: 0, hideWins: 0, seekWins: 0, finds: 0, shows: 0, showBest: 0, showWins: 0, relays: 0, relayWins: 0, relayGold: 0, handBest: 0, drills: 0, noses: 0, pumpLaps: 0, pumpGold: 0, pumpBest: 0, pumpCatches: 0, dashes: 0, dashWins: 0, fires: 0, thanked: 0, sweeps: 0, dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, barspins: 0, tailwhips: 0, supermans: 0, nohanders: 0, bigManual: 0, bigLine: 0, ladders: 0, gaps: 0, drops: 0, hips: 0, walls: 0, lakes: 0, jamBest: 0, jamWins: 0, jams: 0, foxBest: 0, foxWins: 0, foxes: 0, fives: 0, crewGoals: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0, towed: 0, slaloms: 0, slalomWins: 0 };
 
 // XP from the counts alone (the profile page computes a public rider's level the same way)
 export function xpFrom({ stats = {}, trails = 0, places = 0, medals = {}, unlocked = [] }) {
   const s = { ...STATS, ...stats };
-  let xp = s.dist / 100 + s.vert / 10 + s.air * 2 + s.runs * 40 + trails * 30 + places * 60 + s.perfects * 5 + (s.flips + s.spins + s.tailwhips) * 20 + (s.barspins + s.supermans + s.nohanders) * 10 + s.whips * 5 + s.lifts * 10 + s.trainPoints / 20;
+  let xp = s.dist / 100 + s.vert / 10 + s.air * 2 + s.runs * 40 + trails * 30 + places * 60 + s.perfects * 5 + (s.flips + s.spins + s.tailwhips) * 20 + (s.barspins + s.supermans + s.nohanders) * 10 + s.whips * 5 + s.lifts * 10 + s.trainPoints / 20 + s.goals * GOALS.XP;
   xp += (medals.bronze || 0) * 20 + (medals.silver || 0) * 40 + (medals.gold || 0) * 80;
   const done = new Set(unlocked);
   for (const a of ACH) if (done.has(a.id)) xp += a.xp;
@@ -218,15 +255,18 @@ export class Progress {
     if (this.dailyDone) this.dailyDays.add(this.dailyDone);
     // your time, tries and medal on every daily (src/daily.js logDaily), for the Daily calendar
     this.dailyLog = cleanDailyLog(d.dailyLog);
+    this.cups = cleanCups(d.cups);   // your times in the weekly cups (src/cup.js)
+    this.season = cleanSeason(d.season);   // your race season (src/season.js), or null
     // best medal per trail: 1 bronze, 2 silver, 3 gold
     // saved bike setups and followed riders (src/fits.js merges them; stored raw here)
     this.presets = mergePresets(d.presets, null);
     this.follows = mergeFollows(d.follows);
+    this.goals = cleanGoals(d.goals);   // the goals done on each trail (src/goals.js): { trail: bits }
     this.medals = {};
     if (d.medals && typeof d.medals === 'object') for (const [k, v] of Object.entries(d.medals)) if (v >= 1 && v <= 3) this.medals[k] = v | 0;
   }
   toJSON() {
-    return { v: 1, dailyDone: this.dailyDone || null, dailyDays: [...this.dailyDays].sort().slice(-400), dailyLog: cleanDailyLog(this.dailyLog), stats: this.stats, trails: [...this.trails].slice(-3000), places: [...this.places].slice(-500), clearedAt: [...this.clearedAt], medals: this.medals, unlocked: this.unlocked, presets: this.presets, follows: this.follows, updated: this.updated };
+    return { v: 1, dailyDone: this.dailyDone || null, dailyDays: [...this.dailyDays].sort().slice(-400), dailyLog: cleanDailyLog(this.dailyLog), cups: cleanCups(this.cups), ...(this.season && { season: this.season }), ...(Object.keys(this.goals).length && { goals: this.goals }), stats: this.stats, trails: [...this.trails].slice(-3000), places: [...this.places].slice(-500), clearedAt: [...this.clearedAt], medals: this.medals, unlocked: this.unlocked, presets: this.presets, follows: this.follows, updated: this.updated };
   }
   save(force = false) {
     if (!this.dirty && !force) return;
@@ -242,8 +282,12 @@ export class Progress {
     for (const c of o.clearedAt || []) this.clearedAt.add(c);
     for (const d of o.dailyDays || []) this.dailyDays.add(d);
     if (o.dailyLog) this.dailyLog = mergeDailyLog(this.dailyLog, o.dailyLog);
+    if (o.cups) this.cups = mergeCups(this.cups, o.cups);
+    if (o.season) this.season = mergeSeasons(this.season, o.season);
     if (o.dailyDone) { this.dailyDays.add(o.dailyDone); if (!this.dailyDone || o.dailyDone > this.dailyDone) this.dailyDone = o.dailyDone; }
     for (const [k, v] of Object.entries(o.medals || {})) if (v >= 1 && v <= 3 && v > (this.medals[k] || 0)) this.medals[k] = v | 0;
+    for (const [k, v] of Object.entries(cleanGoals(o.goals))) this.goals[k] = (this.goals[k] || 0) | v;
+    this.countGoals();
     for (const [id, at] of Object.entries(o.unlocked || {})) if (!this.unlocked[id]) this.unlocked[id] = at;
     this.presets = mergePresets(this.presets, o.presets);
     this.follows = mergeFollows(this.follows, o.follows);
@@ -261,6 +305,13 @@ export class Progress {
     return this.stats[stat] || 0;
   }
   medalOf(trailKey) { return this.medals[trailKey] || 0; }
+  goalsOf(trailKey) { return this.goals[trailKey] || 0; }
+  countGoals() { let n = 0, full = 0; for (const b of Object.values(this.goals)) { n += countOf(b); if (b === GOALS.ALL) full++; } const s = this.stats; s.goals = Math.max(s.goals, n); s.goalTrails = Math.max(s.goalTrails, full); }
+  // a run that reached these (bits): which of them are new on that trail, and what it unlocked
+  reached(trailKey, bits) {
+    const had = this.goalsOf(trailKey), fresh = bits & ~had & GOALS.ALL; if (bits === GOALS.ALL) this.stats.goalRuns++; if (fresh) this.goals[trailKey] = had | fresh;
+    this.countGoals(); this.dirty = true; return { fresh, all: had | fresh, list: this.check() };
+  }
   // how many trails you hold each medal on (your best per trail)
   medalCounts() { const c = { gold: 0, silver: 0, bronze: 0 }; for (const m of Object.values(this.medals)) c[['', 'bronze', 'silver', 'gold'][m]]++; return c; }
   dailyFinished(day) { if (!day) return; this.dailyDone = day; this.dailyDays.add(day); this.dirty = true; }
@@ -271,6 +322,12 @@ export class Progress {
     if (out) this.dirty = true;
     return out;
   }
+
+  // a stage of the weekly cup; won: what it unlocked
+  cupRun(r) { const out = logCup(this.cups, r); if (!out) return null; this.stats.cups = Math.max(this.stats.cups, cupsRidden(this.cups)); this.dirty = true; return { ...out, won: this.check() }; }
+
+  // a run of the season is in (src/season.js rode); title: that was the last one, and you won it all. What it unlocked
+  seasonRun(got, title = false) { if (got.run === 'q' ? !got.out : false) this.stats.seaFinals++; if (got.run === 'f' && got.me && got.me.time > 0 && got.me.place === 1) this.stats.seaWins++; if (title) this.stats.seaTitles++; this.dirty = true; return this.check(); }
 
   // Returns newly unlocked achievements (and any level-ups as { level }).
   check() {
@@ -299,7 +356,7 @@ export class Progress {
     if (ev.flips) { s.flips += ev.flips; if (ev.flips >= 2) s.doubleFlips++; }
     if (ev.spins) s.spins += ev.spins;
     s.barspins += ev.bars || 0; s.tailwhips += ev.tails || 0; if (ev.sup) s.supermans++; if (ev.noh) s.nohanders++;
-    if (ev.whip) s.whips++; if (ev.gap) s.gaps++; if (ev.drop) s.drops++; if (ev.lake) s.lakes++; if (ev.link != null) s.bigLine = Math.max(s.bigLine, ev.link + 1);
+    if (ev.whip) s.whips++; if (ev.gap) s.gaps++; if (ev.drop) s.drops++; if (ev.hip) s.hips++; if (ev.lake) s.lakes++; if (ev.link != null) s.bigLine = Math.max(s.bigLine, ev.link + 1);
     this.dirty = true;
     return this.check();
   }
@@ -309,6 +366,12 @@ export class Progress {
   five() { this.stats.fives++; this.dirty = true; return this.check(); }
   // over a ladder bridge from one end to the other (src/ladders.js Crossing)
   ladder() { this.stats.ladders++; this.dirty = true; return this.check(); }
+  // a lap of a pump track without pedalling (src/pumptrack.js); true in best: your quickest yet
+  lap(time) { const s = this.stats, v = paceOf(time), best = v > s.pumpBest; s.pumpLaps++; if (time <= PUMP.MEDALS[0]) s.pumpGold++; s.pumpBest = Math.max(s.pumpBest, v); this.dirty = true; return { best, list: this.check() }; }
+  // off the planks of a wall ride (src/wallride.js)
+  drilled() { this.stats.drills++; this.dirty = true; return this.check(); }
+  nose(ev) { const s = this.stats; s.noses++; if (ev.link != null) s.bigLine = Math.max(s.bigLine, ev.link + 1); this.dirty = true; return this.check(); }
+  wall(ev) { const s = this.stats; s.walls++; if (ev.link != null) s.bigLine = Math.max(s.bigLine, ev.link + 1); this.dirty = true; return this.check(); }
   // the front wheel is down again after a manual (src/manual.js)
   manual(ev) { const s = this.stats; s.bigManual = Math.max(s.bigManual, ev.time || 0); if (ev.link != null) s.bigLine = Math.max(s.bigLine, ev.link + 1); this.dirty = true; return this.check(); }
   lift() { this.stats.lifts++; this.dirty = true; return this.check(); }
@@ -330,19 +393,27 @@ export class Progress {
   }
   together(dt) { this.stats.rodeWith += dt; this.dirty = true; }
   // a race with a field of riders (src/field.js): your place, of how many
-  raced(place, of) { const s = this.stats; s.races++; if (of > 3 && place <= 3) s.racePodiums++; if (of > 1 && place === 1) s.raceWins++; this.dirty = true; return this.check(); }
+  raced(place, of, mass = false) { const s = this.stats; s.races++; if (of > 3 && place <= 3) s.racePodiums++; if (of > 1 && place === 1) s.raceWins++; if (mass) { s.masses++; s.massPassed = Math.max(s.massPassed, of - place); if (place === 1) s.massWins++; } this.dirty = true; return this.check(); }
   // a train that is over (src/train.js): was it your longest?
   trained(T) { const s = this.stats, best = s.trains > 0 && T.m > s.trainBest; s.trains++; s.trainBest = Math.max(s.trainBest, T.m); s.trainMost = Math.max(s.trainMost, T.most); s.trainJumps += T.jumps; s.trainPoints += T.points; this.dirty = true; return best; }
   // an enduro ridden to its end (src/enduro.js)
   enduro(place, of) { const s = this.stats; s.enduros++; if (of > 1 && place === 1) s.enduroWins++; this.dirty = true; return this.check(); }
   // a game of Foxtail you rode to the end: whole seconds with the tail
+  night(won) { const s = this.stats; s.nights++; if (won) s.nightWins++; this.dirty = true; return this.check(); }
   fox(secs, won) { const s = this.stats; s.foxes++; s.foxBest = Math.max(s.foxBest, secs); if (won) s.foxWins++; this.dirty = true; return this.check(); }
   // a trick jam you rode to the end
   // faster than your best run in every part between the splits (src/splits.js)
   swept() { this.stats.sweeps++; this.dirty = true; return this.check(); }
   dash(won) { const s = this.stats; s.dashes++; if (won) s.dashWins++; this.dirty = true; return this.check(); }
   slalom(won) { const s = this.stats; s.slaloms++; if (won) s.slalomWins++; this.dirty = true; return this.check(); }
+  // a game of hide and seek: never found; how many you found; found them all
+  hid(kept, found, all) { const s = this.stats; s.hides++; s.finds += found; if (kept) s.hideWins++; if (all) s.seekWins++; this.dirty = true; return this.check(); }
+  // a slopestyle run you rode (score: 0 to 100), and a contest that is over (src/slopestyle.js)
+  judged(score) { const s = this.stats; s.shows++; s.showBest = Math.max(s.showBest, score); this.dirty = true; return this.check(); }
+  show(won) { if (won) this.stats.showWins++; this.dirty = true; return this.check(); }
   jam(score, won) { const s = this.stats; s.jams++; s.jamBest = Math.max(s.jamBest, score); if (won) s.jamWins++; this.dirty = true; return this.check(); }
+  // a relay your team rode to the end: home?, won against another team?, gold?, its fastest handover m/s
+  relay(home, won, gold, hand) { const s = this.stats; if (home) s.relays++; if (won) s.relayWins++; if (home && gold) s.relayGold++; s.handBest = Math.max(s.handBest, Math.min(30, hand || 0)); this.dirty = true; return this.check(); }
   group(won) { this.stats.groupRuns++; if (won) this.stats.groupWins++; this.dirty = true; return this.check(); }
 
   // ---- gear ----

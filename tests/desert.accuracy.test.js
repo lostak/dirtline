@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as THREE from '../vendor/three.module.min.js';
+import { readFileSync } from 'node:fs';
 import { southwest } from '../src/geo.js';
 import { DESERT, driftOf, planted, yuccaGeometry, pearGeometry, claretGeometry, Desert } from '../src/desert.js';
 import { cragColor, CRAGS } from '../src/crags.js';
@@ -60,4 +61,12 @@ test('where the rock of the place has a colour of its own, what broke off it has
 test('wired into the game: planted, reset with the place, shaded, and loaded beforehand', async () => {
   const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8'), html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   assert.ok(/desert\.update\(world, S\.camera\.position\.x/.test(main) && (main.match(/desert\.reset\(\)/g) || []).length >= 2 && /again\('plants'\)[^\n]*for \(const o of \[[^\]]*\bdesert\b[^\]]*\]\) o\.setQuality\(P\.plants\);[^\n]*for \(const o of \[[^\]]*\bdesert\b[^\]]*\]\) o\.reset\(\)/.test(main) && /groundShade\.update\([^;]*, desert, /.test(main)); assert.ok(html.includes('src/desert.js'));
+});
+
+test('a yucca throws the shadow of a star of blades, a cactus a round one', async () => {
+  const { GSHADE } = await import('../src/groundshade.js'), { Desert } = await import('../src/desert.js'), a = [3, 10, 4, 1.1, 0, 0], flat = () => 10;
+  const of = (k) => Desert.prototype.shade.call({}, {}, k, 0, { subarray: (i, j) => a.slice(i, j) }, flat), [yucca, pear] = [of(0), of(1)];
+  assert.ok(yucca.blades && !pear.blades); assert.ok(Math.abs(yucca.r - DESERT.KINDS[0][4] * 1.1) < 1e-9, 'out to the tips of its blades');
+  assert.ok(GSHADE.BLADES > GSHADE.STANDS && GSHADE.BLADES < 0.01, 'a mark of its own, which never sinks out of the camera\'s way');
+  const src = readFileSync(new URL('../src/groundshade.js', import.meta.url), 'utf8'); assert.ok(src.includes("s.blades ? GSHADE.BLADES : 0") && src.includes('GSHADE.BLADES - 0.002') && GSHADE.BLADES - 0.002 > GSHADE.STANDS, 'the shader tells it from what stands in a garden');
 });

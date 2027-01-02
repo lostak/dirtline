@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { nearness, roomed, SPARE } from '../src/forest.js';
-import { FOOT, footPoints, footGeometry, girth, setFoot, footing, STANDS_GLSL, STANDS_READ } from '../src/treefoot.js';
+import { FOOT, footPoints, footGeometry, girth, setFoot, footing, STANDS_GLSL, STANDS_READ, FOOT_GLSL, BURIED, buriedAt } from '../src/treefoot.js';
 import { SPRUCE, PINE, KINDS, spruce, pine, leafyTree, barkOf, FLARE } from '../src/foliage.js';
 import { Forest, FOREST } from '../src/forest.js';
 import { treeMaterial, treeGeometries } from '../src/world.js';
@@ -15,6 +15,17 @@ test('the shape: out of the trunk, wider all the way down, five roots to the gro
   const P = footPoints(), R = P.map((row) => row.map((p) => Math.hypot(p[0], p[2]))), n = P[0].length; assert.equal(n, 20); assert.ok(R[0].every((r) => r < 0.17 * 0.95), 'its top ring lies inside the trunk');
   for (let j = 1; j < P.length; j++) for (let k = 0; k < n; k++) { assert.ok(R[j][k] >= R[j - 1][k] - 1e-9 && P[j][k][1] <= P[j - 1][k][1] + 1e-9, `${j} ${k}`); assert.ok(P[j][k][1] >= 0); }
   assert.ok(Math.max(...P.at(-1).map((p) => p[1])) < 0.02, 'it ends on the ground'); const last = R.at(-1); let tips = 0; for (let k = 0; k < n; k++) if (last[k] > last[(k + 1) % n] && last[k] > last[(k + n - 1) % n]) tips++; assert.equal(tips, 5); assert.ok(Math.max(...last) < 0.9 && Math.max(...last) > 0.6);
+});
+
+test('no root is a spike: its end is round and as wide as a hand, it bends aside, and soil or snow lies over it there, never at the trunk', () => {
+  const P = footPoints(), last = P.at(-1), d = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]), lost = (p) => Math.min(1, Math.max(0, 1 - p[1] / FOOT.LOST[0])) * Math.min(1, Math.max(0, (Math.hypot(p[0], p[2]) - FOOT.LOST[1]) / FOOT.LOST[2]));
+  for (let i = 0; i < 5; i++) {
+    const [a, tip, b] = last.slice(i * 4, i * 4 + 3), w = d(a, b); near(w, 2 * FOOT.ROWS.at(-1)[3] * 0.17, 1e-6, 'its width'); assert.ok(w > 0.08 && w < 0.13, `${w}`);
+    const back = Math.hypot(tip[0], tip[2]) - Math.hypot((a[0] + b[0]) / 2, (a[2] + b[2]) / 2); assert.ok(back > 0.02 && back < w * 0.7, `a round end: ${back} of ${w}`);
+    const before = P.at(-2)[i * 4 + 1], turned = Math.abs(Math.atan2(Math.sin(Math.atan2(tip[2], tip[0]) - Math.atan2(before[2], before[0])), Math.cos(Math.atan2(tip[2], tip[0]) - Math.atan2(before[2], before[0])))); assert.ok(turned > 0.1 && turned < 0.5, `${turned}`);
+    assert.ok(lost(tip) > 0.7, `its end is under the soil: ${lost(tip)}`); assert.ok(lost(last[i * 4 + 3]) < 0.01, 'between the roots the foot reaches the ground whole, or the trunk would show under it');
+  }
+  for (const row of P.slice(0, 3)) for (const p of row) assert.ok(lost(p) < 0.01); assert.match(FOOT_GLSL, /stands\.x > 0\.5/);
 });
 
 test('every surface looks up and out, in the colour and the bark of its own trunk, for few triangles', () => {
@@ -49,7 +60,7 @@ test('every tree near you has a foot on the ground and a trunk that ends there; 
   for (const im of f.feet) for (let i = 0; i < im.count; i++) { const M = im.instanceMatrix.array, o = i * 16, x = M[o + 12], z = M[o + 14]; assert.ok(Math.hypot(x, z) <= R + 1e-3); near(M[o + 13], hill(x, z), 1e-3); assert.equal(M[o + 3], 1); feet++; }
   for (const [k, im] of f.meshes.entries()) for (let i = 0; i < im.count; i++) {
     const M = im.instanceMatrix.array, o = i * 16, x = M[o + 12], z = M[o + 14], sc = Math.hypot(M[o], M[o + 2]), inside = Math.hypot(x, z) <= R && sc >= FOOT.LEAST; assert.equal(M[o + 3], 0); if (!inside) { assert.equal(M[o + 7], 0); continue; }
-    trees++; const end = M[o + 13] + M[o + 7] * M[o + 5]; if (M[o + 7] > 0.002) { assert.ok(end <= hill(x, z) + 1e-3 && end > hill(x, z) - 0.25, `${end - hill(x, z)}`); }
+    trees++; const end = M[o + 13] + M[o + 7] * M[o + 5]; if (M[o + 7] > 0.002) { const low = hill(x, z) - girth(k & 1 ? 'maple' : 'spruce', (hill(x, z) - M[o + 13]) / M[o + 5]) * sc * Math.hypot(0.3, 0.2); assert.ok(end > low && end < low + 0.3, `over the ground on its lowest side, and inside the foot: ${end - low}`); }
     // and as thick as this very tree is there
     const j = [...Array(f.feet[k & 1].count).keys()].find((q) => Math.hypot(f.feet[k & 1].instanceMatrix.array[q * 16 + 12] - x, f.feet[k & 1].instanceMatrix.array[q * 16 + 14] - z) < 1e-3); assert.ok(j !== undefined, 'its own foot');
     const F = f.feet[k & 1].instanceMatrix.array, r = Math.hypot(F[j * 16], F[j * 16 + 2]) * 0.17, up = (hill(x, z) - M[o + 13]) / M[o + 5]; near(r, girth(k & 1 ? 'maple' : 'spruce', up) * wideAt(habitOf(x, z), up) * sc, 2e-3);
@@ -98,8 +109,16 @@ test('the dead ones too: a grey foot of their own, as thick as their trunk, whic
   const M = f.snags.instanceMatrix.array, F = f.feet[0].instanceMatrix.array, C = f.feet[0].instanceColor.array, S = f.snags.instanceColor.array; let feet = 0;
   for (let i = 0; i < f.snags.count; i++) {
     const o = i * 16, x = M[o + 12], z = M[o + 14], sc = Math.hypot(M[o], M[o + 2]); if (Math.hypot(x, z) > f.feetR || sc < FOOT.LEAST) { assert.equal(M[o + 7], 0); continue; }
-    const j = [...Array(f.feet[0].count).keys()].find((q) => Math.hypot(F[q * 16 + 12] - x, F[q * 16 + 14] - z) < 1e-3); assert.ok(j !== undefined, 'its own foot'); near(F[j * 16 + 13], hill(x, z), 1e-3); assert.ok(M[o + 7] > 0 && M[o + 7] * M[o + 5] < 0.01, 'it stands on the ground, so it ends there');
+    const j = [...Array(f.feet[0].count).keys()].find((q) => Math.hypot(F[q * 16 + 12] - x, F[q * 16 + 14] - z) < 1e-3); assert.ok(j !== undefined, 'its own foot'); near(F[j * 16 + 13], hill(x, z), 1e-3); assert.ok(M[o + 7] > 0 && M[o + 7] * M[o + 5] <= FOOT.INSIDE + 1e-3, 'it stands on the ground, so it ends there, inside its foot');
     near(Math.hypot(F[j * 16], F[j * 16 + 2]) * 0.17, girth('snag', 0) * wideAt(habitOf(x, z), 0) * sc, 2e-3); for (let c = 0; c < 3; c++) near(C[j * 3 + c], S[i * 3 + c] * deadFoot('spruce')[c], 1e-5); feet++;
   }
   assert.ok(feet >= 3, `${feet}`); for (const sort of ['spruce', 'pine']) { const b = barkOf(sort), c = new THREE.Color(SNAG.BARK), k = deadFoot(sort); assert.ok(c.r > 0 && k.every((v) => v > 0.3 && v < 3)); near(k[0] * (b.foot[0] + b.up[0]) / 2, c.r, 1e-9); }
+});
+
+test('in winter snow is heaped round the trunk and the roots are gone under it; in summer their ends are under the soil', async () => {
+  const P = footPoints(), out = (p) => Math.hypot(p[0], p[2]); assert.ok(P[0].every((p) => buriedAt(out(p)) < 0.05), 'the trunk over it is bare'); for (const row of P.slice(3)) for (const [k, p] of row.entries()) if (k % 4 === 1) assert.ok(buriedAt(out(p)) > 0.99 && out(p) > BURIED.ENDS[0], `${out(p)}`);
+  assert.equal(buriedAt(1, 0), 0, 'none of it in summer'); assert.ok(P.at(-1).filter((p, k) => k % 4 === 1).every((p) => out(p) > BURIED.ENDS[1]), 'no root end is left');
+  // the order in the program the trees are drawn with: how far a root has gone under is set after the leaves' own start values, or those wipe it out
+  const THREE = await import('../vendor/three.module.min.js'), { treeMaterial } = await import('../src/world.js'), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; globalThis.document ||= { createElement: () => ({ getContext: () => null }) };
+  treeMaterial().onBeforeCompile(sh); const v = sh.vertexShader, start = v.indexOf('vFall = vec3(-1.0'), foot = v.indexOf('if (stands.x > 0.5) vFall.z ='), laid = v.indexOf('if (buried > 0.0) { vSnow'), snow = v.indexOf('vSnow = wetP.w'); assert.ok(start > 0 && foot > start && laid > snow && laid > v.indexOf('float buried ='), `${start} ${foot} ${snow} ${laid}`);
 });

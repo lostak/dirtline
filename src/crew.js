@@ -2,14 +2,18 @@
 // doesn't matter which pin or link you came in from); a crew is a private room behind a 6-letter
 // invite code. Riders send where they are as lat/lon + altitude, so two riders whose games were
 // started from different points still line up. Pure module: no DOM, no three.js.
+import { Evening } from './gamenight.js';
 import { MeshTransport, linkTone, linkLabel } from './net/mesh.js';
 import { BIKE, Game, cleanGame } from './bikegame.js';
 import { Jam, cleanJam, canJoinJam } from './jam.js';
+import { Show, cleanShow, canJoinShow } from './slopestyle.js';
 import { Fox, cleanFox, canJoinFox } from './foxtail.js';
+import { HideSeek, cleanHide } from './hideseek.js';
 import { GAME_RIDER, Slalom, cleanSlalom } from './slalom.js';
 import { Dash, cleanDash } from './dash.js';
+import { Relay, cleanRelay } from './relay.js';
 import { cleanYou } from './person.js';
-import { cleanIn, cleanMap } from './wordfilter.js';
+import { cleanIn, cleanMap, cleanName } from './wordfilter.js';
 import { cleanBike } from './bikes.js';
 import { cleanEnduro } from './enduro.js';
 import { LIE } from './runs.js';
@@ -18,9 +22,12 @@ import { FAR, cleanFar } from './farflag.js';
 import { decodeTrail } from './drawn.js';
 import { BALL, packBall, cleanBall, cleanHit } from './snowball.js';
 import { FIRE, packFire, cleanFire } from './campfire.js';
+import { BAG, packBag, cleanBag } from './airbag.js';
+import { PUMP as LOOPS, packPump, cleanPump, cleanLap } from './pumptrack.js';
 import { NOTE, cleanNotes, cleanThanks } from './notes.js';
 import { AGAIN, cleanAgain, packAgain } from './again.js';
 import { GROUP, cleanPose, packPose } from './groupshot.js';
+import { cleanLate, cleanPace, lates } from './fair.js';
 import { OneSky, cleanSky } from './crewsky.js';
 import { BEST, CrewBests, cleanBests, cleanKey, cleanSecs, packBests } from './crewbest.js';
 import { DAY, CrewDay } from './crewday.js';
@@ -30,6 +37,7 @@ export const SEND_HZ = 6;            // while moving with someone close enough t
 export const FAR_HZ = 2;             // moving, but everyone else is too far away to draw you: a map dot is enough
 export const IDLE_HZ = 1;            // standing still: just enough to stay visible
 export const DIRECT_HZ = 15;         // moving, near, over a direct peer link (costs the relay nothing)
+export const PLAN_MS = 150;          // no more words than that on a trail that is being drawn
 export const TRAIL_MS = 2500;        // between two drawn trails told to a crew
 export const DRAW_M = 1800;          // riders further than this are listed, not drawn
 export const MAX_SHOWN = 24;         // nearest riders drawn; the rest only counted
@@ -92,7 +100,7 @@ export const F_CRASH = 1, F_AIR = 2, F_LIFT = 4, F_RUN = 8, F_AWAY = 16;
 export function encodeState(s, t) {
   return [Math.round(t), r7(s.lat), r7(s.lon), r2(s.y), r3(s.yaw), r1(s.speed || 0), r2(s.pitch || 0), r2(s.lean || 0),
     (s.crashed ? F_CRASH : 0) | (s.air ? F_AIR : 0) | (s.lift ? F_LIFT : 0) | (s.run ? F_RUN : 0) | (s.away ? F_AWAY : 0), r2(s.crouch || 0)]
-    .concat([[r2(s.steer || 0), r2(s.susp || 0), r2(s.spin || 0), r2(s.fwd || 0), r1(s.skid || 0), ...(s.style > 0 ? [0, r2(s.style)] : s.up > 0.02 ? [r2(s.up)] : [])]], s.run && s.race ? [s.race.tag, r1(s.race.at), r2(s.race.t)] : []);
+    .concat([[r2(s.steer || 0), r2(s.susp || 0), r2(s.spin || 0), r2(s.fwd || 0), r1(s.skid || 0), ...(s.style > 0 ? [0, r2(s.style)] : Math.abs(s.up || 0) > 0.02 ? [r2(s.up)] : [])]], s.run && s.race ? [s.race.tag, r1(s.race.at), r2(s.race.t)] : []);
 }
 // a short tag for a route key, so race states don't carry the whole key
 export function raceTag(key) { let h = 2166136261; for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) % 1e6; }
@@ -104,7 +112,7 @@ export function decodeState(a) {
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   const race = (fl & F_RUN) && [tag, at, rt].every(Number.isFinite) && at >= 0 && rt >= 0 && rt < 3600 ? { tag, at, t: rt } : null;
   return { t, lat, lon, y, yaw, speed, pitch, lean, crashed: !!(fl & F_CRASH), air: !!(fl & F_AIR), lift: !!(fl & F_LIFT), run: !!(fl & F_RUN), away: !!(fl & F_AWAY), crouch: crouch || 0, race,
-    steer: cl(f[0], 1.5), susp: cl(f[1], 0.5), spin: cl(f[2], 50), fwd: cl(f[3], 1), skid: cl(f[4], 5), up: Math.max(0, cl(f[5] || 0, 1.2)), style: Math.max(0, cl(f[6] || 0, 6.99)) };
+    steer: cl(f[0], 1.5), susp: cl(f[1], 0.5), spin: cl(f[2], 50), fwd: cl(f[3], 1), skid: cl(f[4], 5), up: Math.max(-0.6, cl(f[5] || 0, 1.2)), style: Math.max(0, cl(f[6] || 0, 6.99)) };
 }
 
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -122,10 +130,16 @@ function herm(p1, p2, m1, m2, dt, k) {
 // slopes from the neighbours), not straight lines with corners. If snapshots stop coming the rider
 // carries on along their last heading for a moment instead of stopping dead, and when the next
 // snapshot lands the difference is eased out over a few frames instead of snapping. Teleports
-// (Ride to, a new trail) jump straight there.
+// (Ride to, a new trail) jump straight there. A bike goes on for a moment as it went, round its bend or through the air, so they are
+// drawn LEAD ms nearer to where they are now than a snapshot to blend towards would allow.
 export const DELAY = 260;             // starting delay before a rider's connection has been measured
-export const MIN_DELAY = 90, MAX_DELAY = 750;
+export const LEAD = 60, MIN_DELAY = 40, MAX_DELAY = 750;
 export const EXTRAP = 450;            // ms a rider keeps coasting with no fresh snapshot
+export const ROLL = 400;              // ... then comes to rest over this long, no dead stop
+export const coasted = (ms, full = EXTRAP, roll = ROLL) => { if (ms <= full) return ms; const u = Math.min(1, (ms - full) / roll); return full + roll * (u - u * u / 2); };
+// A rider on a trail goes on along it: where it goes is known, so they may for longer, and the bend they were in gives way to it
+export const ALONG = { EXTRAP: 800, ROLL: 700, FROM: 60, FULL: 320 };   // ms
+const TURNS = 0.6, FALL = 9.81 / 2e6;  // rad a coasting rider turns at most; m per ms squared, half of what falling takes
 export const SNAP_MS = 90;            // faster than this (m/s) between two snapshots = a teleport
 const EASE = 140;                     // ms time constant for easing out a correction
 export const WOB_TAU = 4000;          // ms for the measured wobble to settle back after a late snapshot
@@ -135,11 +149,16 @@ export const WOB_TAU = 4000;          // ms for the measured wobble to settle ba
 // the same stall held up land; one that is late after that is late for its own reasons
 export const STALL = { LONE: 120, AGAIN: 10000, BURST: 150 };
 const BUF = 32;
+// how they sit on the bike: from one snapshot to the next, and a little (LEAN_ON ms) past the last; a correction of it is eased out like one of their place
+const POSE = ['pitch', 'lean', 'crouch', 'steer', 'susp', 'fwd', 'up'], LEAN_ON = 70, bent = (a, b, k) => { const o = {}; for (const q of POSE) o[q] = lerp(a[q] || 0, b[q] || 0, k); return o; };
 export class Interp {
   constructor() {
     this.buf = []; this.hops = 0; this.trips = []; this.off = null; this.lastAt = 0; this.gap = 1000 / 6; this.wob = 40;
+    this.floor = null;                                   // (lat, lon) -> how high the ground is there, or NaN: where a flight ends that nobody has told us the end of
+    this.on = {};                                        // (what `way` said of the last snapshot)
+    this.way = null;                                     // (lat, lon, yaw) -> m -> { x, z, yaw } how they have moved and turned after so many metres of the trail they are on, or null
     this.stall = null; this.before = null;               // the last two stalls { at (first snapshot of it), w }
-    this.rt = null; this.lastNow = 0; this.err = { x: 0, y: 0, z: 0, yaw: 0 }; this.o = null;
+    this.rt = null; this.lastNow = 0; this.err = { x: 0, y: 0, z: 0, yaw: 0 }; this.offs = {}; this.o = null;
   }
   // how far our clock is ahead of the sender's, ms: the quickest of the last few trips; null: not enough heard yet
   get ahead() { return this.trips.length < 4 ? null : Math.min(...this.trips); }
@@ -165,12 +184,12 @@ export class Interp {
     this.lastAt = at;
     if (last && !(s.lift && last.lift) && Math.hypot(q.x - last.x, q.z - last.z, q.y - last.y) > SNAP_MS * Math.max(s.t - last.t, 100) / 1000) {
       this.hops++; b.length = 0;                          // teleported (a long lift can run faster than that): nothing to blend from
-      this.err = { x: 0, y: 0, z: 0, yaw: 0 }; this.rt = null;
+      this.err = { x: 0, y: 0, z: 0, yaw: 0 }; this.offs = {}; this.rt = null;
     }
     b.push(q); if (b.length > BUF) b.shift();
     if (pre && this.rt != null) {
       const post = this.raw(this.rt), e = this.err;
-      e.x += pre.x - post.x; e.y += pre.y - post.y; e.z += pre.z - post.z; e.yaw = wrap(e.yaw + wrap(pre.yaw - post.yaw));
+      e.x += pre.x - post.x; e.y += pre.y - post.y; e.z += pre.z - post.z; e.yaw = wrap(e.yaw + wrap(pre.yaw - post.yaw)); for (const q of POSE) this.offs[q] = (this.offs[q] || 0) + (pre[q] || 0) - (post[q] || 0);
     }
     return true;
   }
@@ -183,7 +202,7 @@ export class Interp {
     const B = this.before;
     return B && at - B.at < STALL.AGAIN ? Math.min(w, B.w) : STALL.LONE;
   }
-  get delay() { return Math.min(MAX_DELAY, Math.max(MIN_DELAY, this.gap + this.wob + 25)); }
+  get delay() { return Math.min(MAX_DELAY, Math.max(MIN_DELAY, this.gap + this.wob + 25 - LEAD)); }
   // the bare curve at sender time t, in local metres
   raw(t) {
     const b = this.buf, n = b.length;
@@ -192,9 +211,19 @@ export class Interp {
     if (t >= L.t) {
       // coasting: carry on at the last velocity for a moment, then hold
       if (n < 2 || L.crashed || L.away) return L;
-      const P = b[n - 2], dt = L.t - P.t || 1, e = Math.min(t - L.t, EXTRAP);
-      const dy = wrap(L.yaw - P.yaw);
-      return { ...L, x: L.x + (L.x - P.x) / dt * e, z: L.z + (L.z - P.z) / dt * e, y: L.y + (L.y - P.y) / dt * e, yaw: L.yaw + Math.max(-0.6, Math.min(0.6, dy / dt * e)) };
+      const P = b[n - 2], dt = L.t - P.t || 1, e = coasted(t - L.t), fly = L.air && !L.lift;
+      // on round the bend they are in (z runs north here, and yaw grows to the left; the last two spots say how fast they turn; TURNS rad at the most), and through the air as anything falls
+      const w = fly ? 0 : wrap(L.yaw - P.yaw) / dt, on = Math.max(-TURNS, Math.min(TURNS, w * e)), a = on / 2 + Math.max(-TURNS, Math.min(TURNS, w * dt)) / 2, k = Math.abs(on) > 1e-3 ? Math.sin(on / 2) / (on / 2) : 1;
+      const vx = (L.x - P.x) / dt, vz = (L.z - P.z) / dt, c = Math.cos(a) * k * e, q = Math.sin(a) * k * e;
+      let x = L.x + vx * c - vz * q, z = L.z + vz * c + vx * q, y = L.y + (L.y - P.y) / dt * e - (fly ? FALL * e * (e + (P.air ? dt : 0)) : 0);
+      const way = !fly && !L.lift && this.way ? (this.on.L === L ? this.on.way : (this.on = { L, way: this.way(L.lat, L.lon, L.yaw) }).way) : null;
+      if (way) {
+        const ms = t - L.t, far = coasted(ms, ALONG.EXTRAP, ALONG.ROLL), g = way(Math.hypot(vx, vz) * far), u = Math.min(1, Math.max(0, (ms - ALONG.FROM) / (ALONG.FULL - ALONG.FROM))), m = u * u * (3 - 2 * u), at = (x1, z1) => (this.floor ? this.floor(this.o.lat + z1 / M_LAT, this.o.lon + x1 / this.o.kx) : NaN);
+        x += (L.x + g.x - x) * m; z += (L.z + g.z - z) * m; const h = at(x, z) - at(L.x, L.z); y = Number.isFinite(h) ? y + (L.y + h - y) * m : y;   // (over the ground there, where we have it)
+        return { ...L, ...bent(P, L, 1 + Math.min(ms, LEAN_ON) / dt), x, z, y, yaw: L.yaw + on * (1 - m) + g.yaw * m };
+      }
+      const land = fly && this.floor ? this.floor(this.o.lat + z / M_LAT, this.o.lon + x / this.o.kx) : NaN;   // (down to the ground, and no further)
+      const B = bent(P, L, 1 + Math.min(t - L.t, LEAN_ON) / dt); return y < land ? { ...L, ...B, x, z, y: land, yaw: L.yaw + on, air: false } : { ...L, ...B, x, z, y, yaw: L.yaw + on };
     }
     let i = n - 2; while (i > 0 && b[i].t > t) i--;
     const p0 = b[i - 1] || b[i], p1 = b[i], p2 = b[i + 1], p3 = b[i + 2] || p2;
@@ -202,10 +231,12 @@ export class Interp {
     const slope = (key, a, c) => (c[key] - a[key]) / ((c.t - a.t) || 1);
     const o = { ...(k < 0.5 ? p1 : p2) };                 // flags from the nearer snapshot
     for (const key of ['x', 'y', 'z']) o[key] = herm(p1[key], p2[key], slope(key, p0, p2), slope(key, p1, p3), dt, k);
+    // in the air from one to the other: the arc there is between the two, whatever they did before the lip or after they came down
+    if (p1.air && p2.air && !p1.lift) o.y = lerp(p1.y, p2.y, k) + FALL * dt * dt * k * (1 - k);
     // yaw: unwrap the four around p1 so the curve never spins the long way round
     const y1 = p1.yaw, y0 = y1 - wrap(y1 - p0.yaw), y2 = y1 + wrap(p2.yaw - y1), y3 = y2 + wrap(p3.yaw - p2.yaw);
     o.yaw = herm(y1, y2, (y2 - y0) / ((p2.t - p0.t) || 1), (y3 - y1) / ((p3.t - p1.t) || 1), dt, k);
-    for (const key of ['pitch', 'lean', 'crouch', 'steer', 'susp', 'spin', 'fwd', 'skid', 'up']) o[key] = lerp(p1[key] || 0, p2[key] || 0, k);
+    for (const key of ['spin', 'skid']) o[key] = lerp(p1[key] || 0, p2[key] || 0, k); Object.assign(o, bent(p1, p2, k));
     return o;
   }
   // The pose to draw at local time now.
@@ -223,12 +254,13 @@ export class Interp {
       const e = this.err, f = Math.exp(-el / EASE), L = this.buf[this.buf.length - 1];
       const mag = Math.hypot(e.x, e.y, e.z), cut = mag * (1 - f), cap = (1.5 + 0.35 * Math.abs(L.speed || 0) + 0.4 * mag) * el / 1000;
       const k = mag > 25 ? f : mag > 0 ? 1 - Math.min(cut, cap) / mag : 1;
-      e.x *= k; e.y *= k; e.z *= k; e.yaw *= f;
+      e.x *= k; e.y *= k; e.z *= k; e.yaw *= f; for (const q in this.offs) this.offs[q] *= f;
     }
     this.lastNow = now;
     const r = this.raw(this.rt), e = this.err, o = this.o;
     const x = r.x + e.x, z = r.z + e.z;
-    return { ...r, lat: o.lat + z / M_LAT, lon: o.lon + x / o.kx, y: r.y + e.y, yaw: wrap(r.yaw + e.yaw), stale: this.rt - b[b.length - 1].t, lag: Math.max(0, now - this.off - this.rt) };   // lag: ms, how far in the past this is
+    const sat = {}; for (const q of POSE) sat[q] = (r[q] || 0) + (this.offs[q] || 0);
+    return { ...r, ...sat, lat: o.lat + z / M_LAT, lon: o.lon + x / o.kx, y: r.y + e.y, yaw: wrap(r.yaw + e.yaw), stale: this.rt - b[b.length - 1].t, lag: Math.max(0, now - this.off - this.rt) };   // lag: ms, how far in the past this is
   }
   // where they are about now, not where they are drawn: carried on from the last snapshot to this moment (src/foxtail.js)
   atNow(now) { if (!this.buf.length) return null; const r = this.raw(now - this.off), o = this.o; return { ...r, lat: o.lat + r.z / M_LAT, lon: o.lon + r.x / o.kx }; }
@@ -261,7 +293,7 @@ export const GHOST_MAX = 16000;
 const GHOST_RE = /^-?\d{1,3}\.\d+,-?\d{1,3}\.\d+\|[A-Za-z0-9_-]+$/;
 export function cleanGhost(g) { return typeof g === 'string' && g.length <= GHOST_MAX && GHOST_RE.test(g) ? g : null; }
 const GREET_MS = 2500;
-const finMsg = (key, r) => (r.ghost ? { type: 'fin', key, time: r.time, g: r.ghost } : { type: 'fin', key, time: r.time });
+const finMsg = (key, r) => ({ type: 'fin', key, time: r.time, ...(r.ghost && { g: r.ghost }), ...(r.late && { o: r.late }) });
 
 export class Crew {
   constructor(makeTransport, me, opts = {}) {
@@ -282,6 +314,7 @@ export class Crew {
     this.lastSend = 0; this.lastMoved = 0; this.joining = null;
     this.status = 'off';             // off | joining | live | reconnecting
     this.downSince = 0; this.away = false; this.lastState = null; this.hops = 0; this.known = new Set(); this.knownUntil = 0; this.asked = new Map(); this.linkKept = new Set();
+    this.evening = new Evening(this);
     this.later = opts.later || ((fn, ms) => setTimeout(fn, ms));
     this.ears = new Map();           // room → listen-only transport for a neighbouring public cell
     this.lists = new Map();          // transport → its latest presence list (main + ears, merged in syncPeers)
@@ -427,7 +460,7 @@ export class Crew {
     this.t = null; this.room = null; this.status = 'off';
     if (this.peers.size) { this.known = new Set(this.peers.keys()); this.knownUntil = this.clock() + 15000; this.peers.clear(); this.onChange('peers'); }
   }
-  leave() { this.quitBike(); this.tricks.clear(); this.endDay(); this.leaveRoom(); this.cell = null; this.group = null; }
+  leave() { this.evening.quit(); this.quitBike(); this.tricks.clear(); this.endDay(); this.leaveRoom(); this.cell = null; this.group = null; }
   // who we are, for a rider whose presence list hasn't got us (see 'who')
   card() { const m = this.me; return { name: m.name, frame: m.frame, jersey: m.jersey, helmet: m.helmet, rims: m.rims, you: m.you, bike: m.bike }; }
   ask(id) {
@@ -465,7 +498,7 @@ export class Crew {
       const cur = this.peers.get(p.id);
       const look = { frame: String(p.frame || ''), jersey: String(p.jersey || ''), helmet: String(p.helmet || ''), rims: String(p.rims || ''), you: cleanYou(p.you), bike: cleanBike(p.bike) };
       if (!cur) {
-        this.peers.set(p.id, { id: p.id, name: String(p.name || 'Rider').slice(0, 16), ...look, interp: new Interp() });
+        this.peers.set(p.id, { id: p.id, name: String(p.name || 'Rider').slice(0, 16), ...look, interp: this.follow() });
         fresh.push(p.id);
         // not news: back after our own reconnect, or only heard in a neighbouring cell (they're near, not here)
         if (!(this.known.has(p.id) && this.clock() < this.knownUntil) && this.mainIds.has(p.id)) joined.push(p.name);
@@ -491,7 +524,7 @@ export class Crew {
     const p = this.peers.get(from), name = p ? p.name : 'A rider';
     if (m.type === 's') {
       const s = decodeState(m.d); if (!s) return;
-      let q = p; if (!q) { q = { id: from, name: 'Rider', interp: new Interp(), unlisted: true }; this.peers.set(from, q); this.meshPeers(); this.onChange('peers'); }
+      let q = p; if (!q) { q = { id: from, name: 'Rider', interp: this.follow(), unlisted: true }; this.peers.set(from, q); this.meshPeers(); this.onChange('peers'); }
       if (q.interp.push(s, this.clock()) && s.race) raceLog(q, s.race);
       q.recv = this.clock();
       if (q.unlisted && !q.named) this.ask(from);
@@ -525,10 +558,13 @@ export class Crew {
         if (ghost && !had.ghost) { had.ghost = ghost; this.onChange('group'); }
         return;
       }
+      const late = g.fair ? cleanLate(m.o) : 0;
       const look = p && (p.named || !p.unlisted) ? { frame: p.frame, jersey: p.jersey, helmet: p.helmet, rims: p.rims, bike: p.bike, you: p.you } : null;   // (their ghost looks as they do now, also once they have left)
-      g.results.set(from, ghost ? { name, time, ghost, ...(look && { look }) } : { name, time });
+      g.results.set(from, ghost ? { name, time, ghost, ...(look && { look }), ...(late && { late }) } : { name, time, ...(late && { late }) });
       this.addFeed({ name, text: `finished ${g.name} in ${fmt(time)}`, kind: 'fin' });
       this.onChange('group');
+    } else if (m.type === 'pace') {         // how long they will take down the trail of a run with a fair start (src/fair.js), and how much later they dropped
+      const g = this.group, s = cleanPace(m.s); if (!g || !g.fair || m.key !== g.key || !s) return; g.paces.set(from, s); if (m.o != null) g.lates.set(from, cleanLate(m.o)); this.onChange('group');
     } else if (m.type === 'say') {
       const text = SAYINGS[m.i];
       if (Number.isInteger(m.i) && text) { this.addFeed({ name, text: `“${text}”`, kind: 'say', id: from }); this.onChange('say', { id: from, name, text, i: m.i }); }
@@ -546,6 +582,8 @@ export class Crew {
     } else if (m.type === 'trail') {        // a trail they drew on this mountain (src/drawn.js): private crews only
       const now = this.clock(); if (!this.crew || !p || now - (p.trailAt ?? -1e9) < TRAIL_MS / 2) return; p.trailAt = now;
       const t = decodeTrail(m.w); if (t) this.onChange('trail', { id: from, name, trail: t });
+    } else if (m.type === 'plan') {         // the trail they are drawing just now (src/plans.js): private crews only
+      const now = this.clock(), w = this.crew && p && cleanPlan(m); if (!w || (!w.e && now - (p.planAt ?? -1e9) < PLAN_MS)) return; p.planAt = now; this.onChange('plan', { id: from, name, w });
     } else if (m.type === 'best') {         // their best times on this mountain (src/crewbest.js): private crews only
       if (!this.crew) return; this.mineNow(); const w = this.best.who.get(from), back = !!w && !!w.kept, news = this.best.hear(from, name, cleanBests(m.b)); this.onChange('best', { id: from, name, news, fresh: m.f === 1, back });   // (back: a friend of another day, for the first time today)
     } else if (m.type === 'ask') {          // they want to ride against my line
@@ -565,6 +603,13 @@ export class Crew {
     } else if (m.type === 'fire') {         // a campfire they lit, or one that burns already for who comes later (src/campfire.js)
       const now = this.clock(), c = cleanFire(m), me = this.lastState; if (!c || !p || now - (p.fireAt ?? -1e9) < 1500 || me && geoDist(me.lat, me.lon, c.lat, c.lon) > (this.crew ? FIRE.MAX : FIRE.PUBLIC_M)) return;
       p.fireAt = now; this.onChange('fire', { id: from, name, ...c });
+    } else if (m.type === 'pump') {         // a pump track of theirs, the same way, or a lap they rode on one (src/pumptrack.js)
+      const now = this.clock(), me = this.lastState; if (!p) return; if (m.lap !== undefined) { const t = cleanLap(m.lap); if (t == null || now - (p.lapAt ?? -1e9) < 6000) return; p.lapAt = now; this.onChange('pumplap', { id: from, name, time: t }); return; }
+      if (now - (p.pumpAt ?? -1e9) < 1500) return; if (m.off === 1) { p.pumpAt = now; this.onChange('pumpoff', { id: from, name }); return; }
+      const c = cleanPump(m); if (!c || me && geoDist(me.lat, me.lon, c.lat, c.lon) > (this.crew ? LOOPS.MAX : LOOPS.PUBLIC_M)) return; p.pumpAt = now; this.onChange('pump', { id: from, name, ...c });
+    } else if (m.type === 'bag') {          // an air bag they put up, or one that stands already for who comes later; off: they took it down (src/airbag.js)
+      const now = this.clock(), me = this.lastState; if (!p || now - (p.bagAt ?? -1e9) < 1500) return; if (m.off === 1) { p.bagAt = now; this.onChange('bagoff', { id: from, name }); return; }
+      const c = cleanBag(m); if (!c || me && geoDist(me.lat, me.lon, c.lat, c.lon) > (this.crew ? BAG.MAX : BAG.PUBLIC_M)) return; p.bagAt = now; this.onChange('bag', { id: from, name, ...c });
     } else if (m.type === 'note') {         // the trail notes they left on this mountain, and which of yours they thank you for (src/notes.js): private crews only
       const now = this.clock(); if (!this.crew || !p) return; const had = (p.noteAt || []).filter((t) => now - t < NOTE.EVERY * 4); if (had.length >= 5) return; p.noteAt = [...had, now];
       this.onChange('note', { id: from, name, list: m.l === undefined ? null : cleanNotes(m.l, Math.floor(Date.now() / 86400000)), thanks: cleanThanks(m.t) });
@@ -574,8 +619,10 @@ export class Crew {
       const now = this.clock(), c = cleanHit(m); if (!p || !c || now - (p.hitAt ?? -1e9) < BALL.REST / 2) return; p.hitAt = now; this.onChange('hit', { id: from, name, ...c });
     } else if (m.type === 'day') {          // their sums for the day's card (src/crewday.js)
       if (p && (p.named || !p.unlisted) && this.together(p)) this.day.hear(this.clock(), p, m);
-    } else if (m.type === 'bike' || m.type === 'jam' || m.type === 'fox' || m.type === 'slalom' || m.type === 'dash') {
+    } else if (m.type === 'bike' || m.type === 'jam' || m.type === 'fox' || m.type === 'hide' || m.type === 'slalom' || m.type === 'dash' || m.type === 'relay' || m.type === 'show') {
       this.hearBike(m, from, p);
+    } else if (m.type === 'night') {         // a game night (src/gamenight.js)
+      this.evening.hear(m, from, p);
     } else if (m.type === 'vc') {            // voice (src/net/voice.js): private crews only
       if (this.crew) this.onChange('voice', { from, m });
     } else if (m.type === 'react') {
@@ -638,7 +685,8 @@ export class Crew {
   reannounce(to) {
     const g = this.group; if (!g || this.groupOver()) return;
     const now = this.now();
-    if (g.byId === this.me.id && now < g.at + 20000) this.send({ type: 'group', key: g.key, name: g.name, at: g.at, in: g.at - now, c: Math.round(this.clock()), f: g.field || undefined, e: g.enduro || undefined, s: g.start || undefined, w: g.drawn || undefined }, to);
+    if (g.byId === this.me.id && now < g.at + 20000) this.send({ type: 'group', key: g.key, name: g.name, at: g.at, in: g.at - now, c: Math.round(this.clock()), f: g.field || undefined, e: g.enduro || undefined, s: g.start || undefined, w: g.drawn || undefined, h: g.fair ? 1 : undefined }, to);
+    if (g.fair && g.paces.has(this.me.id)) this.send(this.paceMsg(), to);
     const mine = g.results.get(this.me.id);
     if (mine) this.send(finMsg(g.key, mine), to);
   }
@@ -712,6 +760,21 @@ export class Crew {
   }
   // one of yours that still burns, for one who came later
   tellFire(f, to) { if (this.peers.has(to)) this.send({ type: 'fire', ...packFire(f) }, to); }
+  // You set up a pump track, or were round one; both as with the air bag. A lap goes to all who are here, a quicker one than your last told
+  pump(b) {
+    const now = this.clock(); if (now - (this.lastPump ?? -1e9) < LOOPS.REST) return false; this.lastPump = now;
+    this.addFeed({ name: this.me.name, text: 'set up a pump track', kind: 'spot', self: true }); if (this.peers.size) this.send({ type: 'pump', ...packPump(b) }); return true;
+  }
+  pumpOff() { if (this.peers.size) this.send({ type: 'pump', off: 1 }); }
+  tellPump(b, to) { if (this.peers.has(to)) this.send({ type: 'pump', ...packPump(b) }, to); }
+  pumpLap(t) { t = cleanLap(t); if (t != null && this.peers.size) this.send({ type: 'pump', lap: t }); }
+  // You put up an air bag: true when it went or nobody is here to hear of it, false so soon after your last
+  bag(b) {
+    const now = this.clock(); if (now - (this.lastBag ?? -1e9) < BAG.REST) return false; this.lastBag = now;
+    this.addFeed({ name: this.me.name, text: 'put up an air bag', kind: 'spot', self: true }); if (this.peers.size) this.send({ type: 'bag', ...packBag(b) }); return true;
+  }
+  bagOff() { if (this.peers.size) this.send({ type: 'bag', off: 1 }); }
+  tellBag(b, to) { if (this.peers.has(to)) this.send({ type: 'bag', ...packBag(b) }, to); }
   // your trail notes of this mountain (null: only thanks), for all or for one, and the ones of theirs you thank them for
   tellNotes(l, to, t = []) { if (!this.crew || !(l && l.length) && !t.length && !(l && !to)) return false; this.send({ type: 'note', ...(l ? { l } : {}), ...(t.length ? { t } : {}) }, to); return true; }
   // a snowball of yours, and whom it met
@@ -729,19 +792,19 @@ export class Crew {
   }
   // everyone here who has landed something, most points first
   trickBoard() { return this.tricks.standings().filter((r) => r.id === this.me.id || this.peers.has(r.id)).map((r) => ({ ...r, you: r.id === this.me.id })); }
-  // ---------- a game of B-I-K-E (src/bikegame.js), a trick jam (src/jam.js), Foxtail (src/foxtail.js), a dual slalom (src/slalom.js) or a race to a spot (src/dash.js): one at a time, all kept in step the same way ----------
+  // ---------- a game of B-I-K-E (src/bikegame.js), a trick jam (src/jam.js), Foxtail (src/foxtail.js), hide and seek (src/hideseek.js), a dual slalom (src/slalom.js), a race to a spot (src/dash.js), a relay (src/relay.js) or a slopestyle contest (src/slopestyle.js): one at a time, all kept in step the same way ----------
   inBike() { const b = this.bike; return !!b && b.s.ph !== 'over' && b.s.p.some((r) => r[0] === this.me.id); }
-  // course: a dual slalom's, or where a race goes; seed: who the game's rider is in a slalom
+  // course: a dual slalom's, where a race goes, a relay's trail, or the code of a slopestyle course; seed: who the game's rider is in a slalom
   callBike(kind = 'bike', course = null, seed = 1) {
     if (this.bike && this.bike.s.ph !== 'over') return null;
     const now = this.clock(), id = Math.random().toString(36).slice(2, 10) || 'game', me = this.me.id, alone = ![...this.peers.values()].some((p) => this.together(p));
-    const game = kind === 'slalom' ? new Slalom(id, me, now, alone, course, seed) : kind === 'dash' ? new Dash(id, me, now, alone, { ...course, with: this.lastDash().filter((q) => this.peers.has(q)) }) : kind === 'fox' ? new Fox(id, me, now) : kind === 'jam' ? new Jam(id, me, now, alone) : new Game(id, me, now);
+    const game = kind === 'show' ? new Show(id, me, now, alone, course) : kind === 'relay' ? new Relay(id, me, now, course) : kind === 'slalom' ? new Slalom(id, me, now, alone, course, seed) : kind === 'dash' ? new Dash(id, me, now, alone, { ...course, with: this.lastDash().filter((q) => this.peers.has(q)) }) : kind === 'hide' ? new HideSeek(id, me, now) : kind === 'fox' ? new Fox(id, me, now) : kind === 'jam' ? new Jam(id, me, now, alone) : new Game(id, me, now);
     this.bike = { game, host: this.me.id, told: -1e9 }; this.tellBike(now); return this.bike;
   }
   // who rode the race you called just now: they are in the next one as well
   lastDash() { const b = this.bike; return b && b.game && b.game.kind === 'dash' && b.s.ph === 'over' ? b.game.riders : []; }
   gameKind() { const b = this.bike; return b && (b.game ? b.game.kind : b.s && b.s.k) || 'bike'; }
-  canJoin() { const b = this.bike; return !!b && !b.game && !this.inBike() && (b.s.k === 'jam' ? canJoinJam(b.s, b.ends - this.clock()) : b.s.k === 'fox' ? canJoinFox(b.s, b.ends - this.clock()) : b.s.ph === 'lobby'); }
+  canJoin() { const b = this.bike; return !!b && !b.game && !this.inBike() && (b.s.k === 'jam' ? canJoinJam(b.s, b.ends - this.clock()) : b.s.k === 'show' ? canJoinShow(b.s, b.ends - this.clock()) : b.s.k === 'fox' ? canJoinFox(b.s, b.ends - this.clock()) : b.s.ph === 'lobby'); }
   joinBike() { const b = this.bike; if (this.canJoin()) { b.asked = true; this.send({ type: this.gameKind(), j: b.s.id }, b.host); } }
   // out of the game; whoever runs it ends it for all
   quitBike() {
@@ -756,20 +819,20 @@ export class Crew {
   hearBike(m, from, p) {
     const now = this.clock(), b = this.bike;
     if (b && b.game) { if (m.j === b.s.id ? b.game.join(from, now) : m.q === b.s.id && b.game.quit(from, now) || m.d === b.s.id && b.game.done && b.game.done(from, m.r, m.t, m.m, now)) this.tellBike(now); return; }
-    const s = m.type === 'fox' ? cleanFox(m.s) : m.type === 'jam' ? cleanJam(m.s) : m.type === 'slalom' ? cleanSlalom(m.s) : m.type === 'dash' ? cleanDash(m.s) : cleanGame(m.s); if (!s || !p) return;
+    const s = m.type === 'show' ? cleanShow(m.s) : m.type === 'relay' ? cleanRelay(m.s) : m.type === 'hide' ? cleanHide(m.s) : m.type === 'fox' ? cleanFox(m.s) : m.type === 'jam' ? cleanJam(m.s) : m.type === 'slalom' ? cleanSlalom(m.s) : m.type === 'dash' ? cleanDash(m.s) : cleanGame(m.s); if (!s || !p) return;
     if (b && b.s.ph !== 'over' && (b.s.id !== s.id || b.host !== from || s.n < b.s.n)) return;     // one game at a time, told by the one who runs it
     if (!b || b.s.id !== s.id) { if (s.ph === 'over' || s.id === this.shut || !this.together(p)) return; this.bike = { host: from }; }   // (a game you closed stays closed)
     this.standBike(s, now, layFor({ c: m.at }, p, now));
   }
-  // a dual slalom: you (or the game's rider) are down. A race to a spot: you are there, or out of it. Whoever keeps the score is told, twice, since a message can get lost
+  // a dual slalom: you (or the game's rider) are down. A slopestyle contest: you are, with your score for a time. A race to a spot: you are there, or out of it. Whoever keeps the score is told, twice, since a message can get lost
   down(id, run, ms, missed) {
-    const b = this.bike, now = this.clock(); if (!b || (b.s.k !== 'slalom' && b.s.k !== 'dash')) return; if (b.game) { if (b.game.done(id, run, ms, missed, now)) this.tellBike(now); return; }
+    const b = this.bike, now = this.clock(); if (!b || (b.s.k !== 'slalom' && b.s.k !== 'dash' && b.s.k !== 'show')) return; if (b.game) { if (b.game.done(id, run, ms, missed, now)) this.tellBike(now); return; }
     if (id !== this.me.id) return; const m = { type: b.s.k, d: b.s.id, r: run, t: ms, m: missed }, say = () => { if (this.bike === b && !(b.s.p.find((r) => r[0] === id) || [])[1 + run * 2]) this.send(m, b.host); }; say(); for (const t of [700, 1800]) this.later(say, t);
   }
   // where everyone is right now, in metres, for a game that is won by riding (src/foxtail.js): as near to this moment as can be told
   whereabouts(now) {
     const out = new Map(), me = this.lastState; if (!me) return out; const o = this.bike.o ||= me;
-    const put = (id, s, hops, away) => out.set(id, { x: geoDist(o.lat, o.lon, o.lat, s.lon) * Math.sign(s.lon - o.lon), y: s.y, z: (s.lat - o.lat) * M_LAT, hops, down: !!s.crashed, here: !s.lift && !away });
+    const put = (id, s, hops, away) => out.set(id, { x: geoDist(o.lat, o.lon, o.lat, s.lon) * Math.sign(s.lon - o.lon), y: s.y, z: (s.lat - o.lat) * M_LAT, lat: s.lat, lon: s.lon, hops, down: !!s.crashed, here: !s.lift && !away });
     put(this.me.id, me, this.hops, this.away);
     for (const p of this.peers.values()) { const s = heard(p, now) && p.interp.atNow(now); if (s) put(p.id, s, p.interp.hops, s.away); }
     return out;
@@ -792,21 +855,30 @@ export class Crew {
   // field: riders to race besides (src/field.js drawField's n, ref and seed), or null
   // enduro: which stage of what this is (src/enduro.js wire), or null
   // start: [lat, lon] of where that trail begins: a map can have two trails of one name
-  callGroup(key, name, lead = GROUP_LEAD, field = null, enduro = null, start = null, drawn = '') {
+  // fair: who takes longest drops first (src/fair.js)
+  callGroup(key, name, lead = GROUP_LEAD, field = null, enduro = null, start = null, drawn = '', fair = false) {
     const at = this.now() + lead;
-    this.group = { key, name, at, by: this.me.name, byId: this.me.id, results: new Map(), joined: true, mine: true, field: cleanField(field), enduro: cleanEnduro(enduro), start: cleanStart(start), drawn: cleanDrawn(drawn) };
-    this.send({ type: 'group', key, name, at, in: lead, c: Math.round(this.clock()), f: this.group.field || undefined, e: this.group.enduro || undefined, s: this.group.start || undefined, w: this.group.drawn || undefined });
+    this.group = { key, name, at, by: this.me.name, byId: this.me.id, results: new Map(), joined: true, mine: true, field: cleanField(field), enduro: cleanEnduro(enduro), start: cleanStart(start), drawn: cleanDrawn(drawn), fair: !!fair, paces: new Map(), lates: new Map() };
+    this.send({ type: 'group', key, name, at, in: lead, c: Math.round(this.clock()), f: this.group.field || undefined, e: this.group.enduro || undefined, s: this.group.start || undefined, w: this.group.drawn || undefined, h: fair ? 1 : undefined });
     this.onChange('group');
     return this.group;
   }
-  heardGroup(m, key, at, by, byId, joined) { return { key, name: String(m.name || 'Trail').slice(0, 60), at, by, byId, results: new Map(), joined, field: cleanField(m.f), enduro: cleanEnduro(m.e), start: cleanStart(m.s), drawn: cleanDrawn(m.w) }; }
+  heardGroup(m, key, at, by, byId, joined) { return { key, name: String(m.name || 'Trail').slice(0, 60), at, by, byId, results: new Map(), joined, field: cleanField(m.f), enduro: cleanEnduro(m.e), start: cleanStart(m.s), drawn: cleanDrawn(m.w), fair: m.h === 1, paces: new Map(), lates: new Map() }; }
+  // a fair start: how long you will take, told to the others. Said twice, as broadcasts can drop
+  tellPace(secs) { const g = this.group, s = cleanPace(secs); if (!g || !g.fair || !g.joined || !s) return; g.paces.set(this.me.id, s); this.send(this.paceMsg()); this.later(() => { if (this.group === g) this.send(this.paceMsg()); }, 1500); }
+  paceMsg() { const g = this.group, o = g.lates.get(this.me.id); return { type: 'pace', key: g.key, s: g.paces.get(this.me.id), ...(o != null && { o }) }; }
+  // s after the first one that a rider drops: 0 where the start is the same for all. Yours stands from the moment the first one is off
+  late(id = this.me.id) {
+    const g = this.group; if (!g || !g.fair) return 0; if (g.lates.has(id)) return g.lates.get(id); const v = lates(g.paces).get(id) ?? 0;
+    if (id === this.me.id && g.joined && g.paces.has(id) && this.now() >= g.at) { g.lates.set(id, v); this.send(this.paceMsg()); } return v;
+  }
   groupOver() { const g = this.group; return !g || this.now() > g.at + 15 * 60000; }
   // ghost: the run's line, packed (see online.js packGhost) so crew mates can race it; optional
   finish(key, time, ghost) {
     const g = this.group;
     if (!g || g.key !== key || !g.joined) return null;
     if (g.results.has(this.me.id)) return null;          // the group result is your first finish; later laps are your own
-    const mine = { name: this.me.name, time, you: true }, gh = cleanGhost(ghost);
+    const late = this.late(), mine = { name: this.me.name, time, you: true, ...(late && { late }) }, gh = cleanGhost(ghost);
     if (gh) mine.ghost = gh;
     g.results.set(this.me.id, mine);
     this.send(finMsg(key, mine));
@@ -815,9 +887,10 @@ export class Crew {
     return this.standings();
   }
   // when the others in it came by a place so far down the trail: s of their own clocks, null: not there yet
-  passed(at) {
+  // (on your clock: whoever dropped before you has been riding for longer. own: on theirs)
+  passed(at, own = false) {
     const g = this.group, out = []; if (!g || !g.joined) return out; const tag = raceTag(g.key);
-    for (const p of this.peers.values()) if (p.race && p.race.tag === tag) out.push({ id: p.id, name: p.name, t: timeAt(p.race.hist, at), time: (g.results.get(p.id) || {}).time ?? null });
+    for (const p of this.peers.values()) if (p.race && p.race.tag === tag) { const d = own || !g.fair ? 0 : this.late(p.id) - this.late(), on = (v) => (v == null ? null : v + d); out.push({ id: p.id, name: p.name, t: on(timeAt(p.race.hist, at)), time: on((g.results.get(p.id) || {}).time) }); }
     return out;
   }
   // Live order during a group run you're riding: everyone on the same trail, nearest the finish first
@@ -826,25 +899,27 @@ export class Crew {
     const g = this.group; if (!g || !g.joined) return [];
     const tag = raceTag(g.key), rows = [{ id: this.me.id, name: this.me.name, you: true, at: me.at, t: me.t, gap: 0 }];
     for (const p of this.peers.values()) {
-      const fin = g.results.get(p.id), r = p.race;
-      if (fin) { rows.push({ id: p.id, name: p.name, done: true, time: fin.time, gap: null }); continue; }
+      const fin = g.results.get(p.id), r = p.race, d = g.fair ? this.late(p.id) - this.late() : 0;   // (d: how much later than you they dropped)
+      if (fin) { rows.push({ id: p.id, name: p.name, done: true, time: fin.time, at0: fin.time + d, gap: null }); continue; }
       if (!r || r.tag !== tag || now - p.recv > 5000) continue;
-      const last = r.now, at = soonAt(r, me.t);   // (their last word is a moment old, you and the riders you race are not)
+      const last = r.now, at = soonAt(r, me.t - d);   // (their last word is a moment old, you and the riders you race are not)
       // ahead: how much earlier they passed the spot you're at now; behind: how much later they'll reach yours
-      const gap = last[0] >= me.at ? -(me.t - timeAt(r.hist, me.at)) : timeAt(me.hist, last[0]) == null ? null : last[1] - timeAt(me.hist, last[0]);
+      const gap = last[0] >= me.at ? -(me.t - d - timeAt(r.hist, me.at)) : timeAt(me.hist, last[0]) == null ? null : last[1] + d - timeAt(me.hist, last[0]);
       const over = (last[0] >= me.at) !== (at >= me.at);   // level with you by now
       rows.push({ id: p.id, name: p.name, at, t: last[1], gap: over ? 0 : gap == null ? null : Math.round(gap * 10) / 10 });
     }
     const mine = g.results.get(this.me.id);
-    if (mine) Object.assign(rows[0], { done: true, time: mine.time });
-    rows.sort((a, b) => (a.done && b.done ? a.time - b.time : a.done ? -1 : b.done ? 1 : b.at - a.at));
+    if (mine) Object.assign(rows[0], { done: true, time: mine.time, at0: mine.time });
+    rows.sort((a, b) => (a.done && b.done ? a.at0 - b.at0 : a.done ? -1 : b.done ? 1 : b.at - a.at));
     return rows.map((r, i) => ({ ...r, place: i + 1 }));
   }
   standings() {
     const g = this.group; if (!g) return [];
-    return [...g.results.entries()].map(([id, r]) => ({ id, ...r, you: id === this.me.id })).sort((a, b) => a.time - b.time);
+    return [...g.results.entries()].map(([id, r]) => ({ id, ...r, you: id === this.me.id })).sort((a, b) => a.time + (a.late || 0) - b.time - (b.late || 0));
   }
 
+  // ground, wayOf: set by the game (src/together.js)
+  follow() { const it = new Interp(); it.floor = (lat, lon) => (this.ground ? this.ground(lat, lon) : NaN); it.way = (lat, lon, yaw) => (this.wayOf ? this.wayOf(lat, lon, yaw) : null); return it; }
   // Remote riders posed for drawing now (see Interp for the smoothing).
   riders(now = this.clock()) {
     const out = [];
@@ -890,14 +965,21 @@ export function timeAt(hist, at) {
 // and how the trail falls (src/runs.js lieOf), so that they go down it alike on a phone that is still loading its land
 const cleanLie = (l) => Array.isArray(l) && l.length >= 1 && l.length <= LIE.MAX && l.every((v) => typeof v === 'number' && Math.abs(v) <= LIE.MOST);
 export const cleanStart = (s) => (Array.isArray(s) && s.length === 2 && s.every((v, i) => typeof v === 'number' && Math.abs(v) <= (i ? 180 : 90)) ? [+s[0].toFixed(6), +s[1].toFixed(6)] : null);
+// r: the real riders among them (src/field.js withReal): [[id on the trail's board, name, s], ...]
+const cleanReal = (r) => (Array.isArray(r) ? r.filter((o) => Array.isArray(o) && (Number.isSafeInteger(o[0]) || (typeof o[0] === 'string' && /^[\w-]{1,40}$/.test(o[0]))) && typeof o[1] === 'string' && Number.isFinite(o[2]) && o[2] > 5 && o[2] < 3600).slice(0, 10).map(([id, name, s]) => [id, cleanName(name.slice(0, 24), 'Rider'), Math.round(s * 100) / 100]) : []);
 export function cleanField(f) {
   if (!f || typeof f !== 'object') return null; const n = Math.round(Number(f.n)), ref = Math.round(Number(f.ref) * 100) / 100;
-  return n >= 1 && n <= 8 && ref > 5 && ref < 3600 ? { n, ref, seed: String(f.seed ?? '').slice(0, 24), ...(cleanLie(f.lie) && { lie: f.lie.map(Math.round) }) } : null;
+  return n >= 1 && n <= 30 && ref > 5 && ref < 3600 ? { n, ref, seed: String(f.seed ?? '').slice(0, 24), ...(cleanLie(f.lie) && { lie: f.lie.map(Math.round) }), ...(cleanReal(f.r).length && { r: cleanReal(f.r).slice(0, n) }) } : null;
 }
 // how long a call has lain about before it was read, ms: its ride-clock time (c) against the quickest trip of the caller's own positions
 export function layFor(m, p, clock) { const c = Number(m.c), ahead = p && p.interp ? p.interp.ahead : null, lay = Number.isFinite(c) && ahead != null ? clock - c - ahead : 0; return lay > 0 && lay < LAY ? lay : 0; }
 // the code of a trail somebody drew (src/drawn.js), or ''
 export const cleanDrawn = (s) => (typeof s === 'string' && /^[\w-]{12,2400}$/.test(s) ? s : '');
+// a word on a trail somebody is drawing just now (src/plans.js), or null
+export function cleanPlan(m) {
+  if (!m || typeof m.o !== 'string' || !/^\w{4,16}$/.test(m.o)) return null; if (m.e === 1) return { o: m.o, e: 1 }; const w = cleanDrawn(m.w); if (!w) return null;
+  const A = (a, n) => (Array.isArray(a) ? a.slice(0, n) : []); return { o: m.o, w, ...(m.e === 2 ? { e: 2 } : { s: A(m.s, 3), p: A(m.p, 200), x: A(m.x, 120) }), ...(typeof m.r === 'string' && { r: m.r.slice(0, 32) }) };
+}
 // When a group run's gate drops, on our clock. The call carries the start on the caller's wall clock
 // (at) and how long until then (in). Phone and PC clocks are usually within a fraction of a second, so
 // at is used when it agrees with in; a device whose clock is off would otherwise start the race early or

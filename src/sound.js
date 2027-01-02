@@ -10,8 +10,13 @@
 //   closes it when the page is unloaded.
 import { brookGain, crackleGain, crackleLoop, cricketGain, cricketLoop } from './ambience.js';
 import { WOODWORK } from './bridges.js';
+import { rng } from './geo.js';
+import { windLeft } from './slipstream.js';
+import { humOf } from './emotor.js';
+import { cadence } from './legs.js';
+import { Space } from './space.js';
 export const LEASE = 0.35;
-const LOOPS = ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub', 'rain', 'boards'];
+const LOOPS = ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub', 'rain', 'boards', 'whine'];
 
 // ---- the numbers behind the sounds (pure, tested) ----
 export const WHEEL_R = 0.37;       // m, a 29" wheel with a 2.4" tyre
@@ -40,6 +45,12 @@ export const creakGain = (snow, speed, onTrail) => SNOWY.CREAK * clamp(snow, 0, 
 export const slapRate = (rough, speed, suspV) => clamp(rough, 0, 1) * Math.min(1, speed / 6) * 5 + Math.min(4, Math.max(0, suspV) * 3);
 // wind: quadratic with speed, airier and louder once the tyres leave the ground
 export const windGain = (speed, air) => Math.min(air ? 0.6 : 0.5, speed * speed * (air ? 0.0013 : 0.0009));
+// thunder: how loud beside the ride, its bands (Hz at the start, share, resonance), and the waves it rolls in: [s after it begins, how loud 0 .. 1, s it takes]
+export const THUNDER = { LOUD: 0.95, BANDS: [[115, 1, 0.7], [360, 0.42, 0.5]], WAVE: 0.62 };
+export function rollOf(seed, long, crack) {
+  const r = rng(seed), out = [[0, 0.55 + 0.45 * crack, crack > 0.15 ? 0.015 : 0.22]]; let t = 0.12 + 0.2 * r();
+  while (t < long) { const k = (1 - t / long) ** 1.3; out.push([t, k * (0.25 + 0.75 * r()), 0.07 + 0.12 * r()]); t += THUNDER.WAVE * (0.35 + 0.9 * r()); } return out;
+}
 // rain: a steady hiss under the ride, by how hard it rains (0..1)
 export const rainGain = (rain) => 0.13 * Math.min(1, Math.max(0, rain));
 
@@ -50,6 +61,7 @@ export const CALL = {
   finch: { vol: 0.06, len: 0.05 },    // flight chirps: quick 5 kHz down-sweeps, three to five
   bell: { vol: 0.07, len: 0.5 },      // a cowbell: a dull clonk of beaten iron, its overtones not in tune
   bleat: { vol: 0.07, len: 0.75 },    // a sheep's 'baa': a low, nasal note that shakes nine times a second
+  hidden: { vol: 0.24, len: 0.7 },    // the bell of somebody who hides from you (src/hideseek.js): it has to carry
   cheer: { vol: 0.1, len: 1.7 },      // somebody by the trail: a cowbell shaken hard, and a whoop over it
   bark: { vol: 0.11, len: 0.13 },     // a dog: short, rough and falling; n: how big it is, and how often
   REF: 25,
@@ -57,6 +69,8 @@ export const CALL = {
 export const callGain = (kind, d) => (CALL[kind] ? CALL[kind].vol * Math.min(1, CALL.REF / Math.max(1, d)) : 0);
 export const callCut = (d) => Math.max(1800, 14000 * Math.exp(-Math.max(0, d) / 380));
 // other riders' bikes: full loudness within REF m, falling with distance to nothing at FAR; the nearest MAX are heard
+// tall spikes hum deeper and louder than low knobs (src/setup.js): [gain, pitch]
+export const KNOB_HUM = { all: [1, 1], fast: [0.78, 1.15], mud: [1.3, 0.82] };
 export const FRIENDS = { MAX: 2, REF: 5, FAR: 60, TYRE: 0.42, HUB: 0.05, COAST: 5 };   // COAST: m/s over which they mostly freewheel
 export const friendGain = (d) => (d >= FRIENDS.FAR ? 0 : Math.min(1, FRIENDS.REF / Math.max(1, d)) * Math.min(1, (FRIENDS.FAR - d) / 20));
 export const friendTyre = (r) => (r.air || r.crashed ? 0 : Math.min(1, (r.speed || 0) / 12 + Math.min(1, r.skid || 0) * 0.5) * FRIENDS.TYRE * friendGain(r.d));
@@ -94,7 +108,11 @@ export class Sound {
     if (!on) { if (this.master) this.master.gain.value = 0; this.idle(); this.suspend(); return; }
     if (this.ctx) { this.resumeCtx(); this.master.gain.value = this.level; return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    const c = (this.ctx = new AC());
+    this.build(new AC());
+  }
+  // every loop there is, silent, on a sound card (or on paper, for a film: src/ears.js)
+  build(c) {
+    this.ctx = c;
     this.master = c.createGain(); this.master.gain.value = this.level; this.master.connect(c.destination);
     const noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = noise.getChannelData(0);
     let b = 0; for (let i = 0; i < d.length; i++) { b = 0.97 * b + 0.03 * (Math.random() * 2 - 1); d[i] = b * 6 + (Math.random() * 2 - 1) * 0.15; }
@@ -112,8 +130,11 @@ export class Sound {
     this.hub = tone('square', 120, 'highpass', 1800, 0.7);   // ratchet buzz: a square wave's upper harmonics
     this.rain = src(grit, 'bandpass', 3200, 0.35);
     this.boards = tone('sawtooth', 50, 'bandpass', 330, 1.1);   // (a phone's speaker has nothing below 200 Hz: it is heard by its overtones)
-    this.noiseBuf = noise; this.gritBuf = grit; this.mates = []; this.creek = this.chirps = this.motor = this.train = null; this.rung = 0;
+    this.whine = tone('triangle', 500, 'bandpass', 900, 0.8);   // the electric bike's motor (src/emotor.js)
+    this.noiseBuf = noise; this.gritBuf = grit; this.mates = []; this.creek = this.chirps = this.motor = this.train = this.room = null; this.rung = 0;
   }
+  // where the ride sounds (src/space.js heardAt). Built at the first wall or wood there is
+  space(s) { if (!this.live() || !this.room && !(s.loud > 0.01 || s.ring > 0.01) || !this.ctx.createConvolver || !this.ctx.createDelay) return; (this.room ||= new Space(this.ctx, this.master)).set(s); }
   // one more bike to listen to: tyres and freewheel, placed left or right. Built when somebody first rides near
   mate() {
     const c = this.ctx, pan = c.createStereoPanner ? c.createStereoPanner() : c.createGain(), n = c.createBufferSource(), nf = c.createBiquadFilter(), ng = c.createGain(), o = c.createOscillator(), of = c.createBiquadFilter(), og = c.createGain();
@@ -161,6 +182,16 @@ export class Sound {
     if (!this.shot()) return; const c = this.ctx, t = c.currentTime, g = c.createGain(), l = c.createBiquadFilter(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(), v = 0.2 * Math.min(1, 70 / Math.max(1, d)) ** 0.7 * Math.max(0, 1 - d / 1000); if (p.pan) p.pan.value = clamp(pan, -1, 1) * 0.7;
     l.type = 'lowpass'; l.frequency.value = callCut(d) * 0.3; l.connect(g).connect(p).connect(this.master); const tones = west ? HORN.chord.map((f) => [0, 7, f]) : HORN.two; g.gain.setValueAtTime(west ? 0 : v, t); if (west) for (const [a, b] of HORN.west) { g.gain.setTargetAtTime(v, t + a, 0.05); g.gain.setTargetAtTime(0, t + b, 0.12); }
     for (const [a, b, f] of tones) { const o = c.createOscillator(), q = c.createGain(); o.type = 'sawtooth'; o.frequency.value = f; q.gain.value = west ? 0.3 : 0.8; o.connect(q).connect(l); o.start(t + a); o.stop(t + b); }
+  }
+  // thunder (src/storm.js thunderOf): loud 0 .. 1, long s, crack 0 .. 1 how near; pan; seed: the same roll for everybody. It rolls in waves, each
+  // lower and softer than the one before; close by it begins with a crack. Part of it lies where a phone's speaker still has something to give
+  thunder({ loud, long, crack, pan = 0, seed = 1 }) {
+    if (!this.shot()) return; const c = this.ctx, t = c.currentTime, out = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); if (p.pan) p.pan.value = clamp(pan, -1, 1) * 0.5; out.gain.value = THUNDER.LOUD * loud; out.connect(p).connect(this.master);
+    for (const [f, k, q] of THUNDER.BANDS) {
+      const s = c.createBufferSource(), l = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noiseBuf; s.loop = true; l.type = 'lowpass'; l.Q.value = q; l.frequency.setValueAtTime(f * (1 + crack), t); l.frequency.exponentialRampToValueAtTime(f * 0.45, t + long);
+      g.gain.setValueAtTime(0, t); for (const [at, v, soft] of rollOf(seed, long, crack)) g.gain.setTargetAtTime(v * k, t + at, soft); g.gain.setTargetAtTime(0, t + long, 0.35); s.connect(l).connect(g).connect(out); s.start(t, (seed % 97) / 97); s.stop(t + long + 2);
+    }
+    if (crack > 0.15) { this.burst(0.34 * crack * loud, 2300, 0.5, 0.28); this.burst(0.3 * crack * loud, 900, 0.6, 0.5); }
   }
   // the bell of a crossing whose lamps are on, struck once a call: { d, pan } or null
   bell(b) {
@@ -229,7 +260,7 @@ export class Sound {
   rouse() { this.asleep = false; this.resumeCtx(); }
   shut() {
     this.asleep = true; this.idle();
-    const c = this.ctx; this.ctx = null; this.master = null; this.mates = []; this.creek = this.chirps = this.motor = this.train = null; this.rung = 0;
+    const c = this.ctx; this.ctx = null; this.master = null; this.mates = []; this.creek = this.chirps = this.motor = this.train = this.room = null; this.rung = 0;
     if (c && c.state !== 'closed' && c.close) c.close().catch(() => {});
   }
   bindPage(win = window, doc = win.document) {
@@ -273,13 +304,14 @@ export class Sound {
     this.oneShotT += dt; if (this.oneShotT > 0.25) { this.oneShotT = 0; this.oneShots = 0; }
     if (b.sty) this.tricks(b.crashed ? null : b.sty);
     // wind
-    this.hold(this.wind.g.gain, windGain(v, air));
+    this.hold(this.wind.g.gain, windGain(v, air) * windLeft(b.tow));   // (quieter behind another rider)
     set(this.wind.fl.frequency, (air ? 520 : 300) + v * (air ? 55 : 40));
     // rain (main sets rainLevel from the weather)
     this.hold(this.rain.g.gain, rainGain(this.rainLevel || 0));
     // tyres: a dirt rumble on the trail, a hollow roar off it, plus grit when it's rough
-    this.hold(this.tyre.g.gain, ground ? Math.min(0.55, v * 0.045) * (b.onTrail ? 0.7 : 1.1) * (1 + rough * 0.3) * (wood ? 1 - BOARDS.HUSH : 1) : 0);
-    set(this.tyre.fl.frequency, ((b.onTrail ? 160 + v * 10 : 300 + v * 22) + rough * 120) * (1 - LOAM.DEEP * loam));
+    const hum = KNOB_HUM[b.tyres] || KNOB_HUM.all;
+    this.hold(this.tyre.g.gain, ground ? hum[0] * Math.min(0.55, v * 0.045) * (b.onTrail ? 0.7 : 1.1) * (1 + rough * 0.3) * (wood ? 1 - BOARDS.HUSH : 1) : 0);
+    set(this.tyre.fl.frequency, ((b.onTrail ? 160 + v * 10 : 300 + v * 22) + rough * 120) * (1 - LOAM.DEEP * loam) * hum[1]);
     this.hold(this.crunch.g.gain, ground && !wood ? crunchGain(rough, v, b.onTrail, loam) + creakGain(snow, v, b.onTrail) : 0);
     this.hold(this.boards.g.gain, wood ? boardGain(v) : 0); if (wood) set(this.boards.o.frequency, boardRate(v));
     set(this.crunch.fl.frequency, (1900 + v * 60 + rough * 900) * (1 - (1 - SNOWY.LOW) * snow));
@@ -288,6 +320,7 @@ export class Sound {
     this.hold(this.brake.g.gain, ground ? brakeGain(br, v) : 0);
     set(this.brake.fl.frequency, 3400 + v * 70);
     this.hold(this.squeal.g.gain, ground ? squealGain(br, v) : 0);
+    { const [hz, g] = humOf(ground ? b.drive : 0, v, cadence(v)); this.hold(this.whine.g.gain, g); if (g > 0) set(this.whine.o.frequency, hz); }
     // freewheel: clicks at walking pace, a buzz once they blur together; silent while pedalling
     const rate = !pedal && !b.crashed ? hubRate(v) : 0;
     this.hubHz = rate;
@@ -316,9 +349,9 @@ export class Sound {
   click(vol) {
     if (!this.shot()) return;
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
-    o.type = 'square'; o.frequency.value = 3200; g.gain.value = vol;
+    o.type = 'square'; o.frequency.value = 3200; g.gain.setValueAtTime(vol, c.currentTime);
     g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.015);
-    o.connect(g).connect(this.master); o.start(); o.stop(c.currentTime + 0.02);
+    o.connect(g).connect(this.master); o.start(c.currentTime); o.stop(c.currentTime + 0.02);
   }
   // a burst of the grit buffer through a filter: tyre slaps, chain slap, gravel
   burst(vol, f, q, len, type = 'bandpass') {
@@ -343,12 +376,14 @@ export class Sound {
     this.thunk(Math.min(1, 0.6 + power * 0.4));
     this.burst(0.12 + power * 0.1, 900, 2.5, 0.06);
   }
+  // the end of a see-saw's plank coming down on the dirt: hollow wood, and the thump under it
+  plank(k = 1) { if (k < 0.04) return; this.burst(0.34 * k, 310, 2.2, 0.13); this.burst(0.16 * k, 820, 3, 0.05); this.burst(0.3 * k, 120, 0.8, 0.16, 'lowpass'); }
   thud(power = 1) {
     if (!this.shot()) return;
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
     o.type = 'sine'; o.frequency.setValueAtTime(110, c.currentTime); o.frequency.exponentialRampToValueAtTime(40, c.currentTime + 0.18);
     g.gain.setValueAtTime(Math.min(0.9, 0.25 + power * 0.08), c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.25);
-    o.connect(g).connect(this.master); o.start(); o.stop(c.currentTime + 0.3);
+    o.connect(g).connect(this.master); o.start(c.currentTime); o.stop(c.currentTime + 0.3);
   }
   // the tyres slapping the dirt on a landing (the thud itself comes from thud())
   slap(impact = 3) { this.burst(Math.min(0.5, 0.08 + impact * 0.035), 1400 + impact * 60, 1.2, 0.09 + Math.min(0.08, impact * 0.008)); }
@@ -360,6 +395,11 @@ export class Sound {
   split(good = true) {
     if (!this.live()) return; const c = this.ctx;
     [990, good ? 1480 : 620].forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.13; o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.05, t + 0.008); g.gain.setValueAtTime(0.05, t + 0.07); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.12); o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.14); });
+  }
+  // into an air bag: a deep soft thump, and the air that goes out of its seams
+  flop(power = 5) {
+    if (!this.shot()) return; const c = this.ctx, t = c.currentTime, k = Math.min(1, 0.35 + power * 0.06), o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(74, t); o.frequency.exponentialRampToValueAtTime(34, t + 0.3); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.7 * k, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.42); o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.45);
+    const n = Math.floor(c.sampleRate * 0.9), b = this.puff ||= c.createBuffer(1, n, c.sampleRate); if (!this.puffed) { const d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; this.puffed = true; } const s = c.createBufferSource(), f = c.createBiquadFilter(), h = c.createGain(); s.buffer = b; f.type = 'bandpass'; f.Q.value = 0.6; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(260, t + 0.8); h.gain.setValueAtTime(0.0001, t); h.gain.linearRampToValueAtTime(0.16 * k, t + 0.06); h.gain.exponentialRampToValueAtTime(0.001, t + 0.85); s.connect(f).connect(h).connect(this.master); s.start(t); s.stop(t + 0.9);
   }
   chime(good = true) {
     if (!this.live()) return;
@@ -395,9 +435,9 @@ export class Sound {
       const L = CALL.hawk.len; tone('sawtooth', 3300, 2000, t, L, 2600, 1.4, vol); rasp(t, L, 2800, vol * 0.5); end = t + L;
     } else if (kind === 'raven') {
       for (let i = 0; i < Math.max(1, Math.min(3, n)); i++) { const at = t + i * 0.55, L = CALL.raven.len; tone('sawtooth', 430, 330, at, L, 1100, 1.8, vol); rasp(at, L, 900, vol * 0.6); end = at + L; }
-    } else if (kind === 'bell') {
+    } else if (kind === 'bell' || kind === 'hidden') {
       // each cow's own bell (n), struck a little harder or softer
-      const f = [430, 505, 560, 640, 720][((n % 5) + 5) % 5], L = CALL.bell.len, hit = vol * (0.6 + 0.4 * Math.random());
+      const f = [430, 505, 560, 640, 720][((n % 5) + 5) % 5], L = CALL[kind].len, hit = vol * (0.6 + 0.4 * Math.random());
       for (const [k, v, l] of [[1, 1, 1], [1.52, 0.6, 0.7], [2.71, 0.35, 0.4]]) tone('triangle', f * k, f * k * 0.995, t, L * l, f * k, 1, hit * v); rasp(t, 0.03, 2400, hit * 0.4); end = t + L;
     } else if (kind === 'cheer') {
       const L = CALL.cheer.len, f = [610, 700, 790][n % 3], hits = 11, v = 1 + (n % 7) * 0.09;
@@ -418,6 +458,7 @@ export class Sound {
     if (!this.live()) return;
     if (ev.type === 'land') this.slap(ev.impact || 0);
     else if (ev.type === 'bottom') this.clunk(Math.min(1, (ev.speed || 0) / 3));
+    else if (ev.type === 'rub') this.burst(0.13, 850, 0.7, 0.14);   // jersey on jersey
     else if (ev.type === 'crash') { this.slap(8); this.burst(0.25, 700, 1, 0.35, 'lowpass'); }
   }
 }

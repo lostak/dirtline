@@ -81,3 +81,20 @@ test('wheels stand on the trail as it is drawn: less than 2 cm in it, on every s
     w.roads = { index: new RoadIndex([{ w: 6, rank: 6 * ROAD.RANK, pts: [[-20, -30], [-20, 30]] }]) }; w.pave = { at: (x) => (x < -23 && x > -25 ? 0.25 : 0) }; near(w.seat(-20, 0), ROAD.LIFT + 6 * ROAD.RANK - SEAT.SINK, 1e-9); near(w.seat(-24, 0), 0.25 - SEAT.SINK, 1e-9); assert.equal(w.seat(-26, 0), 0); near(w.top(-24, 0), T.height(-24, 0) + 0.25 - SEAT.SINK, 1e-9);
   }
 });
+
+test('a bike stands on its two tyres: neither hangs over a crest nor lies in the dirt of a dip', () => {
+  const H = (x, z) => 50 + 0.35 * Math.sin(z * 1.1) + 0.02 * z, T = new TestTerrain(H); T.features = new FeatureIndex([]);
+  const w = Object.assign(Object.create(World.prototype), { terrain: T, index: new TrailIndex([]), features: T.features, bridges: { on: () => false }, roads: { index: null }, pave: { at: () => 0 } });
+  let middle = 0, tyres = 0, up = 0, down = 0;
+  for (let z = -12; z < 0; z += 0.05) for (const yaw of [0, 0.4, Math.PI]) {
+    const fx = -Math.sin(yaw) * SEAT.HALF, fz = -Math.cos(yaw) * SEAT.HALF, f = H(fx, z + fz), r = H(-fx, z - fz), pitch = Math.atan2(f - r, 2 * SEAT.HALF), s = w.sit({}, 0, z, 0, yaw), rise = Math.tan(pitch) * SEAT.HALF;
+    middle = Math.max(middle, Math.abs(H(0, z) - rise - r)); for (const [e, k] of [[f, 1], [r, -1]]) tyres = Math.max(tyres, Math.abs(H(0, z) + s + k * rise - e)); up = Math.max(up, s); down = Math.min(down, s);
+  }
+  assert.ok(middle > 0.06, `it was ${middle} off`); assert.ok(tyres < 1e-9, `both tyres on the ground, ${tyres}`); assert.ok(up > 0.06 && down < -0.06 && up < SEAT.UP && down > SEAT.DOWN);
+  // none of it on a plain slope, without a heading, or in the air; and off a lip and back there is no step
+  const crest = Math.PI / 2 / 1.1 - 2 * Math.PI / 1.1; near(w.sit({}, 0, crest, 0), 0, 1e-9); near(w.sit({}, 0, crest, 0, 0, true), 0, 1e-9);
+  const st = {}; let was = w.sit(st, 0, crest, DT, 0), most = 0; const top = was; for (const air of [true, false]) for (let i = 0; i < 40; i++) { const s = w.sit(st, 0, crest, DT, 0, air); most = Math.max(most, Math.abs(s - was)); was = s; if (air && i === 39) near(s, 0, 2e-3); }
+  near(was, top, 2e-3); assert.ok(most < Math.abs(top) * 0.25, `${most}`);
+  // a cliff's edge under one tyre: no more than a hand's width
+  T.fn = (x, z) => (z < crest ? 0 : 9); near(w.span(0, crest, 0), SEAT.DOWN, 1e-9); T.fn = () => NaN; assert.equal(w.span(0, 0, 0), 0);
+});

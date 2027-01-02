@@ -4,8 +4,8 @@
 // come, and the shy ones run, away from you and round water, houses and trees. The bodies are src/beasts.js.
 import { WET } from './rain.js';
 import * as THREE from '../vendor/three.module.min.js';
-import { BEASTS, beastMesh } from './beasts.js';
-import { shadeMaterial } from './groundshade.js';
+import { BEASTS, FINE, beastMesh } from './beasts.js';
+import { BeastShade } from './beastshade.js';
 import { coverOf } from './groundcover.js';
 import { BRIDGE } from './bridges.js';
 import { inView, viewOf } from './grass.js';
@@ -19,12 +19,12 @@ export const WILD = {
   STEP: 24, TRY: 1,            // m ridden before the squares are gone through again; squares worked out a frame
   // per kind. chance: how many of the squares with room for them have them; n: how many; spread: m between them; off: m from a trail's edge; flat: how level the ground (its normal's y) and
   // wood: how much forest they put up with; wary, flee: m at which they look up and at which they go (0: never); calm: m at which
-  // they stop; walk, run: m/s; turn: rad/s; stride: m a step covers walking (as far as the hooves on the ground go back under it, so none slides) and running; shade: [half width, height, where along it] of what throws the shadow
+  // they stop; walk, run: m/s; turn: rad/s; stride: m a step covers walking (as far as the hooves on the ground go back under it, so none slides) and running
   KIND: {
-    deer: { chance: 0.28, n: [2, 4], spread: 5, off: 7, flat: 0.8, wood: 1, wary: 38, flee: 16, calm: 55, walk: 0.8, run: 10.5, turn: 3.2, stride: [1.21, 4.6], size: [0.86, 1.08], shade: [[0.2, 0.85, 0.3], [0.21, 0.85, -0.35]] },
-    cow: { chance: 0.36, n: [4, 8], spread: 7.5, off: 6, flat: 0.86, wood: 0.3, wary: 16, flee: 5.5, calm: 14, walk: 0.7, run: 2.6, turn: 1.1, stride: [1.6, 2.6], size: [0.92, 1.06], shade: [[0.36, 1.05, 0.5], [0.38, 1.05, -0.45]] },
-    sheep: { chance: 0.42, n: [5, 9], spread: 3.6, off: 5, flat: 0.82, wood: 0.3, wary: 24, flee: 12, calm: 32, walk: 0.6, run: 5.5, turn: 2.6, stride: [0.7, 2.2], size: [0.88, 1.1], shade: [[0.25, 0.6, 0.2], [0.26, 0.6, -0.25]] },
-    horse: { chance: 0.34, n: [3, 5], spread: 6.5, off: 7, flat: 0.86, wood: 1, wary: 32, flee: 15, calm: 50, walk: 0.9, run: 9.5, turn: 2.2, stride: [1.59, 5.2], size: [0.9, 1.04], shade: [[0.28, 1.15, 0.45], [0.3, 1.15, -0.45]] },
+    deer: { chance: 0.28, n: [2, 4], spread: 5, off: 7, flat: 0.8, wood: 1, wary: 38, flee: 16, calm: 55, walk: 0.8, run: 10.5, turn: 3.2, stride: [1.21, 4.6], size: [0.86, 1.08] },
+    cow: { chance: 0.36, n: [4, 8], spread: 7.5, off: 6, flat: 0.86, wood: 0.3, wary: 16, flee: 5.5, calm: 14, walk: 0.7, run: 2.6, turn: 1.1, stride: [1.6, 2.6], size: [0.92, 1.06] },
+    sheep: { chance: 0.42, n: [5, 9], spread: 3.6, off: 5, flat: 0.82, wood: 0.3, wary: 24, flee: 12, calm: 32, walk: 0.6, run: 5.5, turn: 2.6, stride: [0.7, 2.2], size: [0.88, 1.1] },
+    horse: { chance: 0.34, n: [3, 5], spread: 6.5, off: 7, flat: 0.86, wood: 1, wary: 32, flee: 15, calm: 50, walk: 0.9, run: 9.5, turn: 2.2, stride: [1.59, 5.2], size: [0.9, 1.04] },
   },
   BELL: [0.5, 2.6], BLEAT: [6, 17], HEAR: 130,   // s between a herd's bells and between its bleats; m they are heard
 };
@@ -55,7 +55,7 @@ export function landOf(world) {
   };
 }
 
-const coats = {}; const coatOf = (kind, t) => { const L = coats[kind] ||= BEASTS[kind].coat.map((c) => new THREE.Color(c)); return L[Math.min(L.length - 1, Math.floor(t * L.length))]; };
+const coats = {}; const coatOf = (kind, t, pied = false) => { const L = coats[kind + (pied ? '+' : '')] ||= (pied && BEASTS[kind].pied || BEASTS[kind].coat).map((c) => new THREE.Color(c)); return L[Math.min(L.length - 1, Math.floor(t * L.length))]; };
 
 // The herd of one square: null where there is none, undefined while the land is not in yet
 export function herdAt(land, grazer, deer, ci, cj) {
@@ -66,12 +66,12 @@ export function herdAt(land, grazer, deer, ci, cj) {
     let wood = 0; for (const [a, b] of [[0, 0], [18, 0], [-18, 0], [0, 18], [0, -18]]) { const c = land.canopy(x + a, z + b); if (c === undefined) return undefined; wood += c / 5; }
     const kind = grazer && (wood < WILD.OPEN || WILD.KIND[grazer].wood === 1) && land.dry(x, z) < 0.4 && land.green(x, z) > 0.55 ? grazer : deer && (wood > 0.06 || !grazer) ? 'deer' : null; if (!kind || (wood > 0.5 && e > WILD.WOODS)) continue;
     const K = WILD.KIND[kind]; if (r(0) > K.chance) return null;
-    const n = Math.round(between(K.n, r(1))), all = [], way = r(2) * Math.PI * 2;
+    const n = Math.round(between(K.n, r(1))), all = [], way = r(2) * Math.PI * 2, share = BEASTS[kind].pied ? (r(4) < BEASTS[kind].patch ? 0.88 : 0.1) : BEASTS[kind].patch;   // (a farmer's cows are mostly of one breed)
     // round the middle like the seeds of a sunflower: all as far from one another, and none in rows
     for (let i = 0; i < n * 3 && all.length < n; i++) {
       const a = way + i * 2.39996, d = K.spread * (0.45 + Math.sqrt(i)) * (0.85 + 0.3 * r(40 + i)), ax = x + Math.sin(a) * d, az = z + Math.cos(a) * d, ok = land.fits(K, ax, az); if (ok === null) return undefined; if (!ok) continue;
-      const u = r(70 + i), v = r(100 + i), c = coatOf(kind, r(130 + i)), k = 0.86 + 0.28 * v;
-      all.push({ x: ax, z: az, hx: ax, hz: az, y: land.ground(ax, az), sx: 0, sz: 0, h: way + (u - 0.5) * 3.4, size: between(K.size, v), c: [c.r * k, c.g * k, c.b * k], patch: r(160 + i) < BEASTS[kind].patch ? 1 + 40 * u : -1,
+      const u = r(70 + i), v = r(100 + i), white = r(160 + i) < share, c = coatOf(kind, r(130 + i), white), k = 0.86 + 0.28 * v;
+      all.push({ x: ax, z: az, hx: ax, hz: az, y: land.ground(ax, az), sx: 0, sz: 0, h: way + (u - 0.5) * 3.4, size: between(K.size, v), c: [c.r * k, c.g * k, c.b * k], patch: white ? 1 + 40 * u : -1,
         horned: kind === 'cow' ? (v > 0.3 ? 1 : 0) : kind === 'deer' && !all.length && u > 0.35 ? 1 : 0, do: 'graze', t: 1 + u * 9, neck: 1, look: 0, pace: 0, v: 0, phase: v, gone: 0, u, v0: v });
     }
     if (all.length < Math.min(2, n)) continue;
@@ -130,21 +130,16 @@ export class Wildlife {
   constructor(scene, sun) {
     // sun: the ground shade's own light (src/groundshade.js), so their shadows fall as the bushes' do
     this.scene = scene; this.q = null; this.herds = new Map(); this.meshes = {}; this.T = { value: 0 }; this.calls = []; this.count = 0; this.on = true;
-    this.U = { gSun: sun, gFar: { value: new THREE.Vector2(1, 1) }, uSee: { value: new THREE.Vector4() } }; this.reset();
+    this.U = { gSun: sun }; this.reset();
   }
-  reset() { this.herds.clear(); this.todo = []; this.cx = this.cz = Infinity; this.was = null; this.calls.length = 0; this.count = 0; for (const k in this.meshes) this.meshes[k].visible = false; if (this.shade) this.shade.visible = false; }
+  reset() { this.herds.clear(); this.todo = []; this.cx = this.cz = Infinity; this.was = null; this.calls.length = 0; this.count = 0; for (const k in this.meshes) this.meshes[k].visible = false; if (this.shade) this.shade.mesh.visible = false; }
   setQuality(name) {
-    const q = WILD[name] && WILD[name].R ? WILD[name] : null; if (q === this.q) return; this.q = q; this.clear(); if (q) this.U.gFar.value.set(q.R, WILD.FADE);
+    const q = WILD[name] && WILD[name].R ? WILD[name] : null; if (q === this.q) return; this.q = q; this.near = FINE.NEAR[name] || 0; this.clear();
   }
-  clear() { for (const k in this.meshes) this.drop(this.meshes[k]); this.meshes = {}; if (this.shade) this.drop(this.shade); this.shade = null; }
+  clear() { for (const k in this.meshes) this.drop(this.meshes[k]); this.meshes = {}; if (this.shade) this.shade.dispose(); this.shade = null; }
   drop(m) { this.scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
-  mesh(kind) { let m = this.meshes[kind]; if (!m) { m = this.meshes[kind] = beastMesh(kind, this.T, this.q.MAX); this.scene.add(m); } return m; }
-  shadows() {
-    if (this.shade) return this.shade;
-    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(4).fill([0, 1, 0]).flat(), 3)); g.setIndex([0, 1, 2, 2, 1, 3]);
-    for (const k of ['spot', 'tilt']) { const a = new THREE.InstancedBufferAttribute(new Float32Array(this.q.MAX * 8), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); }
-    const m = this.shade = new THREE.Mesh(g, shadeMaterial(this.U)); m.name = 'wildlife shade'; m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = 1.9; this.scene.add(m); return m;
-  }
+  // near: the one to be seen close by (src/beasts.js); both are of one material
+  mesh(kind, near = false) { const k = near ? kind + ' near' : kind; let m = this.meshes[k]; if (!m) { const o = this.meshes[near ? kind : kind + ' near']; m = this.meshes[k] = beastMesh(kind, this.T, this.q.MAX, near, o && o.material); this.scene.add(m); } return m; }
   // at: who is followed; others: [{ x, z }] that frighten them too; camera: only what may show in its view is drawn
   update(dt, world, at, others = [], camera = null) {
     this.calls.length = 0; if (!this.q || !this.on || !world || !world.index) return;
@@ -158,7 +153,7 @@ export class Wildlife {
       for (const [key, h] of this.herds) { const [x, z] = h ? [h.all[0].x, h.all[0].z] : [(Math.round(key / 100003) + 0.5) * C, (key - Math.round(key / 100003) * 100003 + 0.5) * C]; if (Math.hypot(x - at.x, z - at.z) > R * 2) this.herds.delete(key); }
     }
     for (let k = 0; k < WILD.TRY && this.todo.length; k++) { const s = this.todo.pop(), h = herdAt(land, this.grazer, this.deer, s[1], s[2]); if (h === undefined) { this.late = (this.late || 0) + dt; if (this.late > 1) { this.late = 0; this.cx = Infinity; } this.todo.unshift(s); } else this.herds.set(s[3], h); }
-    const view = camera && viewOf(camera), ex = camera ? camera.position.x : at.x, ez = camera ? camera.position.z : at.z, n = {}; let shades = 0, drawn = 0;
+    const view = camera && viewOf(camera), ex = camera ? camera.position.x : at.x, ez = camera ? camera.position.z : at.z, n = {}; let drawn = 0; const shade = this.shade ||= new BeastShade(this.scene, this.U, MAX); shade.begin();
     for (const h of this.herds.values()) {
       if (!h) continue; const a0 = h.all[0], hd = Math.hypot(a0.x - at.x, a0.z - at.z); if (hd > R + 60) continue;
       if (h.scared > 0) h.scared -= dt;
@@ -166,16 +161,16 @@ export class Wildlife {
         let from = { x: at.x, z: at.z, d: Math.hypot(at.x - b.x, at.z - b.z), speed }; for (const o of others) { const d = Math.hypot(o.x - b.x, o.z - b.z); if (d < from.d) from = { x: o.x, z: o.z, d, speed: 6 }; }
         tend(b, h, land, from, Math.min(dt, 0.1));
         const dx = b.x - ex, dz = b.z - ez, d = Math.hypot(dx, dz), up = clamp((R - d) / WILD.FADE, 0, 1); if (!up || drawn >= MAX || (view && !inView(dx, dz, 3, view))) continue;
-        const m = this.mesh(h.kind), G = m.geometry.attributes, i = n[h.kind] = (n[h.kind] || 0), s = Math.sin(b.h), c = Math.cos(b.h), z = b.size * up; n[h.kind]++; drawn++;
+        const close = d < this.near, which = close ? h.kind + ' near' : h.kind, G = this.mesh(h.kind, close).geometry.attributes, i = n[which] = (n[which] || 0), s = Math.sin(b.h), c = Math.cos(b.h), z = b.size * up; n[which]++; drawn++;
         const along = b.sx * s + b.sz * c, across = b.sx * c - b.sz * s;
         G.at.setXYZW(i, b.x, b.y, b.z, z); G.pose.setXYZW(i, s, c, b.neck, b.look); G.gait.setXYZW(i, b.phase % 1, b.pace, along, across); G.coat.setXYZW(i, ...b.c, b.patch); G.horned.setX(i, b.horned);
-        const S = this.shadows().geometry.attributes; for (const [r, high, on] of h.K.shade) { const px = b.x + s * on * z, pz = b.z + c * on * z; S.spot.setXYZW(shades, px, b.y + b.sx * (px - b.x) + b.sz * (pz - b.z), pz, r * z); S.tilt.setXYZW(shades, -b.sx, -b.sz, high * z, 0); shades++; }
+        shade.put(h.kind, b, z, up);
       }
       this.sing(h, hd, dt);
     }
     this.count = drawn;
     for (const k in this.meshes) { const m = this.meshes[k], g = m.geometry; g.instanceCount = n[k] || 0; m.visible = !!n[k]; if (n[k]) for (const a of ['at', 'pose', 'gait', 'coat', 'horned']) { const A = g.attributes[a]; A.clearUpdateRanges(); A.addUpdateRange(0, n[k] * A.itemSize); A.needsUpdate = true; } }
-    if (this.shade) { const g = this.shade.geometry; g.instanceCount = shades; this.shade.visible = shades > 0; if (shades) for (const a of ['spot', 'tilt']) { const A = g.attributes[a]; A.clearUpdateRanges(); A.addUpdateRange(0, shades * 4); A.needsUpdate = true; } }
+    shade.end();
   }
   // bells round the cows' necks, now and then a bleat
   sing(h, d, dt) {

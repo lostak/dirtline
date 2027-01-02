@@ -42,10 +42,22 @@ export const PLANT = {
   HEATH: 0.6, STRAY: 0.3, HEATH_TOP: 0.3,   // open ground elsewhere: share of sites with a shrub on dry, bare slopes, in drifts (STRAY of that between them, LUSH of it on green meadow); canopy over which there is none
   LUSH: 0.22,
   LUSH_FERN: 1.4, LUSH_BUSH: 0.6,      // in rain forest (w.lush): ferns against elsewhere, and the share of the bushes that is ferns too
+  THICK: 0.9,            // the most a site's odds come to in the middle of a thicket
   FLAT: 0.55,            // normal.y under this: too steep (scree, cliffs)
 };
 const hash = (i, j, k = 0) => { let h = (i * 374761393 + j * 668265263 + k * 2246822519) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+// Bushes grow from runners and where birds sat: in thickets some metres across, the biggest in the middle, with open ground between them, and not one
+// here and one there. thicketAt: how far into one (x, z) lies, 0 .. 1, as a rank: a tenth of all ground is above 0.9. thicken: with that rank, the odds of a
+// bush where `odds` of the sites have one on the whole, and how deep in its thicket it stands (0 .. 1): the same number of bushes, but together
+export const THICKET = { DENSE: 0.72, STRAY: 0.1, BIG: [0.84, 0.5], HALF: 2.3 };   // the share of a thicket's sites with a bush, the share of all bushes that stand alone; a bush's size alone, and how much more in the middle; of the waves below
+export function thicketAt(x, z) {
+  const v = Math.sin(x * 0.44 + 1.9 * Math.sin(z * 0.19)) + Math.sin(z * 0.41 + 1.7 * Math.sin(x * 0.23 + 1)) + 0.45 * Math.sin((x + z) * 1.13 + Math.sin(x * 0.9)), t = clamp01((v + THICKET.HALF) / (2 * THICKET.HALF)); return t * t * (3 - 2 * t);
+}
+export function thicken(odds, rank, o = [0, 0]) {
+  const T = THICKET, D = Math.max(T.DENSE, odds), part = odds * (1 - T.STRAY) / D, deep = part > 0 ? clamp01((rank - 1 + part) / part) : 0; o[0] = Math.min(0.9, odds * T.STRAY + (deep > 0 ? D : 0)); o[1] = deep; return o;
+}
 
 // odds of a fern / a shrub at a site: canopy c (0..1), height y (m), edgeDist (m past the nearest trail's edge,
 // Infinity when none is near)
@@ -75,6 +87,9 @@ export function heathOdds(c, dry, x, z) {
 }
 
 export const shrubColor = (tone, o = []) => { o[0] = 0.8 + tone * 0.4; o[1] = 0.85 + tone * 0.3; o[2] = 0.75 + (1 - tone) * 0.3; return o; };
+// A plant on a slope stands between upright and square with the ground, this share of the way: its skirt lies on the ground below as above (an
+// upright bush hung over the downhill side like a jellyfish, plain to see on snow)
+export const SKIRT = 0.72;
 // A shrub's own shape, by a draw 0 .. 1: some shoot up, some are round, some creep along the ground: [draw below this, width, height]
 export const HABIT = [[0.3, 0.8, 1.28], [0.62, 1, 1], [1.01, 1.3, 0.62]];
 export const habitOf = (yaw, x, z) => { const u = (yaw * 7.13) % 1, b = bloomAt(x, z); return b >= 0 && BLOOM.LOW[b] ? HABIT[2] : HABIT.find(([k]) => u < k); };
@@ -90,8 +105,9 @@ export function sageColor(tone, o = []) {
 //      nearest trail's edge (negative on it, Infinity none near), blocked(x, z) -> jump, lift, water, building,
 //      dryAt(x, z) -> 0..1 (src/climate.js; optional), sageAt(x, z) -> 0..1, where sagebrush covers the open slopes of no desert (optional), bareAt(x, z) -> 0 green .. 1 bare soil (the photo; optional) }
 // only: just what grows in the open, sagebrush and heath (src/scrub.js draws those farther out)
+const TH = [0, 0];
 export function plantUnder(w, ci, cj, S, size = C, only = false) {
-  const ferns = [], shrubs = [];
+  const ferns = [], shrubs = [], tilts = [[], []];   // (tilts: which way the ground looks under each, x and z of its normal)
   const dry = w.dryAt ? juniperShare(w.dryAt((ci + 0.5) * size, (cj + 0.5) * size)) : 0;
   let incomplete = false;
   const i0 = Math.ceil((ci * size) / S), i1 = Math.ceil(((ci + 1) * size) / S), j0 = Math.ceil((cj * size) / S), j1 = Math.ceil(((cj + 1) * size) / S);
@@ -100,26 +116,26 @@ export function plantUnder(w, ci, cj, S, size = C, only = false) {
     const c = w.canopyAt(x, z);
     if (c === undefined || !w.has(x, z)) { incomplete = true; continue; }
     const r = hash(i, j, 23); let arid = hash(i, j, 27) < dry; if (!arid && w.sageAt && c < PLANT.HEATH_TOP && r < PLANT.SAGE) { const k = w.sageAt(x, z); arid = k > 0 && hash(i, j, 29) < k * clamp01((w.bareAt(x, z) - SAGE.SOIL[0]) / (SAGE.SOIL[1] - SAGE.SOIL[0])); }
-    if (only && (arid ? r >= PLANT.SAGE : c >= PLANT.HEATH_TOP || r >= PLANT.HEATH)) continue;
+    if (only && (arid ? r >= PLANT.SAGE : c >= PLANT.HEATH_TOP || r >= PLANT.THICK)) continue;
     const y = w.ground(x, z);
     const pf = arid ? 0 : Math.min(0.85, fernOdds(c, y) * (w.lush ? PLANT.LUSH_FERN : 1));
-    let kind = -1, pe = null, heath = false;
+    let kind = -1, pe = null, heath = false, deep = 0;
     if (arid) { if (r < sageOdds(c, x, z)) kind = 1; }
     else if (r < pf) { if (only) continue; kind = 0; }
-    else if (c < PLANT.HEATH_TOP && r < heathOdds(c, w.bareAt ? w.bareAt(x, z) : 0, x, z)) { kind = 1; heath = true; }
+    else if (c < PLANT.HEATH_TOP && r < (w.sageAt && dry < 1 && w.sageAt(x, z) > 0 ? PLANT.SAGE : PLANT.THICK) && r < thicken(heathOdds(c, w.bareAt ? w.bareAt(x, z) : 0, x, z), thicketAt(x, z), TH)[0]) { deep = TH[1]; kind = 1; heath = true; }
     else if (only) continue;
     else {
       if (c > 0.08) pe = w.trailEdge(x, z);
-      if (r < pf + shrubOdds(c, pe ?? Infinity)) kind = 1;
+      if (r < pf + thicken(shrubOdds(c, pe ?? Infinity), thicketAt(x, z), TH)[0]) { kind = 1; deep = TH[1]; }
     }
     if (kind < 0) continue; if (w.lush && kind === 1 && !arid && !heath && hash(i, j, 28) < PLANT.LUSH_BUSH) kind = 0;
     if (pe === null) pe = w.trailEdge(x, z);
     if (pe < PLANT.TRAIL_GAP) continue;                     // the trail and its shoulder stay clear
-    if (w.normalY(x, z) < PLANT.FLAT || w.blocked(x, z)) continue;
+    if (w.normalY(x, z) < PLANT.FLAT || w.blocked(x, z)) continue; if (w.tilt && !only) { const n = w.tilt(x, z); tilts[kind].push(n.x, n.z); }
     const h = hash(i, j, 24), out = kind ? shrubs : ferns;
-    out.push(x, y, z, arid || heath ? 0.45 + h * h * 0.75 : kind ? 0.7 + h * 0.75 : 0.75 + h * 0.6, hash(i, j, 25) * 6.283, hash(i, j, 26) + (arid ? 1 : 0));
+    out.push(x, y, z, (arid || heath ? 0.45 + h * h * 0.75 : kind ? 0.7 + h * 0.75 : 0.75 + h * 0.6) * (kind && !arid ? THICKET.BIG[0] + THICKET.BIG[1] * deep : 1), hash(i, j, 25) * 6.283, hash(i, j, 26) + (arid ? 1 : 0));
   }
-  return { ferns: new Float32Array(ferns), shrubs: new Float32Array(shrubs), incomplete };
+  return { ferns: new Float32Array(ferns), shrubs: new Float32Array(shrubs), tilts: tilts.map((t) => new Float32Array(t)), incomplete };
 }
 
 // ---------- out of the way ----------
@@ -143,6 +159,8 @@ float standing(vec3 p, float s) {
   return min(max(smoothstep(${DUCK.PATH.map((v) => v.toFixed(2)).join(', ')}, d), smoothstep(${DUCK.ALONG.map((v) => v.toFixed(2)).join(', ')}, t)), smoothstep(${DUCK.LENS.map((v) => v.toFixed(2)).join(', ')}, length(p) - r));
 }`;
 
+// a shrub's flowers: so many across the texture (one is about 2 cm), how wide in its cell, and from how many of them to a pixel on only their share of the leaves is drawn
+export const FLOWER = { PER: 62, R: 0.4, FADE: [0.45, 1.1], COVER: 0.33 };
 // flowers in clusters at the ends of the leafy sprays
 function bloom(sh) {
   sh.uniforms.uBloomA = BLOOM.A; sh.uniforms.uBloomB = BLOOM.B; const f = (a, d) => a.map((v) => v.toFixed(d)).join(', ');
@@ -156,12 +174,16 @@ function bloom(sh) {
       if (vBloom.a > 0.5 && leafy > 0.5) {
         // (the young leaves in the middle of each clump are its flowers: the texture has them already, at every distance)
         float on = smoothstep(${f(BLOOM.TIPS, 2)}, fol.g) * (0.35 + 0.65 * smoothstep(0.02, 0.12, vColor.g));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vBloom.rgb * (0.4 + 0.9 * fol.r), on);
+        // (small ones in clusters, each round its own eye; where one is less than a pixel, the share of the leaves they hide)
+        vec2 bq = vFol.xy * ${FLOWER.PER.toFixed(1)}, bi = floor(bq), bo = fract(bq) - 0.5 - 0.5 * (vec2(fvh(bi), fvh(bi + 17.3)) - 0.5); float ba = atan(bo.y, bo.x), br = length(bo), bw = max(fwidth(bq.x), fwidth(bq.y)), bh = fvh(bi + 41.7);
+        float petal = ${FLOWER.R.toFixed(2)} * (0.82 + 0.18 * cos(5.0 * ba + bh * 6.28)) * (0.75 + 0.4 * bh), dot_ = 1.0 - smoothstep(petal - bw * 0.5, petal + bw * 0.5 + 0.02, br), far_ = smoothstep(${FLOWER.FADE.map((v) => v.toFixed(2)).join(', ')}, bw);
+        float shade = mix((0.72 + 0.5 * bh) * (1.0 - 0.45 * (1.0 - smoothstep(0.05, 0.13, br))), 0.9, far_);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vBloom.rgb * shade * (0.65 + 0.7 * fol.r), on * mix(dot_, ${FLOWER.COVER.toFixed(2)}, far_));
       }
       #include <normal_fragment_begin>`);
 }
 // a bare shrub in deep snow: it lies in clumps on the upper twigs, thicker towards the top (CAP: from where up it to where; HOLD: how much of a clump's leafy shape it fills)
-export const CAPPED = { CAP: [0.05, 0.62], HOLD: [0.34, 0.5], SINK: 0.16 };
+export const CAPPED = { CAP: [0.05, 0.62], HOLD: [0.34, 0.5], SINK: 0.22 };
 function capped(sh) {
   const f = (v) => v.toFixed(2);
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vCap;').replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -170,7 +192,10 @@ function capped(sh) {
       if (vCap > 0.0 && vSnow < 0.0) { float held = smoothstep(${f(CAPPED.HOLD[0])}, ${f(CAPPED.HOLD[1])}, vCap * (0.35 + 0.8 * fol.r)); diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_WHITE}, held); diffuseColor.a = max(diffuseColor.a, fol.a * held); }
       #include <alphatest_fragment>`);
 }
-export function plantMaterial(radius, fern) {
+// how much wider the shrub is along one line, and higher to one side of it
+export const LOOSE = [0.24, 0.22];
+// loose: it is a shrub that stands by itself (and no sprig, nor ivy on a wall)
+export function plantMaterial(radius, fern, loose = false) {
   const m = new THREE.MeshLambertMaterial(foliageParams(false));
   m.onBeforeCompile = (sh) => {
     wearFoliage(sh, false); leafLight(sh); hazeOnce(sh, true); dampen(sh);
@@ -182,6 +207,8 @@ export function plantMaterial(radius, fern) {
           float ph = instanceMatrix[3].x * 0.61 + instanceMatrix[3].z * 0.47;
           // fronds bob at their tips, shrubs stir: sway grows with the height (and reach) of the vertex
           float k = (transformed.y * transformed.y + ${fern ? '0.25 * dot(transformed.xz, transformed.xz)' : '0.0'}) * ${fern ? '0.09' : '0.05'};
+${loose ? `// no two alike: fuller and higher on one side, which one by where it stands
+          { vec2 to = vec2(cos(ph * 5.3), sin(ph * 5.3)); float side = dot(transformed.xz, to); transformed.xz += to * side * ${LOOSE[0].toFixed(2)}; transformed.y *= 1.0 + ${LOOSE[1].toFixed(2)} * clamp(side * 2.0, -1.0, 1.0); }` : ''}
           transformed.x += sin(uWind * 1.9 + ph) * k;
           transformed.z += cos(uWind * 1.4 + ph * 1.2) * k * 0.7;
           // grow out of the ground toward the ring's edge, so the ring never shows
@@ -189,7 +216,7 @@ export function plantMaterial(radius, fern) {
           transformed *= clamp((uR - gd) / 8.0, 0.0, 1.0) * ${fern ? '(1.0 - wetP.w) * ' : ''}standing(instanceMatrix[3].xyz - cameraPosition, length(instanceMatrix[0].xyz));
         #endif`);
   };
-  m.customProgramCacheKey = () => (fern ? 'dirtline-fern11' : 'dirtline-shrub13');
+  m.customProgramCacheKey = () => (fern ? 'dirtline-fern11' : loose ? 'dirtline-shrub-loose1' : 'dirtline-shrub14');
   return m;
 }
 
@@ -197,7 +224,7 @@ export class Understory {
   constructor(scene) {
     this.scene = scene; this.q = null; this.radius = { value: 30 };
     this.geos = [shared(fernGeometry()), shared(shrubGeometry())];
-    this.mats = [plantMaterial(this.radius, true), plantMaterial(this.radius, false)];
+    this.mats = [plantMaterial(this.radius, true), plantMaterial(this.radius, false, true)];
     this.meshes = []; this.chunks = new Map(); this.cx = this.cz = Infinity; this.dirty = false; this.turn = 0; this.counts = [0, 0];
   }
   // smooth: the frame has MSAA (src/foliage.js foliageParams)
@@ -224,11 +251,11 @@ export class Understory {
   // the planting interface over the world
   static view(world) {
     return {
-      lush: !!world.ferny, canopyAt: (x, z) => world.canopyAt(x, z), dryAt: world.dryAt ? (x, z) => world.dryAt(x, z) : null, sageAt: world.sagy ? (x, z) => world.sageAt(x, z) : null,
+      lush: !!world.lush, canopyAt: (x, z) => world.canopyAt(x, z), dryAt: world.dryAt ? (x, z) => world.dryAt(x, z) : null, sageAt: world.sagy ? (x, z) => world.sageAt(x, z) : null,
       bareAt: (x, z) => { const o = world.coverAt && world.coverAt(x, z); if (!o) return 0; const w = coverOf(...o.map((v) => ((v / 255 + 0.055) / 1.055) ** 2.4)); return Math.min(1, w.soil + w.litter * 0.5 + w.stone * 0.3 + w.veg * HEATH * MOOR_U.value[3]); },
       has: (x, z) => world.terrain.has(x, z),
       ground: (x, z) => world.ground(x, z),
-      normalY: (x, z) => world.normal(x, z).y,
+      normalY: (x, z) => world.normal(x, z).y, tilt: (x, z) => world.normal(x, z),
       trailEdge: (x, z) => { const n = world.index.nearest(x, z, PLANT.TRAIL_STRIP + 4, (t) => t.kind !== 'run'); return n ? n.dist - n.trail.width / 2 : Infinity; },
       blocked: (x, z) => (world.features && world.features.height(x, z) > 0.01) || world.wet(x, z) || (world.bareRock && world.bareRock(x, z) > 0.35) || world.nearLift(x, z, 6) || (world.tableNear && world.tableNear(x, z)) || !!(world.bridges && world.bridges.on(x, z, BRIDGE.RAMP + 0.4))
         || (!!world.lawn && world.lawn(x, z) && lot(Math.round(x * 3), Math.round(z * 3)) > GARDEN * 0.25)   // (a bed here and there)
@@ -260,16 +287,16 @@ export class Understory {
     if (this.toPlant && t0 - this.toPlant > 600) { this.toPlant = 0; this.dirty = true; }
     if (!this.dirty && !turned && (x - this.cx) ** 2 + (z - this.cz) ** 2 < 16) return;
     this.cx = x; this.cz = z; this.dirty = false; this.view = view;
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), tq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), nv = new THREE.Vector3(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
     const n = [0, 0], R2 = (R + 2) * (R + 2);
     for (const [, ci, cj] of want) {
       const ch = this.chunks.get(ci * 100003 + cj); if (!ch || (view && !inView(ci * C + C / 2 - x, cj * C + C / 2 - z, C * 0.71 + 6, view))) continue;
       for (let k = 0; k < 2; k++) {
-        const a = k ? ch.shrubs : ch.ferns, im = this.meshes[k], cap = im.instanceMatrix.count;
+        const a = k ? ch.shrubs : ch.ferns, T = ch.tilts[k], im = this.meshes[k], cap = im.instanceMatrix.count;
         for (let i = 0; i < a.length && n[k] < cap; i += 6) {
           const px = a[i], pz = a[i + 2]; if ((px - x) ** 2 + (pz - z) ** 2 > R2 || (view && !inView(px - x, pz - z, 5.5, view))) continue;
           const sage = k && a[i + 5] >= 1, tone = a[i + 5] % 1, sc = a[i + 3] * (sage ? BUSHY : 1);
-          q.setFromAxisAngle(up, a[i + 4]);
+          q.setFromAxisAngle(up, a[i + 4]); if (T.length) { const nx = T[i / 3] * SKIRT, nz = T[i / 3 + 1] * SKIRT; q.premultiply(tq.setFromUnitVectors(up, nv.set(nx, Math.sqrt(Math.max(0.1, 1 - nx * nx - nz * nz)), nz))); }
           const [, wide, high] = k && !sage ? habitOf(a[i + 4], px, pz) : HABIT[1];
           s.set(sc * wide, sc * high * (k ? 0.75 + tone * 0.5 : 0.85 + tone * 0.3), sc * wide); p.set(px, a[i + 1] - (k ? 0.08 : 0.02), pz);
           m.compose(p, q, s); im.setMatrixAt(n[k], m);

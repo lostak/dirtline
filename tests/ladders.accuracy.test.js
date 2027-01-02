@@ -75,7 +75,7 @@ test('a wheel anywhere on it stands on the boards as drawn, with no gap in the b
   assert.ok(g.pos.length === g.nrm.length && g.pos.length === g.wood.length && g.pos.length === g.col.length && g.pos.every(Number.isFinite)); assert.ok(g.pos.length / 9 < 2600, `${g.pos.length / 9} triangles`);
 });
 test('split boards: the strip is as wide as the longest of them, and the shader cuts each', () => {
-  assert.equal(LADDERS.RAGGED, WOODWORK.RAGGED); const sh = { vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>' }; bridgeMaterial().onBeforeCompile(sh); assert.ok(sh.fragmentShader.includes(`abs(q.y) > 1.0 + ${WOODWORK.RAGGED.toFixed(3)} * mix`));
+  assert.equal(LADDERS.RAGGED, WOODWORK.RAGGED); const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>' }; bridgeMaterial().onBeforeCompile(sh); assert.ok(sh.fragmentShader.includes(`abs(q.y) > 1.0 + ${WOODWORK.RAGGED.toFixed(3)} * mix`));
 });
 
 test('a bridge in the vector tiles is told of beside its trail, which stays one trail', () => {

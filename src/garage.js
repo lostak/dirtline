@@ -21,6 +21,7 @@ import { GEAR, GEAR_KINDS, ACH, gearItem, PRESET_N } from './progress.js';
 import { ROOM, PLINTH, EYE } from './room.js';
 import { painted, pen } from './pen.js';
 import { keepPrograms, neverDelete } from './regain.js';
+import { asksWhy } from './ready.js';
 export { ROOM, PLINTH, EYE };
 const _aim = new THREE.Vector3();
 const WALLS = {
@@ -37,7 +38,7 @@ export const STATIONS = [
   { id: 'jersey', name: 'Jerseys', wall: 'left', u: -2.3, y: 1.7, cols: 7, rows: 0, du: 0.74, dy: 1.05, size: [0.72, 0.8] },
   { id: 'helmet', name: 'Helmets', wall: 'left', u: 2.6, y: 1.6, cols: 5, rows: 0, du: 0.46, dy: 0.6, size: [0.34, 0.26] },
   { id: 'rims', name: 'Rims', wall: 'right', u: -2.2, y: 1.85, cols: 3, rows: 0, du: 0.6, dy: 0.64, size: [0.48, 0.48] },
-  { id: 'trophy', name: 'Trophies', wall: 'front', u: -3.2, y: 1.68, cols: 14, rows: 0, du: 0.31, dy: 0.42, size: [0.2, 0.32] },
+  { id: 'trophy', name: 'Trophies', wall: 'front', u: -3.2, y: 1.68, cols: 16, rows: 0, du: 0.27, dy: 0.42, size: [0.2, 0.32] },
 ];
 const byBike = (id) => id === 'bike' || id === 'you';
 export const stationById = (id) => STATIONS.find((s) => s.id === id);
@@ -361,7 +362,7 @@ export class Garage {
   build() {
     this.built = true;
     const coarse = this.h.coarse;
-    const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' }); r.debug.checkShaderErrors = asksWhy(navigator, location);
     if (this.h.shy) neverDelete(r.getContext());
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
     r.shadowMap.enabled = true; r.shadowMap.type = coarse ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
@@ -625,6 +626,7 @@ export class Garage {
     this.root.querySelector('#gPanel').addEventListener('click', (e) => {
       const b = e.target.closest('[data-pick]'); if (b) { this.select(b.dataset.pick); return; }
       const bk = e.target.closest('[data-bike]'); if (bk) { if (bk.dataset.bike !== this.h.look().bike) { this.h.equip('bike', bk.dataset.bike); this.setRider(this.h.look()); this.bunnyhop(); this.renderPanel(); } return; }
+      const su = e.target.closest('[data-setup]'); if (su) { const [k, id] = su.dataset.setup.split(':'), at = su.closest('#gPanel').scrollTop; if (id !== this.h.look()[k]) { this.h.equip(k, id); if (k === 'tyres') this.setRider(this.h.look()); this.bunnyhop(); this.renderPanel(); this.root.querySelector('#gPanel').scrollTop = at; } return; }
       const y = e.target.closest('[data-you]'); if (y) { const [k, n] = y.dataset.you.split(':'), at = y.closest('#gPanel').scrollTop; this.h.equip('you', withPart(this.h.look().you, k, +n)); this.setRider(this.h.look()); this.renderPanel(); this.root.querySelector('#gPanel').scrollTop = at; return; }
       const w = e.target.closest('[data-wear]'); if (w) { this.wearPreset(+w.dataset.wear); return; }
       const sv = e.target.closest('[data-psave]'); if (sv) { if (this.h.progress.savePreset(+sv.dataset.psave, this.h.look())) { this.h.onChange?.(); this.renderPanel(); } return; }
@@ -778,7 +780,7 @@ export class Garage {
     const total = KINDS.reduce((n, k) => n + GEAR[k].length, 0), owned = KINDS.reduce((n, k) => n + GEAR[k].filter((g) => p.has(k, g.id)).length, 0);
     let html = '';
     if (this.station === 'bike') {
-      html = `<h3>Your bike</h3>${bikeCards(look.bike)}<p>${owned} of ${total} kit unlocked · ${say('shopWall', this.h.coarse)}</p><div class="gfit">${KINDS.map((k) => { const g = gearItem(k, look[k]); return `<button data-go="${k}"><i style="${sw(g)}"></i><span>${GEAR_KINDS[k]}</span><b>${esc(g.name)}</b></button>`; }).join('')}</div>` + this.presetsHTML();
+      html = `<h3>Your bike</h3>${bikeCards(look.bike, look)}<p>${owned} of ${total} kit unlocked · ${say('shopWall', this.h.coarse)}</p><div class="gfit">${KINDS.map((k) => { const g = gearItem(k, look[k]); return `<button data-go="${k}"><i style="${sw(g)}"></i><span>${GEAR_KINDS[k]}</span><b>${esc(g.name)}</b></button>`; }).join('')}</div>` + this.presetsHTML();
     } else if (this.station === 'you') {
       html = this.youHTML();
     } else if (this.station === 'trophy') {

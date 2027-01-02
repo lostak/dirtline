@@ -14,7 +14,7 @@ test('each corner goes with its own part, also kilometres out on the map', () =>
   for (const at of [[0, 0, 0], [4321.7, 1870.3, -3987.1]]) {
     const r = pose(buildRider(), at), W = r.userData.whole, g = W.geometry, P = g.attributes.position, J = g.attributes.skinIndex, M = W.skeleton.boneMatrices, m = new THREE.Matrix4(), seen = new Set();
     for (let i = 0; i < P.count; i += 7) { const j = J.getX(i); seen.add(j); const want = V().fromBufferAttribute(P, i).applyMatrix4(W.skeleton.bones[j].matrixWorld), got = V().fromBufferAttribute(P, i).applyMatrix4(m.fromArray(M, j * 16)).applyMatrix4(W.matrixWorld); assert.ok(want.distanceTo(got) < 1e-4, `${want.distanceTo(got)}`); assert.equal(g.attributes.skinWeight.getX(i), 1); }
-    assert.equal(seen.size, W.skeleton.bones.length); assert.equal(seen.size, 13);
+    assert.equal(seen.size, W.skeleton.bones.length); assert.equal(seen.size, 14);   // (the fourteenth: the saddle on its post)
     // nothing is culled that shows
     const s = W.boundingSphere; for (let i = 0; i < P.count; i += 11) assert.ok(V().fromBufferAttribute(P, i).applyMatrix4(m.fromArray(M, J.getX(i) * 16)).distanceTo(s.center) < s.radius);
   }

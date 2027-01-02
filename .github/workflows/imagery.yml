@@ -24,7 +24,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm i --no-save --no-package-lock sharp@0.34 geotiff@2
+      # a source that does not answer is for the report, not a broken run
       - run: node scripts/bake-imagery.mjs --probe --out dist/probe
+        timeout-minutes: 12
+        continue-on-error: true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: imagery-probe, path: dist/probe, retention-days: 14 }
@@ -42,20 +45,29 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm i --no-save --no-package-lock sharp@0.34 geotiff@2
+      - name: What is published now
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist/was
+          gh release download imagery-v1 -p dirtline-imagery.tar.gz -O dist/was.tgz && tar -xzf dist/was.tgz -C dist/was || echo "nothing yet"
       - name: Bake
         env:
           SPOTS: ${{ github.event.inputs.spots }}
-        run: node scripts/bake-imagery.mjs --out dist/imagery --dirtline $SPOTS
+        run: node scripts/bake-imagery.mjs --out dist/imagery --keep dist/was --dirtline $SPOTS
       - name: Publish
-        # a full bake only (a few spots would replace the whole set); kept even if a spot failed
-        if: always() && github.event.inputs.spots == ''
+        # kept even if a spot failed; whatever this run did not make, or made coarser, is what was published before
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           test -f dist/imagery/index.json || exit 1
+          # never fewer photos than before: a bake that stopped halfway publishes nothing
+          test "$(ls dist/imagery/*.jpg | wc -l)" -ge "$(ls dist/was/*.jpg 2>/dev/null | wc -l)" || exit 1
           tar -czf dist/dirtline-imagery.tar.gz -C dist/imagery .
           gh release view imagery-v1 >/dev/null 2>&1 || gh release create imagery-v1 --prerelease --title "Baked imagery" --notes "Spot photos for portal builds (scripts/bake-imagery.mjs). Sources, licences and attributions are in each photo's .json sidecar." --target "$GITHUB_SHA"
-          gh release upload imagery-v1 dist/dirtline-imagery.tar.gz --clobber
+          # (--clobber takes the old file away first: when GitHub fails in between there is none, as on Jan 2 2027, so it is tried again)
+          for n in 1 2 3 4 5; do gh release upload imagery-v1 dist/dirtline-imagery.tar.gz --clobber && break; [ $n = 5 ] && exit 1; sleep $((n * 20)); done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: imagery, path: dist/imagery, retention-days: 30 }

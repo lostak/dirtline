@@ -1,7 +1,7 @@
 // Lake beds. The height maps are rough over water: noise, trees on the far shore, the pit of the next valley smeared across
 // it. A lake is drawn flat at its own level (src/water.js lakeLevel), so half of it and more used to lie under the ground. Here the
-// ground gives way: a bed inside the shore, and banks that rise from the water at no more than SLOPE. The land is only ever
-// taken down, and not where a trail runs. Pure (tested); the same numbers go to the worker that builds the ground's mesh.
+// ground gives way: a bed inside the shore, and banks that rise from the water at no more than SLOPE. Where the map has the land by
+// the shore under the water (every other metre of it does), it is raised to a low bank that holds it. Not where a trail runs. Pure (tested); the same numbers go to the worker that builds the ground's mesh.
 import { lonToPx, latToPx, pxToLon, pxToLat } from './geo.js';
 
 export const BASIN = {
@@ -9,6 +9,8 @@ export const BASIN = {
   LIP: 0.3, SLOPE: 0.42,       // the shore over the water (m), and how steeply the banks may rise from there
   REACH: 28, CUT: 4,           // m from the water that banks are cut, and at most how much is taken off there (none at REACH)
   KEEP: [3, 0.6, 20],          // m from a trail's edge that nothing changes; past that, so many metres down for each further off; from there on free
+  RIM: [3, 2.5, 0.3],          // the bank that holds the water: m it raises the land at most; pixels wide; and how it falls away behind
+  POOL: [0.06, 1.5],           // a swimming pool stands on a level piece: m over its level (the water is at 0.14), and as many pixels round it
   MIN: 0.3,                    // share of a height pixel that must be water for it to be bed
 };
 
@@ -53,12 +55,12 @@ export function reachOf(set, w, h, far = 1e4) {
   return d;
 }
 
-// Tile (tx, ty) of zoom z, its 256 x 256 heights H (not changed): what `lake` (with its level) makes of it, as { idx, h } or null.
+// Tile (tx, ty) of zoom z as `lake` lies in it: which pixels are wet, and how far the others are from those. Null where it is not
 // room(x, z, max): m to the nearest trail's edge, Infinity when none is within max
-export function digLake(H, lake, frame, z, tx, ty, room = null, free = new Map()) {
+function plot(lake, frame, z, tx, ty, room, free) {
   const m = 360 / (256 * 2 ** z) * frame.kx, pad = Math.ceil(BASIN.REACH / m) + 1, X = tx * 256, Y = ty * 256;   // m: metres a pixel
   const C = coverOfLake(lake, frame, z, [X - pad, Y - pad, X + 256 + pad, Y + 256 + pad], pad); if (!C) return null;
-  const wet = C.cover.map((n) => (n >= BASIN.MIN * 9 ? 1 : 0)), out = reachOf(wet, C.w, C.h), idx = [], hs = [], L = lake.level;
+  const pool = lake.cls === 'swimming_pool', wet = C.cover.map((n) => (n >= (pool ? 0.01 : BASIN.MIN * 9) ? 1 : 0)), out = reachOf(wet, C.w, C.h);
   // most of a lake is far from any trail: asked once for every BLOCK x BLOCK pixels, and one by one only where there is one (free: the answers, for the next lake)
   const half = BLOCK * m * Math.SQRT1_2, xOf = (gx) => (pxToLon(gx, z) - frame.lon0) * frame.kx, zOf = (gy) => -(pxToLat(gy, z) - frame.lat0) * frame.kz;
   const roomAt = (gx, gy) => {
@@ -69,23 +71,46 @@ export function digLake(H, lake, frame, z, tx, ty, room = null, free = new Map()
   // (no shore where the map's own tiles cut the lake: it goes on there, under another name)
   const cuts = (lake.cuts || []).map(([ax, at, lo, hi]) => { const px = ax ? (v) => latToPx(frame.lat0 - v / frame.kz, z) : (v) => lonToPx(frame.lon0 + v / frame.kx, z), pa = ax ? (v) => lonToPx(frame.lon0 + v / frame.kx, z) : (v) => latToPx(frame.lat0 - v / frame.kz, z), a = pa(lo), b = pa(hi); return [ax, px(at), Math.min(a, b) - 1, Math.max(a, b) + 1]; });
   const goesOn = (gx, gy) => cuts.some(([ax, at, lo, hi]) => { const u = (ax ? gy : gx) + 0.5, v = (ax ? gx : gy) + 0.5; return Math.abs(u - at) < 1.6 && v > lo && v < hi; });
-  for (let y = Math.max(0, Y - C.y0); y < Math.min(C.h, Y + 256 - C.y0); y++) for (let x = Math.max(0, X - C.x0); x < Math.min(C.w, X + 256 - C.x0); x++) {
-    const i = y * C.w + x, d = out[i] * m; if (d > BASIN.REACH) continue;
-    const gx = C.x0 + x, gy = C.y0 + y, k = (gy - Y) * 256 + gx - X, h = H[k];
+  return { m, X, Y, C, pool, wet, out, xOf, zOf, roomAt, goesOn, cut: cuts.length > 0 };
+}
+const cells = ({ C, X, Y }, f) => { for (let y = Math.max(0, Y - C.y0); y < Math.min(C.h, Y + 256 - C.y0); y++) for (let x = Math.max(0, X - C.x0); x < Math.min(C.w, X + 256 - C.x0); x++) f(y * C.w + x, C.x0 + x, C.y0 + y, x, y); };
+const list = (idx, hs) => (idx.length ? { idx: Uint32Array.from(idx), h: Float32Array.from(hs) } : null);
+
+// The tile's 256 x 256 heights H (not changed): what `lake` (with its level) makes of it, as { idx, h } or null.
+export function digLake(H, lake, frame, z, tx, ty, room = null, free = new Map(), P = plot(lake, frame, z, tx, ty, room, free)) {
+  if (!P) return null; const { m, X, Y, C, pool, wet, out, roomAt, goesOn } = P, [OVER, ROUND] = BASIN.POOL, idx = [], hs = [], L = lake.level;
+  cells(P, (i, gx, gy, x, y) => {
+    const d = out[i] * m; if (d > BASIN.REACH) return;
+    const k = (gy - Y) * 256 + gx - X, h = H[k];
     // (a pixel at the box's rim counts as in the middle of the lake: it goes on there)
-    const shore = d === 0 && ((x > 0 && !wet[i - 1]) || (x < C.w - 1 && !wet[i + 1]) || (y > 0 && !wet[i - C.w]) || (y < C.h - 1 && !wet[i + C.w])) && !(cuts.length && goesOn(gx, gy));
-    let to = d === 0 ? L - (shore ? BASIN.SHORE : BASIN.DEEP) : L + BASIN.LIP + Math.max(0, d - m) * BASIN.SLOPE; if (d > 0) to = Math.max(to, h - BASIN.CUT * (1 - d / BASIN.REACH)); if (h <= to) continue;
-    if (room) { const r = roomAt(gx, gy); to = Math.max(to, h - Math.max(0, r - BASIN.KEEP[0]) * BASIN.KEEP[1]); if (h <= to) continue; }
+    const shore = d === 0 && ((x > 0 && !wet[i - 1]) || (x < C.w - 1 && !wet[i + 1]) || (y > 0 && !wet[i - C.w]) || (y < C.h - 1 && !wet[i + C.w])) && !(P.cut && goesOn(gx, gy));
+    let to = pool ? L + OVER + Math.max(0, d - ROUND * m) * BASIN.SLOPE : d === 0 ? L - (shore ? BASIN.SHORE : BASIN.DEEP) : L + BASIN.LIP + Math.max(0, d - m) * BASIN.SLOPE; if (pool ? d > ROUND * m : d > 0) to = Math.max(to, h - BASIN.CUT * (1 - d / BASIN.REACH)); if (h <= to) return;
+    if (room) { const r = roomAt(gx, gy); to = Math.max(to, h - Math.max(0, r - BASIN.KEEP[0]) * BASIN.KEEP[1]); if (h <= to) return; }
     idx.push(k); hs.push(to);
-  }
-  return idx.length ? { idx: Uint32Array.from(idx), h: Float32Array.from(hs) } : null;
+  });
+  return list(idx, hs);
 }
 
-// all of `lakes` (each with its level and box) in one tile: { idx, h }, the lowest where two of them meet, or null
-export function digTile(H, lakes, frame, z, tx, ty, room = null) {
-  let at = null; const free = new Map();
-  for (const l of lakes) { const d = digLake(H, l, frame, z, tx, ty, room, free); if (!d) continue; at ||= new Map(); d.idx.forEach((k, i) => { const was = at.get(k); if (was === undefined || d.h[i] < was) at.set(k, d.h[i]); }); }
-  return at ? { idx: Uint32Array.from(at.keys()), h: Float32Array.from(at.values()) } : null;
+// ... and the bank round it, where the land there lies under the water. held(x, z): where nothing may stand in the way (a river runs in or out)
+export function rimLake(H, lake, frame, z, tx, ty, room = null, held = null, free = new Map(), P = plot(lake, frame, z, tx, ty, room, free)) {
+  if (!P) return null; const { m, X, Y, pool, out, xOf, zOf, roomAt, goesOn } = P, [UP, RIM, FALL] = BASIN.RIM, WIDE = pool ? BASIN.POOL[1] : RIM, top = lake.level + (pool ? BASIN.POOL[0] : BASIN.LIP), far = WIDE + (UP + BASIN.LIP) / FALL / m, idx = [], hs = [];
+  cells(P, (i, gx, gy) => {
+    const d = out[i]; if ((!d && !pool) || d > far) return; const k = (gy - Y) * 256 + gx - X, h = H[k]; let to = Math.min(top - Math.max(0, d - WIDE) * m * FALL, h + UP); if (to <= h || (P.cut && goesOn(gx, gy))) return;
+    if (room) { to = Math.min(to, h + Math.max(0, roomAt(gx, gy) - BASIN.KEEP[0]) * BASIN.KEEP[1]); if (to <= h) return; }
+    if (held && held(xOf(gx + 0.5), zOf(gy + 0.5))) return;
+    idx.push(k); hs.push(to);
+  });
+  return list(idx, hs);
+}
+
+// all of `lakes` (each with its level and box) in one tile: { idx, h }, or null. First the banks that hold them, the highest where
+// two of them meet; then the beds and the slopes, the lowest
+export function digTile(H, lakes, frame, z, tx, ty, room = null, held = null) {
+  const at = new Map(), free = new Map(), plots = lakes.map((l) => plot(l, frame, z, tx, ty, room, free)); let G = H;
+  lakes.forEach((l, i) => { const d = plots[i] && rimLake(H, l, frame, z, tx, ty, room, held, free, plots[i]); if (!d) return; if (G === H) G = H.slice(); d.idx.forEach((k, j) => { if (d.h[j] > G[k]) { G[k] = d.h[j]; at.set(k, G[k]); } }); });
+  const low = new Map(); lakes.forEach((l, i) => { const d = plots[i] && digLake(G, l, frame, z, tx, ty, room, free, plots[i]); if (d) d.idx.forEach((k, j) => { const was = low.get(k); if (was === undefined || d.h[j] < was) low.set(k, d.h[j]); }); });
+  for (const [k, h] of low) at.set(k, h);
+  return at.size ? { idx: Uint32Array.from(at.keys()), h: Float32Array.from(at.values()) } : null;
 }
 
 // Vector tiles cut a lake into parts, one a tile. Which parts are one lake: those whose straight cuts lie on the same line and
@@ -125,7 +150,7 @@ export function spillOf(C, near, low) {
 // Past DEEP the bottom does not show: there it is simply OPEN water, in long strips. All of a lake that lies in `box` ([x0, x1, z0, z1])
 // is among them, so the map's own outline is not drawn there at all: it lies metres out over a beach, and the land, drawn a little
 // further off than it is (SINK in src/world.js), did not hide it
-export const SHORE = { R: 260, STEP: 60, DEEP: 1, OPEN: 5, OUT: 2.5, DAMP: 0.16 };   // m round the rider; m they ride before it is laid anew; depth it goes down to; pixels past the map's shore; m over the water that the land is damp
+export const SHORE = { R: 260, STEP: 60, DEEP: 1, OPEN: 5, OUT: 2.5, DAMP: 0.16, EDGE: [0.35, 6, 2.5] };   // m round the rider; m they ride before it is laid anew; depth it goes down to; pixels past the map's shore; m over the water that the land is damp; EDGE: where the map's outline is the shore the bottom falls so many m a m, looked for so many m off, and no triangle has a longer side than that (m)
 // Gives { pos, deep, damp, box }; damp: the strip of wet land over it, draped on the ground, [x, y, z, how wet 0 .. 1] a corner
 export function shoreCells(lakes, terrain, x, z, lift, R = SHORE.R) {
   const pos = [], deep = [], damp = [], S = SHORE, f = terrain.frame, Zm = terrain.z, m = 1 / terrain.pxPerM, [px, py] = terrain.toPx(x, z), n = Math.ceil(R / m), xs = (gx) => (pxToLon(gx, Zm) - f.lon0) * f.kx, zs = (gy) => -(pxToLat(gy, Zm) - f.lat0) * f.kz;
@@ -142,24 +167,50 @@ export function shoreCells(lakes, terrain, x, z, lift, R = SHORE.R) {
     const rim = (i, j) => at(Math.min(C.w, Math.max(0, i)), Math.min(C.h, Math.max(0, j))), fall = (i, j) => Math.hypot(rim(i + 1, j) - rim(i - 1, j), rim(i, j + 1) - rim(i, j - 1)) / (2 * m);
     // Land past the shore that is lower than the water and falls on away from it stays dry: only what the land holds in is water
     const spill = spillOf(C, near, (i, j) => Math.max(at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)) > 0);
+    // is the shore followed on all sides of a corner?
+    const goesOn = (i, j) => { for (let b = j - 1; b <= j; b++) for (let a = i - 1; a <= i; a++) if (a < 0 || b < 0 || a >= C.w || b >= C.h || near[b * C.w + a] > SHORE.OUT || spill[b * C.w + a]) return 0; return 1; };
     for (let j = 0; j < C.h; j++) for (let i = 0, from = -1; i <= C.w; i++) {
       const o = j * C.w + i, on = i < C.w && near[o] <= SHORE.OUT && !spill[o], a = on ? at(i, j) : 0, b = on ? at(i + 1, j) : 0, c = on ? at(i, j + 1) : 0, d = on ? at(i + 1, j + 1) : 0;
       // (a strip a row; a hair wider than its row, or the ground would sparkle through where two of them meet)
       const open = on && Math.min(a, b, c, d) >= SHORE.DEEP && (C.cover[o] || Math.max(a, b, c, d) < 50); if (open) { if (from < 0) from = i; continue; }
       if (from >= 0) { const x0 = xs(C.x0 + from), x1 = xs(C.x0 + i), z0 = zs(C.y0 + j), z1 = zs(C.y0 + j + 1), e = Math.sign(z1 - z0) * 0.02; flat([[x0, z0 - e], [x0, z1 + e], [x1, z1 + e], [x1, z0 - e]], y); from = -1; }
       // where the water would run off, it ends as the map has it
-      if (i < C.w && spill[o] === 2) for (let t = 0; t < (l.tris || []).length; t += 6) flat(within(l.tris, t, xs(C.x0 + i), xs(C.x0 + i + 1), zs(C.y0 + j), zs(C.y0 + j + 1)), y);
+      // (and it is as shallow there as anywhere by the land: it was open water up to its edge, a dark triangle beside the pale rest of a pond)
+      if (i < C.w && spill[o] === 2) {
+        const x0 = xs(C.x0 + i), x1 = xs(C.x0 + i + 1), z0 = zs(C.y0 + j), z1 = zs(C.y0 + j + 1), A = at(i, j), B_ = at(i + 1, j), C_ = at(i, j + 1), D_ = at(i + 1, j + 1), edge = outlineBy(l, x0, x1, z0, z1, S.EDGE[1]);
+        const under = (px, pz) => { const u = (px - x0) / (x1 - x0), v = (pz - z0) / (z1 - z0); return u + v <= 1 ? A + (B_ - A) * u + (C_ - A) * v : D_ + (C_ - D_) * (1 - u) + (B_ - D_) * (1 - v); };
+        const deepAt = (px, pz, h) => { let d = S.EDGE[1]; for (const e of edge) d = Math.min(d, Math.sqrt(segD2(px, pz, ...e))); const w = Math.max(0, Math.min(h, S.DEEP * 1.5, d * S.EDGE[0])); return [w, Math.max(0.02, w / Math.max(d, 0.05))]; };
+        for (let t = 0; t < (l.tris || []).length; t += 6) {
+          const P = within(l.tris, t, x0, x1, z0, z1); let area = 0; for (let k = 2; k < P.length; k++) area += (P[k - 1][0] - P[0][0]) * (P[k][1] - P[0][1]) - (P[k][0] - P[0][0]) * (P[k - 1][1] - P[0][1]); if (area > 0) P.reverse();
+          for (let k = 2; k < P.length; k++) split([P[0], P[k - 1], P[k]], S.EDGE[2], (q) => { const W = over(q.map((c) => [c[0], c[1], under(c[0], c[1]), 0]), 0); for (let n = 2; n < W.length; n++) for (const c of [W[0], W[n - 1], W[n]]) { pos.push(c[0], y, c[1]); deep.push(...deepAt(c[0], c[1], c[2])); } });   // (and no water on land that lies over it: brown corners showed through the grass)
+        }
+      }
       if (!on || Math.max(a, b, c, d) <= -SHORE.DAMP || Math.min(a, b, c, d) >= SHORE.DEEP) continue;
       const fa = fall(i, j), fb = fall(i + 1, j), fc = fall(i, j + 1), fd = fall(i + 1, j + 1), x0 = xs(C.x0 + i), x1 = xs(C.x0 + i + 1), z0 = zs(C.y0 + j), z1 = zs(C.y0 + j + 1);
-      for (const T of [[[x0, z0, a, fa], [x0, z1, c, fc], [x1, z0, b, fb]], [[x1, z0, b, fb], [x0, z1, c, fc], [x1, z1, d, fd]]]) {
+      const K = [[x0, z0, a, fa], [x1, z0, b, fb], [x0, z1, c, fc], [x1, z1, d, fd]], goes = [goesOn(i, j), goesOn(i + 1, j), goesOn(i, j + 1), goesOn(i + 1, j + 1)];
+      for (const at3 of [[0, 2, 1], [1, 2, 3]]) {
+        const T = at3.map((k) => K[k]);
         const P = over(T, 0); for (let k = 2; k < P.length; k++) for (const p of [P[0], P[k - 1], P[k]]) { pos.push(p[0], y, p[1]); deep.push(p[2], p[3]); }
         // (the land's side: turned over, what is under the water is what is cut off)
-        const Q = over(over(T, -SHORE.DAMP).map((p) => [p[0], p[1], -p[2], p[3]]), 0); for (let k = 2; k < Q.length; k++) for (const p of [Q[0], Q[k - 1], Q[k]]) damp.push(p[0], y + p[2], p[1], 1 - p[2] / SHORE.DAMP);
+        // (and where it is not followed any further it has faded: it ended in a dark corner on the grass)
+        const Q = over(over(T.map(([px, pz, v], k) => [px, pz, v, goes[at3[k]]]), -SHORE.DAMP).map((p) => [p[0], p[1], -p[2], p[3]]), 0); for (let k = 2; k < Q.length; k++) for (const p of [Q[0], Q[k - 1], Q[k]]) damp.push(p[0], y + p[2], p[1], (1 - p[2] / SHORE.DAMP) * p[3]);
       }
     }
     each[each.length - 1][1] = (pos.length - from0) / 3;
   }
   return { pos, deep, damp, box, each };
+}
+const segD2 = (px, pz, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz, t = l ? Math.min(1, Math.max(0, ((px - ax) * dx + (pz - az) * dz) / l)) : 0; return (px - ax - dx * t) ** 2 + (pz - az - dz * t) ** 2; };
+// the stretches [ax, az, bx, bz] of a lake's outline within d m of the box; not the cuts of the map's own tiles, where the lake goes on
+function outlineBy(l, x0, x1, z0, z1, d) {
+  const out = [], lo = Math.min(z0, z1) - d, hi = Math.max(z0, z1) + d, cut = (a, b) => (l.cuts || []).some(([ax, at]) => Math.abs(a[ax] - at) < 0.05 && Math.abs(b[ax] - at) < 0.05);
+  for (const r of [l.outer, ...(l.holes || [])]) for (let i = 0; i < r.length; i++) { const a = r[i], b = r[(i + 1) % r.length]; if (Math.max(a[0], b[0]) < x0 - d || Math.min(a[0], b[0]) > x1 + d || Math.max(a[1], b[1]) < lo || Math.min(a[1], b[1]) > hi || cut(a, b)) continue; out.push([a[0], a[1], b[0], b[1]]); }
+  return out;
+}
+// a triangle cut in two at its longest side until none is longer than `most`
+function split(T, most, put, n = 0) {
+  let k = 0, l = 0; for (let i = 0; i < 3; i++) { const a = T[i], b = T[(i + 1) % 3], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (d > l) { l = d; k = i; } } if (l <= most || n > 9) { put(T); return; }
+  const a = T[k], b = T[(k + 1) % 3], c = T[(k + 2) % 3], q = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; split([a, q, c], most, put, n + 1); split([q, b, c], most, put, n + 1);
 }
 // the part of triangle t of T (x, z, x, z ...) inside the box from (x0, z0) to (x1, z1), as [x, z] corners
 function within(T, t, x0, x1, z0, z1) {

@@ -39,7 +39,7 @@ test('what a phone tip says to press is on the screen', () => {
 test('the controls list: keys at a keyboard, pad and buttons on a phone, a controller where there is one', () => {
   assert.deepEqual(helpRows(false), [...KEY_ROWS, PAD_ROW]); assert.deepEqual(helpRows(true), TOUCH_ROWS); assert.deepEqual(helpRows(true, true), [...TOUCH_ROWS, PAD_ROW]);
   for (const r of TOUCH_ROWS) for (const t of r) assert.equal(offPhone(t), null, t);
-  assert.match(helpHTML(false), /<kbd>Shift<\/kbd><span>Sprint · <kbd>F<\/kbd> tuck<\/span>/); assert.doesNotMatch(helpHTML(true), /WASD|<kbd>[A-Z]<\/kbd>/);
+  assert.match(helpHTML(false), /<kbd>Left Shift<\/kbd><span>Sprint · <kbd>F<\/kbd> tuck<\/span>/); assert.doesNotMatch(helpHTML(true), /WASD|<kbd>[A-Z]<\/kbd>/);
   for (const w of ['sprint', 'tuck', 'manual', 'high five', 'trail map', 'Mute', 'replay', 'zoom', 'lift', 'start a run again']) assert.ok(TOUCH_ROWS.flat().join(' ').includes(w), `the phone's list leaves out: ${w}`);
 });
 

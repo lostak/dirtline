@@ -103,10 +103,10 @@ export class Board {
   async top(place, route, limit = 10) {
     if (!this.enabled()) return [];
     const k = this.key(place, route), c = this.cache.get(k);
-    if (c && Date.now() - c.at < 60000) return c.rows;
+    if (c && Date.now() - c.at < 60000 && (c.most >= limit || c.rows.length < c.most)) return c.rows.slice(0, limit);
     const rows = await rpc('dirtline_board', { p_place: place, p_route: route.slice(0, 120), p_limit: limit });
     const shown = (rows || []).map((r) => ({ ...r, rider: cleanName(r.rider, 'Rider') }));
-    this.cache.set(k, { at: Date.now(), rows: shown });
+    this.cache.set(k, { at: Date.now(), rows: shown, most: limit });
     return shown;
   }
   async ghost(id, frame) { return unpackGhost(frame, await rpc('dirtline_ghost', { p_id: id })); }

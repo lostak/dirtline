@@ -21,6 +21,7 @@ export const GSHADE = {
   SPRIG: { R: 0.25, H: 0.1, REACH: 13, FADE: 5 },   // the ankle-high plants, of size 1: only those close by, where they looked stuck on
   SKY: 0.55, WIDE: 1.6,        // share of the sky's light hidden right under it, and how far round it that reaches (half widths)
   STANDS: 0.004, PULL: [0.08, 0.01],   // what mark a thing has that is drawn where it is (in a garden, a yard, a graveyard: src/gardens.js), and how much nearer the eye its shadow is then: m, and per m. As near as a rock's it lay over the thing's own foot, which looked as if it stood in black water
+  BLADES: 0.009,               // ... and the mark of a yucca: a star of blades, each throwing its own
   MOVE: 3,                     // m the eye travels before they are gathered again
 };
 const f = (v, n = 2) => v.toFixed(n);
@@ -36,9 +37,15 @@ const MAIN = `
     d += 0.1 * dot(z5, vRag.xy) + 0.07 * dot(vec2(z5.x * z6.x - z5.y * z6.y, z5.x * z6.y + z5.y * z6.x), vRag.zw);
   }
   hit = vFar.x * (1.0 - smoothstep(vSpot.w > 0.01 ? 0.62 : 0.82, 1.0, d));
+  // (there are a few dozen at most, so these may have their angle) the blades fan out from the foot, drawn out with the shadow, each narrower toward its tip
+  if (vSpot.w > ${f(GSHADE.BLADES - 0.002, 4)} && vSpot.w < 0.01) {
+    vec2 b = vec2(vSpot.x / (vSpot.x > 0.0 ? 1.0 + vSpot.z : 1.0), vSpot.y); float o = length(b), a = atan(b.y, b.x);
+    float blade = max(0.5 + 0.5 * cos(a * 21.0 + vSpot.z * 7.0), 0.9 * (0.5 + 0.5 * cos(a * 13.0 - 1.3)));
+    hit = vFar.x * (1.0 - smoothstep(0.86, 1.0, o)) * smoothstep(o * 1.15 - 0.5, o * 1.15 - 0.1, blade);
+  }
   sky = 1.0 - ${f(GSHADE.SKY)} * vFar.y * (1.0 - smoothstep(0.5, ${f(GSHADE.WIDE)}, length(vec2(vSpot.x, side))));`;
-export const shadeMaterial = (U) => darkMaterial('dirtline-gshade7', U, {
-  // spot: x, y, z, half width; tilt: how the ground falls per m along x and z, the height that throws, 0 stone / STANDS what stands where it is drawn / 0.05..1 leafy / 1..2 a sprig / below 0 a log (logTilt)
+export const shadeMaterial = (U) => darkMaterial('dirtline-gshade8', U, {
+  // spot: x, y, z, half width; tilt: how the ground falls per m along x and z, the height that throws, 0 stone / STANDS what stands where it is drawn / 0.05..1 leafy / 1..2 a sprig / BLADES a yucca / below 0 a log (logTilt)
   pars: 'attribute vec4 spot, tilt; uniform vec4 gSun; uniform vec2 gFar; varying vec4 vSpot, vRag; varying vec2 vFar;' + DUCK_GLSL,
   // as much nearer the eye as the stones are: a stone's foot still stands before its shadow
   pull: `(tilt.w > 0.0 && tilt.w < 0.01 ? ${f(GSHADE.PULL[0], 3)} + ${f(GSHADE.PULL[1], 3)} * length(mvPosition.xyz) : min(${f(PULL[2])}, ${f(PULL[0], 3)} + ${f(PULL[1], 4)} * dot(mvPosition.xyz, mvPosition.xyz)))`,
@@ -85,20 +92,21 @@ export class GroundShade {
   // stones: src/rocks.js TrailDetailView; near: the shrubs round the rider (src/understory.js), far: those past them (src/scrub.js)
   // low: the ankle-high plants (src/strew.js)
   // posts: what stands along the roads (src/street.js)
-  // fallen: the logs and boulders in the woods (src/forest.js), kept: what stands in the gardens (src/gardens.js)
+  // fallen: the logs and boulders in the woods (src/forest.js), or several such: with the log rides (src/bridges.js shade); kept: what stands in the gardens (src/gardens.js)
   update(x, z, sun, sharp, ground, stones, near, far, low = null, fallen = null, kept = null, cacti = null, posts = null) {
     if (!this.mesh) return;
     const l = Math.hypot(sun.x, sun.z) || 1, up = Math.max(0, Math.min(1, (sun.y - CAST.SUN[0]) / (CAST.SUN[1] - CAST.SUN[0])));
     this.U.gSun.value.set(sun.x / l, sun.z / l, Math.min(GSHADE.RUN, l / Math.max(0.05, sun.y)), up * sharp * (1 - 0.55 * WET[3]));   // (bare twigs under snow keep little of the sun off)
+    const down = (Array.isArray(fallen) ? fallen : [fallen]).filter(Boolean);
     // gathered again when the eye has moved on, or something came up that was not there, or a square was planted anew (its houses came in: a bush in a garden goes)
-    const seen = `${stones ? stones.turn : 0},${near.turn ?? near.chunks.size},${far.close ?? far.chunks.size},${low ? low.turn ?? low.chunks.size : 0},${fallen ? fallen.turn : 0},${kept ? kept.turn : 0},${cacti ? cacti.turn : 0},${posts ? posts.turn : 0}`;
+    const seen = `${stones ? stones.turn : 0},${near.turn ?? near.chunks.size},${far.close ?? far.chunks.size},${low ? low.turn ?? low.chunks.size : 0},${down.map((o) => o.turn)},${kept ? kept.turn : 0},${cacti ? cacti.turn : 0},${posts ? posts.turn : 0}`;
     if ((x - this.cx) ** 2 + (z - this.cz) ** 2 < GSHADE.MOVE ** 2 && seen === this.seen) return;
     this.cx = x; this.cz = z; this.seen = seen;
     const { R, MAX } = this.q, S = this.mesh.geometry.attributes.spot, T = this.mesh.geometry.attributes.tilt, mid = Math.min(UNDER[this.name].R - 4, R); let n = 0;
     const put = (px, py, pz, r, fx, fz, h, leaf) => { if (n >= MAX) return; S.setXYZW(n, px, py, pz, r); T.setXYZW(n, Math.max(-1.2, Math.min(1.2, fx)), Math.max(-1.2, Math.min(1.2, fz)), h, leaf); n++; };
     if (stones) for (const s of stones.lying) put(s.x, s.y, s.z, s.r, s.fx, s.fz, s.h, 0);
-    for (const o of [kept, cacti, posts]) if (o) for (const s of o.lying) put(s.x, s.y, s.z, s.r, s.fx, s.fz, s.h, o === kept ? GSHADE.STANDS : 0);   // (cacti: src/desert.js)
-    if (fallen) for (const s of fallen.lying) if ((s.x - x) ** 2 + (s.z - z) ** 2 < R * R) put(s.x, s.y, s.z, s.r, s.fx, s.fz, s.h, s.long ? logTilt(s.long, s.yaw) : 0);
+    for (const o of [kept, cacti, posts]) if (o) for (const s of o.lying) put(s.x, s.y, s.z, s.r, s.fx, s.fz, s.h, o === kept ? GSHADE.STANDS : s.blades ? GSHADE.BLADES : 0);   // (cacti: src/desert.js)
+    for (const o of down) for (const s of o.lying) if ((s.x - x) ** 2 + (s.z - z) ** 2 < R * R) put(s.x, s.y, s.z, s.r, s.fx, s.fz, s.h, s.long ? logTilt(s.long, s.yaw) : 0);
     for (const [set, a0, a1, w, k] of [[near, 0, mid, 6, 'shrubs'], [far, mid, R, 4, 'at']]) for (const ch of set.chunks.values()) {
       const A = ch[k]; if (!A || !A.length || Math.hypot(ch.mx - x, ch.mz - z) > a1 + 24) continue;   // (24: from the middle of a square of the far ones to its corner)
       // how the ground lies under each, worked out once

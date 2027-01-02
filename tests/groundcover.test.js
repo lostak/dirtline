@@ -34,7 +34,7 @@ test('cover: the photo colour says what the ground is', () => {
 test('cover: the shader uses the same thresholds as coverOf, near the rider only; the dark is grass or earth in the shade', () => {
   const f = (n) => n.toFixed(3);
   assert.ok(COVER_MAP.includes(`float dark = smoothstep(${f(COVER.DARK[1])}, ${f(COVER.DARK[0])}, lumC);`));
-  assert.ok(COVER_MAP.includes(`float veg = smoothstep(${f(COVER.VEG[0])}, ${f(COVER.VEG[1])}, pc.g / max(max(pc.r, pc.b), 1e-4));`));
+  assert.ok(COVER_MAP.includes(`float veg = smoothstep(${f(COVER.VEG[0])}, ${f(COVER.VEG[1])}, pc.g / max(max(pc.r, pc.b), 1e-4)) * (1.0 - clamp(`));
   assert.ok(COVER_MAP.includes(`smoothstep(${f(COVER.STONE[0])}, ${f(COVER.STONE[1])}, lumC) * (1.0 - smoothstep(${f(COVER.SAT * 0.6)}, ${f(COVER.SAT)}, satC))`));
   assert.ok(COVER_MAP.includes(`1.0 - smoothstep(${COVER.NEAR[0].toFixed(1)}, ${COVER.NEAR[1].toFixed(1)}, camD)`));
   assert.ok(COVER.NEAR[0] < COVER.NEAR[1] && COVER.NEAR[1] <= 80, 'detail only where the photo is coarser than the screen');
@@ -66,7 +66,7 @@ test('cover: on Medium and High riding tiles, never on the backdrop or far view'
 });
 
 test('meadow and forest floor: greener and no paler near the rider, brown under the crowns, the shader the same', async () => {
-  const { MEADOW, meadow, LITTER, litterShare, LITTER_K, groundLights } = await import('../src/groundcover.js');
+  const { MEADOW, meadow, LITTER, litterShare, LITTER_K, groundLights, BUNCH } = await import('../src/groundcover.js');
   const lum = ([r, g, b]) => r * 0.3 + g * 0.59 + b * 0.11;
   for (const [hex, pale] of [['#b9c2b0', 1], ['#8f9a7c', 1], ['#5e7a3c', 0], ['#3a4a2c', 0]]) {
     const c = lin(hex), m = meadow(c);
@@ -92,7 +92,7 @@ test('meadow and forest floor: greener and no paler near the rider, brown under 
   assert.ok(chunk.includes('treeSS = treeShade(') && !out.includes('treeShade(') && out.includes('vec2 treeSS = gcTree;') && out.includes('treeSS.x') && out.includes('treeSS.y'));
   // the same true colours on every quality: with and without the fine detail
   const { SOILK_GLSL } = await import('../src/groundcover.js'), [fine, plain] = COVER_MAP.split('#else');
-  for (const half of [fine, plain]) assert.ok(half.includes(`meadowK, mix(${MEADOW.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark))`) && half.includes(`earthK, mix(${SOILK_GLSL}, ${MEADOW.SHADE.toFixed(2)}, dark))`) && half.includes(`max(lumC - ${MEADOW.PALE.toFixed(3)}, 0.0) * ${MEADOW.PULL.toFixed(2)} / (1.0 +`));
+  for (const half of [fine, plain]) assert.ok(half.includes(`meadowK, mix(mix(${MEADOW.K.toFixed(2)}, ${BUNCH.K.toFixed(2)}, clamp(`) && half.includes(`, 0.0, 1.0)), ${MEADOW.SHADE.toFixed(2)}, dark))`) && half.includes(`earthK, mix(${SOILK_GLSL}, ${MEADOW.SHADE.toFixed(2)}, dark))`) && half.includes(`max(lumC - ${MEADOW.PALE.toFixed(3)}, 0.0) * ${MEADOW.PULL.toFixed(2)} / (1.0 +`));
 });
 
 test('burnt-out photo ground: never lighter than real soil or gravel near the rider, snow stays white, the shader the same', async () => {
@@ -260,4 +260,14 @@ test('red rock country: the bare earth beside a trail is as red as the trail, el
   assert.ok(rg(at(soilK(hue))) > 2.2 && rg(at(MEADOW.SOIL.K)) < 2, `${rg(at(soilK(hue)))} ${rg(at(MEADOW.SOIL.K))}`);
   // the grass: straw to olive on red land however much rain the map gives it, as before anywhere else
   const straw = (dry, red) => World.prototype.strawAt.call({ dryAt: () => dry, redLand: () => red }, 0, 0); assert.equal(straw(0, 0), 0); assert.ok(straw(0, 1) >= 0.7); assert.equal(straw(1, 0), 1); assert.equal(straw(1, 1), 1); const g = meadowHue(straw(0, 1)); assert.ok(g[0] > g[1], `${g}`);
+});
+
+test('red rock country has bunch grass with bare earth between, straw and olive, and green country keeps its meadows', async () => {
+  const { BUNCH, GRAIN, GRAIN_MAP, COVER_MAP, bunchShare } = await import('../src/groundcover.js'), { sunDried } = await import('../src/grass.js');
+  for (const n of [0, 0.4, 1]) assert.equal(bunchShare(0, n), 1, 'nothing changes where the land is not red'); assert.ok(bunchShare(1, 0.2) < 0.1 && bunchShare(1, 0.7) === 1); let last = 0; for (let n = 0; n <= 1; n += 0.05) { assert.ok(bunchShare(1, n) >= last); last = bunchShare(1, n); }
+  assert.equal(COVER_MAP.split(`* ${BUNCH.MOST.toFixed(2)} * (1.0 - smoothstep(${BUNCH.PATCH.map((v) => v.toFixed(2)).join(', ')}, dn * 0.6 + sw.r * 0.4))`).length, 3, 'on every quality, Low too');
+  // the grass's tint, blades and clumps taken at their average: green in a wet country, redder than it is green in a desert
+  const m = /clamp\(sw\.b \* ([\d.]+) \+ dn \* ([\d.]+) - ([\d.]+) \+ ([\d.]+) \* \(1\.0 - turfy\)/.exec(GRAIN_MAP); assert.ok(m, 'the shader goes by how dry it is');
+  const tint = (turfy) => { const k = Math.min(1, Math.max(0, m[1] * 0.5 + m[2] * 0.5 - m[3] + m[4] * (1 - turfy))); return GRAIN.GREEN.map((g, i) => g + (GRAIN.DRY[i] - g) * k); }, wet = tint(1), dry = tint(0); assert.ok(wet[1] > wet[0] && dry[0] > dry[1], `${wet} / ${dry}`);
+  assert.equal(sunDried(0, 1), 0); for (const lot of [0, 0.5, 1]) assert.ok(sunDried(1, lot) >= 0.7 && sunDried(1, lot) <= 1);
 });

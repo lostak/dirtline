@@ -17,6 +17,7 @@ const SAY = {
   trailMap: ['Click anywhere to go there. Drag to move, scroll to zoom.', 'Tap anywhere to go there. Drag to move, pinch to zoom.'],
   trailMapPast: ['That is past the edge of the riding area. Click inside the dashed line.', 'That is past the edge of the riding area. Tap inside the dashed line.'],
   drawHow: ['Hold the mouse button and draw a line down the mountain. The right button moves the map, scroll to zoom.', 'Draw a line down the mountain with one finger. Two fingers move the map and zoom.'],
+  drawPiece: ['Click the line to put it there. Drag one to move it, click it to take it off.', 'Tap the line to put it there. Drag one to move it, tap it to take it off.'],
   drawMore: ['Drag on from either end to make it longer.', 'Draw on from either end to make it longer.'],
   voiceOn: ['Voice is on. Press N or click the microphone to mute.', 'Voice is on. Tap the microphone to mute.'],
   garage: ['WASD walk · drag to look · click kit to fit it · PgUp/PgDn next wall', 'Flick for the next wall · drag to spin your bike · tap kit to try it on'],
@@ -42,19 +43,23 @@ export const TIPS = [
   ['Tap J in the air for a barspin, with A or D held for a tailwhip. All the tricks are in the Rider panel.', 'Tap TRICK in the air for a barspin, with the pad to one side for a tailwhip. All the tricks are in the Rider panel.'],
   ['Manual: hold J and pull back with S to lift the front wheel, then keep it balanced. Jumps and manuals in one go count for more.', 'Manual: hold PUMP and pull the pad down to lift the front wheel, then keep it balanced. Jumps and manuals in one go count for more.'],
   BOTH('Brake hard with the bars turned to slide the rear round a tight corner.'),
+  BOTH('Ripples before a tight corner are braking bumps: brake before them, or keep to the smooth edge of the trail.'),
+  ['Time lost on a trail? The card after a timed run shows where and why, and Practise takes you back to just that place.', 'Time lost on a trail? The card after a timed run shows where and why, and Practise takes you back to just that place.'],
+  ['Nose pivot round a hairpin: slow down, hold S with A or D, then hold Space. The back wheel comes up and the bike swings round.', 'Nose pivot round a hairpin: slow down, pad down and to one side, then hold HOP. The back wheel comes up and the bike swings round.'],
   ['Pump for free speed: hold J as you drop into a dip or a berm, let go as the ground rises. Berms hold far more speed than flat turns.', 'Pump for free speed: hold PUMP as you drop into a dip or a berm, let go as the ground rises. Berms hold far more speed than flat turns.'],
+  BOTH('Ride close behind somebody: there is less wind in their slipstream, so you go faster. Pull out and pass.'),
   BOTH('Trees hurt. Shortcuts through the forest end in the dirt.'),
 ];
 export const tip = (i, touch) => TIPS[i % TIPS.length][touch ? 1 : 0];
 
 // Settings > Controls. [what you press, what it does]; a part in [square brackets] is drawn as a key.
 export const KEY_ROWS = [
-  ['W / ↑', 'Pedal · in the air: nose down'],
+  ['W / ↑', 'Pedal · in the air: nose down (let go of it first)'],
   ['S / ↓', 'Brake (with A/D: slide the rear round) · in the air: nose up'],
   ['A D / ← →', 'Steer · in the air: spin'],
-  ['Space', 'Hold to load, release to hop (time it on jump lips)'],
+  ['Space', 'Hold to load, release to hop (time it on jump lips) · slow, with [S] and [A] or [D]: a nose pivot, round a hairpin on the front wheel'],
   ['J', 'On the ground: pump (hold into dips and compressions, let go over bumps) · in the air: whip (let go before you land) · with [S]: a manual, front wheel up, balanced with [S] and [W]'],
-  ['Shift', 'Sprint · [F] tuck'],   // (Ctrl does it too, but not on a portal: with W, the pedal key, it closes the browser's tab)
+  ['Left Shift', 'Sprint · [F] tuck'],   // (not the right one, and no Ctrl: src/keys.js TAKEN)
   ['E', 'Ride the lift'],
   ['T', 'Trails and lifts · [M] trail map (click a point to teleport there) · [P] riders · [B] rider progress · [R] restart run'],
   ['C', 'Camera · [Esc] map · [F3] frame rate'],
@@ -65,14 +70,14 @@ export const KEY_ROWS = [
   ['Draw a trail', 'On the trail map: hold the mouse button and draw a line down the hill, then ride it or send it to a friend. The right button moves the map'],
   ['1 – 6', 'Quick chat to riders nearby: Follow me · Wait up · Race you down? · Nice line! · Lift? · Watch this'],
   ['Z', 'After a jump or a crash: once more, from a few seconds before it'],
-  ['V', 'Replay the last 30 s (or your run, from its result) · in a replay: [Space] pause, [← →] skip, [C] camera, [F] photo. Friends who rode near you are in it: pick a name to follow that rider'],
+  ['V', 'Replay the last 30 s (or your run, from its result) · in a replay: [Space] pause, [← →] skip, [C] camera, [F] photo, [R] film it: a video of your best trick or your run, tall or wide, with sound. Friends who rode near you are in it: pick a name to follow that rider'],
 ];
 export const TOUCH_ROWS = [
-  ['Pad up', 'Pedal, all the way up to sprint · in the air: nose down'],
+  ['Pad up', 'Pedal, all the way up to sprint · in the air: nose down (let go of it first)'],
   ['Pad down', 'Brake (with the pad to one side: slide the rear round) · in the air: nose up'],
   ['Pad left / right', 'Steer · in the air: spin'],
   ['Tilt', 'Steer by turning the phone like handlebars: switch it on in Settings'],
-  ['HOP', 'Hold to load, let go to hop (time it on jump lips)'],
+  ['HOP', 'Hold to load, let go to hop (time it on jump lips) · slow, with the pad down and to one side: a nose pivot, round a hairpin on the front wheel'],
   ['PUMP', 'On the ground: hold into dips and compressions, let go over bumps · with the pad down: a manual, front wheel up, balanced with the pad'],
   ['TRICK', 'The same button in the air: tap for a barspin, hold for a whip (let go before you land)'],
   ['BRAKE', 'Brake without letting go of the steering'],
@@ -95,7 +100,7 @@ const safe = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 export const helpHTML = (touch, pad, site) => helpRows(touch, pad, site).map(([k, v]) => `<kbd>${safe(k)}</kbd><span>${safe(v).replace(/\[([^\]]+)\]/g, '<kbd>$1</kbd>')}</span>`).join('');
 
 // a button's title names its key at the end, "Camera (C)": a phone has no such key
-export const HOTKEY = / \((?:[A-Z]|Esc|Space|Shift|Ctrl|Enter|F\d+)\)/g;
+export const HOTKEY = / \((?:[A-Z]|Esc|Space|Shift|Enter|F\d+)\)/g;
 export const titled = (t, touch) => (touch ? String(t).replace(HOTKEY, '') : t);
 
 // Everything that is written into index.html, said for this device: once, before anything shows.

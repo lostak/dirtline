@@ -4,13 +4,20 @@
 // numbers that need hardly any unpacking (openArea). It comes to the same either way (tests/area.accuracy.test.js). Pure: no three.js here.
 import { TrailIndex, FeatureIndex, TreadIndex, planFeatures, blocking, parseArea } from './trails.js';
 import { DetailIndex } from './detail.js';
-import { planLadders, shareAt } from './ladders.js';
+import { planLadders, planMapped, shareAt } from './ladders.js';
+import { overDeck } from './overpass.js';
+import { planSeesaws } from './seesaw.js';
+import { planLogs } from './logs.js';
+import { ownDecks } from './pieces.js';
 import { makeFrame, southwest } from './geo.js';
 
 // no root or stone where something is built
 const clearOf = (features) => (x, z) => features.height(x, z) > 0.02;
-// the ladders of planks a park at that frame has (src/ladders.js)
-export const laddersOf = (trails, P, at) => planLadders(trails, P.features, P.index, shareAt(at.lat0, at.lon0, southwest(at.lat0, at.lon0, 0) > 0));
+// the ladders of planks a park at that frame has (src/ladders.js), its see-saws (src/seesaw.js) and its log rides (src/logs.js), and those somebody put on a trail of their own (src/pieces.js)
+export const laddersOf = (trails, P, at) => { const share = shareAt(at.lat0, at.lon0, southwest(at.lat0, at.lon0, 0) > 0), L = planLadders(trails, P.features, P.index, share); L.push(...planSeesaws(trails, P.features, P.index, share, L)); return [...L, ...planLogs(trails, P.features, P.index, share, L), ...ownDecks(trails)]; };
+
+// the bridges and boardwalks the map itself has, over water or another trail (src/ladders.js, src/overpass.js)
+export const mappedOf = (trails, spans) => planMapped([...trails, ...(spans || [])], overDeck);
 
 // The part of World.setArea that needs no ground: lookups, planned berms and jumps, tread, resampled trails.
 // startRide works it out while the ground is still downloading (~0.6 s of a slowed phone's main thread).
@@ -38,10 +45,11 @@ export function areaSteps(area) {
 
 // A trail's samples, every 1.5 m with the metres to each, made when they are first asked for: a park has five hundred kilometres of
 // trails, a third of a million samples, and most of them are never ridden near
+export const SAMPLE = { STEP: 1.5 };   // m
 export function laySamples(t) {
   const set = (value) => Object.defineProperty(t, 'samples', { value, writable: true, configurable: true, enumerable: true });
   Object.defineProperty(t, 'samples', { configurable: true, enumerable: true, set, get() {
-    const S = resample(t.pts, 1.5); let d = 0; for (let i = 0; i < S.length; i++) { if (i) { const ex = S[i].x - S[i - 1].x, ez = S[i].z - S[i - 1].z; d += Math.sqrt(ex * ex + ez * ez); } S[i].s = d; } set(S); return S;
+    const S = resample(t.pts, SAMPLE.STEP); let d = 0; for (let i = 0; i < S.length; i++) { if (i) { const ex = S[i].x - S[i - 1].x, ez = S[i].z - S[i - 1].z; d += Math.sqrt(ex * ex + ez * ez); } S[i].s = d; } set(S); return S;
   } });
 }
 export function resample(pts, step) {
@@ -92,14 +100,14 @@ export function packArea(area, frame) {
   const say = {
     at: [frame.lat0, frame.lon0], lifts, spans, line, long, trails: trails.map((t) => { const o = {}; for (const q in t) if (q !== 'pts' && q !== 'samples') o[q] = t[q]; return o; }),
     index: packCells(P.index.map), featureList: P.featureList, features: packCells(P.features.map, (f) => fno.get(f)), todo: Int32Array.from(P.detail.todo, (t) => no.get(t)), detail: P.detail.waiting && packCells(P.detail.waiting, (t) => no.get(t)),
-    tread: { blocks: packCells(P.tread.blocks), of: Int32Array.from(P.tread.of), no: Int32Array.from(P.tread.no) }, ladders: laddersOf(trails, P, frame),
+    tread: { blocks: packCells(P.tread.blocks), of: Int32Array.from(P.tread.of), no: Int32Array.from(P.tread.no) }, ladders: laddersOf(trails, P, frame), mapped: mappedOf(trails, spans),
   };
   const send = [line, long, say.todo, say.tread.of, say.tread.no, ...[say.index, say.features, say.detail, say.tread.blocks].flatMap((c) => (c ? Object.values(c) : []))].map((a) => a.buffer);
   return { say, send };
 }
 // and back: what parseArea and prepareArea give, in steps like areaSteps. area: filled in by them
 export function openSteps(say, area) {
-  const P = { featureList: say.featureList, ladders: say.ladders }, trails = area.trails = say.trails; area.lifts = say.lifts; area.spans = say.spans;
+  const P = { featureList: say.featureList, ladders: say.ladders, mapped: say.mapped, kept: !!say.kept }, trails = area.trails = say.trails; area.lifts = say.lifts; area.spans = say.spans;
   const bare = (Kind, own) => Object.assign(new Kind([]), own);
   return [
     () => { const L = say.line; let k = 0; trails.forEach((t, i) => { const pts = t.pts = []; for (let n = say.long[i]; n > 0; n--) { pts.push({ x: L[k], z: L[k + 1] }); k += 2; } laySamples(t); }); },

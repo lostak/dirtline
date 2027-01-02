@@ -5,7 +5,7 @@ import { FIRE } from './campfire.js';
 import { seasonFall, setFall, leavesStay } from './autumn.js';
 import { floraAt } from './flora.js';
 import { ballOf, castNear } from './nearcast.js';
-import { thinning, atFeet, DRESS, rectDist, chunkRects, featureGrid, featureCells, coarsePick, cutHole } from './lod.js';
+import { thinning, atFeet, withRows, DRESS, rectDist, chunkRects, featureGrid, featureCells, coarsePick, cutHole } from './lod.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { tileAt, tilesAround, pxToLat, pxToLon, lonToPx, latToPx, tileKey, hashStr } from './geo.js';
 import { Terrain } from './terrain.js';
@@ -13,7 +13,7 @@ import { buildGrid, buildAdaptive } from './grid.js';
 import { COVER_G } from './decode.js';
 import { FARF, spireBlocks } from './spires.js';
 import { coastal, SEA } from './heights.js';
-import { clings, spireGeometry, placeSpires, spireMaterial, crownTint, growCards } from './farforest.js';
+import { clings, spiring, placeSpires, spireMaterial, crownTint, growCards } from './farforest.js';
 import { earthOf } from './earths.js';
 import { SOIL, SOIL_U, PATCH, soilSum, dirtTint, patchTint, roadTint, redRock, redStone, easeSoil } from './soil.js';
 import { growClouds } from './clouds.js';
@@ -23,7 +23,7 @@ import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout, again, bytesOf } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
-import { kinAt, birchAt, aspenShare, fernsAt, fernShare, sageShare, mossAt, moorAt, bloomsAt, setBlooms } from './kin.js';
+import { kinAt, birchAt, aspenShare, fernsAt, lushAt, fernShare, sageShare, mossAt, moorAt, bloomsAt, setBlooms } from './kin.js';
 import { leafLight, hazeOnce } from './leaflight.js';
 import { creekMaterial, CREEK, fordFade } from './creek.js';
 import { BASIN, digTile } from './basin.js';
@@ -32,7 +32,7 @@ import { AFTER_PARS, SKY_THERE_GLSL, skyLevel } from './skyline.js';
 import { MOSS_U } from './weathering.js';
 import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL, SEA_LOOK } from './water.js';
 import { Fronts } from './shops.js';
-import { Buildings, buildingsFromTile, growFacades, untangle, doorOf } from './buildings.js';
+import { Buildings, buildingsFromTile, growFacades, untangle, doorOf, freeTrails } from './buildings.js';
 import { placeAt } from './house-style.js';
 import { Street } from './street.js';
 import { leftHand } from './traffic.js';
@@ -42,9 +42,9 @@ import { PAVE_U, Pavements } from './pavement.js';
 import { Snowbanks } from './snowbank.js';
 import { Gardens } from './gardens.js';
 import { Bases, BASE, TERRACE, planTerraces } from './base.js';
-import { planMapped } from './ladders.js';
-import { prepareArea, laddersOf } from './area.js';
-import { Bridges, planBridges, under, inTheWay, onRoads, BRIDGE, parts, timberMesh, timberLook } from './bridges.js';
+import { LOGS } from './logs.js';
+import { prepareArea, laddersOf, mappedOf, SAMPLE } from './area.js';
+import { Bridges, planBridges, under, beside, inTheWay, onRoads, BRIDGE, parts, timberMesh, timberLook } from './bridges.js';
 import { Lifts, isStation } from './lifts.js';
 import { FirstLook, LOOK } from './firstlook.js';
 import { ROAD, Roads, roadsFromTile, ROAD_U, yellowLines, growTar } from './roads.js';
@@ -58,7 +58,7 @@ import { SLENDER, sidesOf, slender } from './slender.js';
 import { SNOW_GROUND, FOREST_GLSL, SNOW_DRIFTS, SNOW_TRAIL, SNOW_JUMP, ICE, iceSnow, EVER_U } from './winter.js';
 import { EARTH, MATTER_AT, WETTED, isMatter, partOf } from './matter.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLevel, puddleDeep, puddleBend, rutSide, wettenAs } from './rain.js';
-import { MEADOW_U, MOOR_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, FLOOR_U, floorOf, groundLights, KEEN } from './groundcover.js';
+import { MEADOW_U, MOOR_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, FLOOR_U, DAMP_U, mossy, floorOf, groundLights, KEEN } from './groundcover.js';
 import { Forest, FOREST, HUE } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP, GREENEST, natureGlsl } from './cliff.js';
 import { LEDGE_MAP } from './ledges.js';
@@ -66,7 +66,7 @@ import { HILL_MAP } from './hillside.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
 import { openness, isYoung, youngSize, fitted, letDown, uneven, roomFor, HABIT_GLSL } from './stature.js';
 import { snagGeometry, snagShare } from './snag.js';
-import { STANDS_GLSL, STANDS_READ, FRONT_GLSL } from './treefoot.js';
+import { STANDS_GLSL, STANDS_READ, FRONT_GLSL, FOOT_GLSL, BURIED_GLSL, LAID_GLSL } from './treefoot.js';
 import { FLARE, Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, KIN_U, treeFernGeometry, shared, inCrown, wearFoliage, growBark, foliageParams, foliageTexture, leavesOut, paintBy, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
@@ -75,23 +75,25 @@ import { ClipTile } from './clipland.js';
 import { rootsToStones, rootCover } from './detail.js';
 import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { Signs } from './signs.js';
+import { BUMPS, BUMPS_LAY, BUMPS_LEAN, BUMPS_PARS, across, depthFor, stretches, swell, wave } from './brakebumps.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, WAY_OPEN, WAY_DUST, woodsRound, stony } from './treadface.js';
 import { DROP, FACED, LEDGE_JUMP, LEDGE_SNOW, edgeOf } from './drops.js';
-import { LADDER, woodJump, gapStakes, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
+import { LADDER, woodJump, woodWall, gapStakes, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
+import { WALL, planks, wallAt } from './wallride.js';
 import { logGeometry } from './deadwood.js';
 import { Still } from './still.js';
 import { golfAt } from './golf-at.js';
 import { hayAt } from './hay-at.js';
 import { grovesAt, OLIVE } from './grove-at.js';
 import { steamAt } from './steam-at.js';
-import { TrailIndex, FeatureIndex, TREAD, featureHeight, featureProfile, belowLip, BANKED, DIFF, UNRATED, pointAt } from './trails.js';
+import { TrailIndex, FeatureIndex, TREAD, featureHeight, featureProfile, belowLip, BANKED, DIFF, UNRATED, alongAt, pointAt } from './trails.js';
 import { painted } from './pen.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
 export const roadSurface = (r, n) => ({ onTrail: false, road: r.cls, paved: !!r.paved, grip: r.paved ? 1.12 : 0.98, roll: r.paved ? 0.008 : 0.016, rough: r.paved ? 0.02 : 0.3, dir: n ? n.dir : null, dist: n ? n.dist : 99, cx: n && n.x, cz: n && n.z, trail: n && n.trail });
 const Z = 14, BZ = 11, BUILD_MS = 3, BACK_DROP = 4, BACK_TOL = 15;   // backdrop: sunk this far under the riding tiles, drawn within BACK_TOL m of the DEM   // BUILD_MS: building chunks built per frame, at most this long
 // trail ribbons ride this far above the surface the tyres touch (was 0.1 m: the wheels looked sunk into the dirt)
-export const RIBBON_LIFT = 0.025, SEAT = { SINK: 0.015, FADE: 0.3, EASE: 14 };   // (seat: World.seat; EASE: 1/s, how fast a model follows it)
+export const RIBBON_LIFT = 0.025, SEAT = { SINK: 0.015, FADE: 0.3, EASE: 14, HALF: 0.59, DOWN: -0.14, UP: 0.16 };   // (seat: World.seat; EASE: 1/s, how fast a model follows it; HALF: m from a bike's middle to where a tyre touches; DOWN, UP: World.span's ends)
 
 // Trails and jumps in the distance: m past which a 2 m wide ribbon or a 1.5 m jump is under about a pixel and a half on
 // screen. Whole chunks further off than that are neither drawn nor built.
@@ -178,7 +180,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.swardMap = { value: swardTexture() }; sh.uniforms.ribsMap = { value: ribsTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
-    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.moorK = MOOR_U; sh.uniforms.uEver = EVER_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; SLAB_FACE.value ||= rockTexture(); sh.uniforms.rockMap = SLAB_FACE; sh.uniforms.floorMap = { value: floorTexture() }; sh.uniforms.floorK = FLOOR_U; sh.uniforms.turfy = TURF_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
+    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.moorK = MOOR_U; sh.uniforms.uEver = EVER_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; SLAB_FACE.value ||= rockTexture(); sh.uniforms.rockMap = SLAB_FACE; sh.uniforms.floorMap = { value: floorTexture() }; sh.uniforms.floorK = FLOOR_U; sh.uniforms.mossK = DAMP_U; sh.uniforms.turfy = TURF_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
     if (clip) { Object.assign(sh.uniforms, clip); sh.vertexShader = clipShader(sh.vertexShader); }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
@@ -228,7 +230,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
       .replace('#include <opaque_fragment>', WET_SKY + SLAB_POOL + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
       .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground41' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground42' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 
@@ -258,6 +260,7 @@ export const TREE_LOD = { chunks: 2, near: 400, far: 1000 };
 // the rider never waits behind meshes for far tiles or the stream of re-meshes that arriving neighbours cause.
 // (Imagery used to rank after every mesh of every ring: on a slow machine the rider's ground stayed bare for
 // 15-35 s.) The backdrop (30+) and far view (45+) come after all of these.
+const WOODS_AT = 500;   // m from the start: the trees that are there from the first
 export const UPLOAD = { mesh: (ring, first) => ring * 3 + (first ? 0 : 2), image: (ring) => ring * 3 + 1 };
 // k: the quality's reach (QUALITY.treeLod): on phones' smaller, coarser pictures each step comes nearer
 // leafy trees mix in lower down (valleys), conifers own the high slopes: the leafy share at a height, and the i-th tree's draw
@@ -308,8 +311,9 @@ export const TREE_GLOW = { POW: 5, K: 0.5, EDGE: 0.15, TINT: [1.1, 1.25, 0.55], 
 export const treeGlow = (back, ndv, needle = false) => { const g = (1 - Math.abs(ndv)) ** 2; return TREE_GLOW.K * Math.pow(Math.min(1, Math.max(0, back)), TREE_GLOW.POW) * (needle ? TREE_GLOW.NEEDLE * g * g : TREE_GLOW.EDGE + (1 - TREE_GLOW.EDGE) * g); };
 // Light down through the crown: a leaf lets about as much light through as it throws back, yellower, so from below a
 // crown is a lit green roof, not a black lump. What falls on the far side of the leaves (away from the crown's normal)
-// comes through: SUN of the sun's light (every shadow on it kept), SKY of the sky's.
-export const LEAF_THRU = { SUN: 1, SKY: 1, TINT: [1.2, 1.3, 0.55], NEEDLE: 0.25 };   // NEEDLE: a needle is thick, it lets little through
+// comes through: SUN of the sun's light (every shadow on it kept; it has come through many leaves by then: with all of it a tree against a low sun
+// was lemon yellow from side to side), SKY of the sky's.
+export const LEAF_THRU = { SUN: 0.4, SKY: 1, TINT: [1.2, 1.3, 0.55], NEEDLE: 0.25 };   // NEEDLE: a needle is thick, it lets little through
 // the light loop with one line added after the sun's (directional) light is applied: what reaches the crown,
 // through cloud, terrain and shadow-map shade, is summed into tTrans for the glow
 export function glowLights(chunk) {
@@ -329,7 +333,7 @@ export function treeMaterial(edge = null, smooth = false, taken = null) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + STANDS_GLSL + SEE_GLSL + FOLD_GLSL + HABIT_GLSL + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : '') + (taken ? '\nuniform vec3 uTaken;' : ''))
       .replace('void main() {', 'void main() {' + STANDS_READ)
       .replace('#include <project_vertex>', '#include <project_vertex>' + FRONT_GLSL)
-      .replace('vFol = aFol;', 'vFol = aFol; if (heartBark > 0.0) vFol.z = -heartBark;')
+      .replace('vFol = aFol;', 'vFol = aFol; if (heartBark > 0.0) vFol.z = -heartBark;').replace('vSnow = 0.0;', 'vSnow = 0.0;' + FOOT_GLSL).replace('#include <project_vertex>', LAID_GLSL + '#include <project_vertex>')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float heartBark = 0.0;
         #ifdef USE_INSTANCING
@@ -337,6 +341,7 @@ export function treeMaterial(edge = null, smooth = false, taken = null) {
             if (aFol.z < -0.5 && instanceColor.r > ${HUE.KNOWN.toFixed(2)} * instanceColor.b) vColor.rgb *= vec3(${HUE.RUST.map((v) => (HUE.BARK / v).toFixed(3)).join(', ')});   // (a dying tree's needles are red, not its bark)
           #endif
           float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;
+          ${BURIED_GLSL}
           if (stands.x < 0.5) transformed = habit(transformed, instanceMatrix[3].xz, step(${FOL.NEEDLE[3].toFixed(2)}, aFol.y) * step(0.5, aFol.z));   // (src/stature.js: no two alike)
           if (stands.y > 0.0 && aFol.z < -0.5) { if (transformed.y < -0.05) transformed.xz /= ${FLARE.toFixed(2)}; transformed.y = max(transformed.y, stands.y); }   // (a trunk ends where the ground is, and its own wide foot is not wanted)
           float bend = max(0.0, transformed.y - 1.2) * 0.012;
@@ -367,7 +372,7 @@ export function treeMaterial(edge = null, smooth = false, taken = null) {
         #include <opaque_fragment>`);
     leafLight(sh); hazeOnce(sh, true);
   };
-  m.customProgramCacheKey = () => `dirtline-tree31${edge ? '-edge' : ''}${taken ? '-taken' : ''}`;
+  m.customProgramCacheKey = () => `dirtline-tree32${edge ? '-edge' : ''}${taken ? '-taken' : ''}`;
   return m;
 }
 
@@ -490,10 +495,10 @@ export function trailMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, FLUID_U); sh.uniforms.wetP = WET_U; sh.uniforms.soilK = SOIL_U; sh.uniforms.turfy = TURF_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; sh.uniforms.swardMap = { value: swardTexture() };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 trl;\nattribute vec2 way;\nvarying vec3 vTrl;\nvarying vec2 vTg;\nvarying vec2 vWay;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrl = trl; vWay = way; vTg = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 trl;\nattribute vec2 way;\nattribute float bmp;\nvarying vec3 vTrl;\nvarying vec2 vTg;\nvarying vec3 vWay;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrl = trl; vWay = vec3(way, bmp); vTg = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vTrl; varying vec2 vTg; varying vec2 vWay; uniform vec3 soilK; uniform float turfy; uniform sampler2D swardMap;
+        varying vec3 vTrl; varying vec2 vTg; varying vec3 vWay; uniform vec3 soilK; uniform float turfy; uniform sampler2D swardMap;${BUMPS_PARS}
         float tPud = 0.0, wetFlat = 1.0; vec2 tQ = vec2(0.0);
         ${WET_PARS}${PUDDLE_PARS}${SLAB_PARS}${FLUID_PARS}
         float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -527,8 +532,7 @@ export function trailMaterial() {
           matWorn = line; float shade = (1.0 - line * (0.16 + 0.1 * (1.0 - turfy))) * mix(${TRAIL_EDGE.DRY.toFixed(2)}, 1.0, turfy);   // no turf to frame it in a desert: packed darker than the dust round it, so you can see where it goes
           // the turf's lip shades the dirt under it
           float rim = smoothstep(0.55, 0.95, edge); shade *= 1.0 - ${TRAIL_EDGE.LIP.toFixed(2)} * turfy * near * smoothstep(0.72, 1.0, turfE);
-          // braking bumps on the line, loose lighter dirt off it
-          shade *= 1.0 + line * 0.06 * sin(al * 2.6 + tn(vec2(al * 0.5, 1.0)) * 3.0) * near;
+          // braking bumps before a corner (src/brakebumps.js), loose lighter dirt off the line${BUMPS_LAY}
           shade *= 1.0 + (1.0 - line) * 0.12;
           // blotchy soil and its grain: ridden smooth on the line, loose beside it
           shade *= 0.88 + 0.24 * blotch;
@@ -552,7 +556,7 @@ export function trailMaterial() {
           tQ = q;
         }`)
       .replace(MATTER_AT, `${isMatter('soil')} ${EARTH}${WETTED}\n${MATTER_AT}`)
-      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>${BUMPS_LEAN}
         vec3 stirred = vec3(0.0);
         // standing water is flat: its normal is the world's up (in view space), rippled by raindrops
         if (tPud > 0.01) {
@@ -575,7 +579,7 @@ export function trailMaterial() {
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail25';
+  m.customProgramCacheKey = () => 'dirtline-trail26';
   return m;
 }
 
@@ -603,6 +607,7 @@ export class World {
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.center = null; this.disposed = false; SOIL_U.value.fill(1); earthHue(0, EARTH_U.value); STONE_MAP.value = rockTexture(); unseen([]);
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
+    const dryPines = frame && pinesAt(frame.lat0, frame.lon0, 0); this.openWoods = !!dryPines && dryPines.broad < 0.2;   // (by the map alone: the photos are asked for before the ground is here)
     this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; MOOR_U.value.set(frame && !this.fun ? moorAt(frame.lat0, frame.lon0) : [1, 1, 1, 0]); EVER_U.value = frame && leavesStay(frame.lat0, frame.lon0) ? 1 : 0; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; this.fall = frame ? seasonFall(season, frame.lat0, frame.lon0) : null; setFall(this.fall); this.flora = frame ? floraAt(frame.lat0, frame.lon0, !!this.fall) : null; setBlooms(frame && !this.fall && season !== 'winter' ? bloomsAt(frame.lat0, frame.lon0) : []);
     this.taken = { value: new THREE.Vector3() }; this.treeMat = treeMaterial(null, !!quality.post && quality.samples !== 0, quality.forest ? this.taken : null);
     this.ribbonMat = trailMaterial();
@@ -660,7 +665,8 @@ export class World {
     if (this.rocks) this.rocks.known = (x, z) => this.canopyAt(x, z) !== undefined || !!(this.tileOver(x, z) || {}).imgNone;
     // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
     loadClimate();                       // asked for before the first tile arrives; loadWater replants if it came late
-    this.ferny = !!frame && fernsAt(frame.lat0, frame.lon0); this.sagy = !!frame && !this.fun && sageShare(frame.lat0, frame.lon0, 0) > 0;
+    mossy(frame ? mossAt(frame.lat0, frame.lon0) : 0.7);
+    this.ferny = !!frame && fernsAt(frame.lat0, frame.lon0); this.lush = !!frame && lushAt(frame.lat0, frame.lon0); this.sagy = !!frame && !this.fun && sageShare(frame.lat0, frame.lon0, 0) > 0;
     this.forest = quality.forest ? new Forest(this.root, {
       dryAt: (x, z) => this.dryAt(x, z), leafyAt: (x, z, y) => this.leafyAt(x, z, y), tint: this.woods && this.woods.tint, mossy: frame ? mossAt(frame.lat0, frame.lon0) : undefined,
       grove: (x, z) => !!this.groves && this.groves.on(x, z), olives: (...box) => { if (this.groves) this.groves.trees(...box); }, inWall: (...a) => this.inWall(...a),
@@ -671,7 +677,7 @@ export class World {
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 5, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 1.7) return false;
-        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z) && !(this.gardens && this.gardens.on(x, z, 0.9)) && !(this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9));
+        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !this.bridges.on(x, z, BRIDGE.TREES) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z) && !(this.buildings && this.buildings.walled(x, z)) && !(this.gardens && this.gardens.on(x, z, 0.9)) && !(this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9));
       },
     }, quality.forest, { ...treeGeometries(), treeFern: shared(treeFernGeometry()), treeFernFar: shared(treeFernGeometry(true)), snag: snagGeometry(), log: logGeometry(), boulder: rockGeometry(), boulderClose: quality.fine > 1 ? rockGeometry(quality.fine) : null, feet: this.treeSorts() }, (edge) => treeMaterial(edge, !!quality.post && quality.samples !== 0)) : null;
     // rock breaking out of the steep faces around the rider (src/crags.js); none in forest (where the imagery
@@ -682,7 +688,7 @@ export class World {
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 12, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 6) return false;
-        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
+        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !this.bridges.on(x, z, BRIDGE.TREES) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
       },
       open: (x, z) => { const c = this.canopyAt(x, z); return c === undefined || c < 0.45; },
       colorAt: (x, z) => this.stoneAt(x, z),
@@ -721,7 +727,7 @@ export class World {
   // share of tree canopy the imagery shows at (x, z), 0..1; undefined until that tile's imagery is in
   tileOver(x, z) { const c = tileAt(this.frame, Z, x, z); return this.tiles.get(tileKey(Z, c.tx, c.ty)); }
   canopyAt(x, z) {
-    const [px, py] = this.terrain.toPx(x, z), tx = Math.floor(px / 256), ty = Math.floor(py / 256);
+    const T = this.terrain, px = T.px0 + x * T.pxPerM, py = T.yOf(z), tx = Math.floor(px / 256), ty = Math.floor(py / 256);
     let t = this.overT; if (!t || t.tx !== tx || t.ty !== ty || this.tiles.get(t.key) !== t) t = this.overT = this.tiles.get(tileKey(Z, tx, ty));   // (asked thousands of times over, nearly always of the same tile)
     if (!t || !t.canopy) return undefined;
     return t.canopy[Math.floor(py - ty * 256) * 256 + Math.floor(px - tx * 256)] / 255;
@@ -756,10 +762,10 @@ export class World {
   // redress: re-mesh tiles already up so their trail ribbons stop at the decks
   planCrossings(redress) {
     if (!this.trails) return;
-    const own = this.mapped ||= planMapped([...this.trails, ...(this.spans || [])]), over = planBridges(this.trails, this.water.lines, own), P = this.planned, at = this.frame;
+    const own = this.mapped ||= mappedOf(this.trails, this.spans), over = planBridges(this.trails, this.water.lines, own), P = this.planned, at = this.frame;
     // ladders of planks: not where a creek or a road runs, nor by a bridge
     const L = this.ladders ||= P && at && !this.fun ? laddersOf(this.trails, P, at) : [];
-    const free = (b) => !(this.roads.index && b.path.some((p) => this.roads.mapped(p.x, p.z, 1.5))) && ![...own, ...over].some((o) => b.path.some((p) => under(o, p.x, p.z, 6)));
+    const free = (b) => !(this.roads.index && b.path.some((p) => this.roads.mapped(p.x, p.z, 1.5))) && ![...own, ...over].some((o) => beside(o, b, 6) && b.path.some((p) => under(o, p.x, p.z, 6)));
     const list = [...own, ...over, ...L.filter(free), ...(this.piers || [])];
     this.bridges.set(list);
     // jumps and berms lying across a creek, a deck or a road go
@@ -781,7 +787,7 @@ export class World {
       for (const t of this.tiles.values()) {
         if (!t.mesh) continue;
         const [x0, x1, z0, z1] = this.tileRect(t);
-        if (gone.some((f) => { const R = f.len / 2 + f.halfW + 2; return f.x + R > x0 && f.x - R < x1 && f.z + R > z0 && f.z - R < z1; }) || list.some((b) => Math.max(b.x0, b.x1) > x0 - 2 && Math.min(b.x0, b.x1) < x1 + 2 && Math.max(b.z0, b.z1) > z0 - 2 && Math.min(b.z0, b.z1) < z1 + 2)) this.dressTile(t);
+        if (gone.some((f) => { const R = f.len / 2 + f.halfW + 2; return f.x + R > x0 && f.x - R < x1 && f.z + R > z0 && f.z - R < z1; }) || list.some((b) => !b.log && Math.max(b.x0, b.x1) > x0 - 2 && Math.min(b.x0, b.x1) < x1 + 2 && Math.max(b.z0, b.z1) > z0 - 2 && Math.min(b.z0, b.z1) < z1 + 2)) this.dressTile(t);
       }
     }
   }
@@ -798,14 +804,24 @@ export class World {
     if (this.onWood(x, z)) return LADDER.UP - SEAT.SINK;
     return e > 0 ? Math.max(0, this.trailY(x, z, fh) - this.terrain.base(x, z) - fh - SEAT.SINK) * e : 0;
   }
-  top(x, z) { return this.height(x, z) + this.seat(x, z); }
-  // the same for a model that moves, without a step where the ground has one. st: what remembers it (st.seat)
-  sit(st, x, z, dt) { const want = this.seat(x, z); return st.seat = st.seat == null || dt <= 0 ? want : st.seat + (want - st.seat) * (1 - Math.exp(-dt * SEAT.EASE)); }
+  top(x, z) { return this.height(x, z) + (this.bag(x, z) ? -this.bags.sag(x, z) : this.seat(x, z)); }
+  // m that a bike's middle stands over the ground under it: it stands on its two tyres. Over a crest it is less than nothing (the ground between
+  // them is the higher), through a dip more: a model put on its middle hung in the air over every roller and was in the dirt between them
+  span(x, z, yaw) { const a = -Math.sin(yaw) * SEAT.HALF, b = -Math.cos(yaw) * SEAT.HALF, d = (this.height(x + a, z + b) + this.height(x - a, z - b)) / 2 - this.height(x, z); return d === d ? Math.max(SEAT.DOWN, Math.min(SEAT.UP, d)) : 0; }
+  // both for a model that moves, without a step where the ground has one. st: what remembers them (st.seat, st.span, st.tyred); yaw: where it points (none: on
+  // its middle); air: it is off the ground, where it goes back to its middle (in `soft` seconds' worth, for a replay that has the ground at once)
+  sit(st, x, z, dt, yaw, air = false, soft = dt) {
+    const k = (t) => (t <= 0 || st.seat == null ? 1 : 1 - Math.exp(-t * SEAT.EASE)), ease = k(dt), on = yaw == null || air ? 0 : 1; st.tyred = st.tyred == null ? on : st.tyred + (on - st.tyred) * k(soft); if (on) st.span = this.span(x, z, yaw);
+    const over = st.tyred * (st.span || 0), d = this.bags && this.bags.dents.length ? this.bags.sag(x, z) : 0; if (d) return (st.seat = -d);
+    st.seat = (st.seat || 0) + (this.seat(x, z) - (st.seat || 0)) * ease; return st.seat + over;
+  }
   // a tile's photo is in: its trails keep their roots only where it shows trees
   rootsHere(t) { const job = this.rooting(t); while (!job.next().done); }
   // (a tile has thousands of roots and stones: a sixty-fourth of it at a time while one rides)
   rootsSoon(t) {
-    const job = t.rooting = this.rooting(t), D = this.detail, some = () => {
+    // behind the loading screen only the ground at the start: the others follow once you ride (update)
+    if (this.waited && this.focus && rectDist(t.bounds || (t.bounds = this.tileBounds(t)), this.focus.x, this.focus.z) > DRESS.first) { t.rooting = null; t.rootsDue = this.rootsDue = true; return; }
+    t.rootsDue = false; const job = t.rooting = this.rooting(t), D = this.detail, some = () => {
       if (t.rooting !== job || this.detail !== D || this.tiles.get(t.key) !== t) return;
       const t0 = performance.now(), ms = this.slice(SPIRE_MS); let s; do s = job.next(); while (!s.done && performance.now() - t0 < ms);
       if (s.done) t.rooting = null; else this.upload(() => UPLOAD.image(t.ring), some);
@@ -829,7 +845,7 @@ export class World {
     const { trails, lifts } = area;
     this.trails = trails; this.lifts = lifts; this.spans = area.spans; this.dropStarter();
     this.index = P.index;
-    this.planned = P; this.featureList = P.featureList; this.mapped = null; this.ladders = (!this.fun && P.ladders) || null;   // (worked out beforehand: src/area.js)
+    this.planned = P; this.featureList = P.featureList; this.mapped = P.mapped || null; this.ladders = (!this.fun && P.ladders) || null;   // (worked out beforehand: src/area.js)
     this.features = P.features;
     this.terrain.features = this.features;
     this.terrain.tread = P.tread;
@@ -838,7 +854,7 @@ export class World {
     this.detail.sift = (items) => items.filter((it) => { const r = this.roads.index && this.roads.mapped(it.x, it.z); return !(r && !r.bridge) && !this.bridges.on(it.x, it.z, 1.5); });   // (as planCrossings does with those there are)
     this.terrain.detail = this.detail;
     for (const t of this.tiles.values()) if (t.dug) this.toDig.add(t);   // (the banks leave room for these trails now)
-    for (const t of this.tiles.values()) if (t.canopy) this.rootsHere(t);
+    for (const t of this.tiles.values()) if (t.canopy) { if (this.waited) this.rootsSoon(t); else this.rootsHere(t); }
     if (this.rocks) this.rocks.setIndex(this.detail);
     this.planCrossings(false);
     // re-dress tiles that are already up, and re-mesh them around the new trails
@@ -858,18 +874,48 @@ export class World {
   // the photo's open ground under a stone, for its colour (src/cliff.js stoneColor); null until it is in
   stoneAt(x, z) { return redStone(this.coverAt(x, z) || this.tintAt(x, z) || null, this.soilWant ? this.soilWant.red : this.redLand(), this.redLand() && this.stoneHue || undefined); }
   tintAt(x, z) { const c = tileAt(this.frame, Z, x, z), t = this.tiles.get(tileKey(Z, c.tx, c.ty)); return !t || t.k < 0 ? undefined : t.tint || null; }
+  // whose ground is asked for from here on: y, how high up he is. Where one trail runs over another that says which of the two he is on
+  level(y) { if (this.bridges) this.bridges.level = y; }
   height(x, z) { return this.terrain.height(x, z); }
   ground(x, z) { return this.terrain.ground(x, z); }
   normal(x, z) { return this.terrain.normal(x, z); }
   lip(p, dir) { return this.terrain.lip(p, dir); }   // (src/bike.js)
+  hip(p, v) { return this.terrain.hip(p, v); }
+  wall(x, z) { return wallAt(this.features, x, z); }
   // how much of a trail's dirt lies on a road at (x, z): all of it where the trail crosses, none 4 m past its edge
   trailDirt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind === 'mtb'); return n ? Math.max(0, Math.min(1, 1 - (n.dist - n.trail.width / 2) / 4)) : 0; }
+  // the braking bumps of a trail (src/brakebumps.js): which of its corners have them, and how deep, once the ground there is in. None on a jump, a drop or a deck
+  bumpsOn(t) {
+    const L = t.bumpy ||= stretches(t); if (!t.bumpsDue && t.bumpsDue !== undefined) return L; t.bumpsDue = 0;
+    for (const z of L) if (z.deep === undefined) {
+      const p = pointAt(t.pts, z.a), q = pointAt(t.pts, z.b); if (!this.terrain.has(p.x, p.z) || !this.terrain.has(q.x, q.z)) { t.bumpsDue++; continue; }
+      let d = depthFor(z, this.terrain.ground(p.x, p.z) - this.terrain.ground(q.x, q.z)); for (let s = z.a - 2; d > 0 && s < z.b + 2; s++) { const m = pointAt(t.pts, Math.max(0, s)); if (this.features.at(m.x, m.z).some((f) => f.kind !== 'berm' && Math.hypot(f.x - m.x, f.z - m.z) < (f.len || 8) / 2 + 6) || (this.bridges && this.bridges.on(m.x, m.z, 0))) d = 0; }
+      z.deep = d;
+    }
+    return L;
+  }
+  // those of a trail mesh that was built before the ground at both their ends was in, once it is
+  tickBumps() {
+    for (const ch of this.pieces()) { const g = ch.geo[0] && ch.geo[0].rib, O = g && g.userData.owes; if (!O) continue; const T = g.attributes.trl.array, B = g.attributes.bmp; let left = 0;
+      for (const o of O) { const Z = this.bumpsOn(o[0]), a = T[o[1] * 3 + 1], b = T[o[2] * 3 - 2]; if (Z.some((q) => q.deep === undefined && q.b > a && q.a < b)) { left++; continue; } for (let i = o[1]; i < o[2]; i++) { let v = 0; for (const q of Z) if (q.deep > 0) v = Math.max(v, swell(q, q.deep, T[i * 3 + 1])); B.array[i] = v; } B.needsUpdate = true; }
+      if (!left) delete g.userData.owes; }
+  }
+  bumpAt(t, s) { let k = 0; if (t.kind === 'mtb') for (const z of this.bumpsOn(t)) { if (z.a > s) break; if (z.deep > 0 && s < z.b) k = Math.max(k, swell(z, z.deep, s)); } return k; }
   // how much loam the ground has at (x, z), 0 .. 1: all of it deep in the woods, none in the open (src/treadface.js)
   loamAt(x, z) { return woodsRound((a, b) => this.canopyAt(a, b), x, z) || 0; }
-  deck(x, z) { return !!this.bridges && this.bridges.under(x, z); }   // are there boards over or under it?
+  deck(x, z) { return !!this.bridges && this.bridges.under(x, z) || !!this.bags && this.bags.all.length > 0 && this.bags.high(x, z) > 0; }   // are there boards (or a kicker, or an air bag) over or under it?
+  // the air bags that stand here (src/airbag.js), and the one at (x, z)
+  setBags(bags) { this.bags = this.terrain.bags = bags; }
+  // the pump tracks (src/pumptrack.js)
+  setPumps(pumps) { this.pumps = this.terrain.pumps = pumps; this.withPumps(); }
+  // (what grows, lies or stands on the land asks the jumps' index if it may: one answers for the other. The index is a new one when a park's trails come in)
+  withPumps() { const P = this.pumps, T = this.terrain; if (!P || !this.features || this.features.more) return; this.features.more = (x, z, base) => (P.all.length ? P.high(x, z, base || (T.baseFn ||= (a, b) => T.base(a, b))) : 0); }
+  // its trees once more, round (x, z): those where something was set up go, and come back after it
+  replant(x, z, r) { for (const t of this.tiles.values()) if (t.treeRaw && (t.trees || t.planting) && rectDist(t.bounds, x, z) < r) this.plantSoon(t, t.treeRaw); }
+  bag(x, z) { return this.bags && this.bags.all.length ? this.bags.bag(x, z) : null; }
   // are the tyres on planks at (x, z): a bridge's deck, or a wooden jump?
   onWood(x, z) {
-    if (this.bridges.on(x, z, 0)) return true;
+    if (this.bridges.on(x, z, 0)) return true; if (this.wall(x, z)) return true;
     for (const f of this.features ? this.features.at(x, z) : []) if (f.wood && onPlanks(f, x, z, (a, b) => this.terrain.base(a, b))) return true;
     return false;
   }
@@ -892,7 +938,14 @@ export class World {
   ofStone(f) { return !!this.rockWays() && this.rockIds.has(f.trail); }
   // bare rock at (x, z), 0 .. 1 (src/slab.js); none under snow, a built jump (but on a trail of rock) or a road, or in the woods
   bareRock(x, z) { return SLAB_U.value[0] > 1 || WET[3] > 0.5 || this.roads.at(x, z) ? 0 : this.features && this.features.height(x, z) > 0.02 ? (this.rockWays() && this.rockWays()(x, z) < 6 ? 1 : 0) : slabAt(x, z, woodsRound((a, b) => this.canopyAt(a, b), x, z) || 0); }
+  // the ground under the tyres; `hold`: a log ride that helps you stay on it (src/logs.js)
   surface(x, z) {
+    if (this.bags && this.bags.all.length) { const s = this.bags.surface(x, z, () => this.solid(x, z)); if (s) return s; }
+    if (this.pumps && this.pumps.all.length) { const s = this.pumps.surface(x, z); if (s) return s; }
+    const s = this.solid(x, z), h = this.bridges && this.bridges.holdAt ? this.bridges.holdAt(x, z) : null; if (!h) return s;
+    return h.on && this.bridges.on(x, z, 0) ? { onTrail: true, grip: LOGS.GRIP, roll: LOGS.ROLL, rough: 0.06, dir: h.dir, dist: s.dist, cx: s.cx, cz: s.cz, trail: s.trail, hold: h } : { ...s, hold: h };
+  }
+  solid(x, z) {
     const s = this.under(x, z); if (s.deep === undefined && WET[3] > 0.5 && this.banks) s.bank = this.banks.at(x, z);   // (what the plough threw up: src/snowbank.js)
     if (s.deep !== undefined || s.road) return s;
     // off the trail in a river: its water lies this much over the ground you ride on
@@ -907,7 +960,8 @@ export class World {
       const h = this.terrain.height(x, z), top = l.level + WATER.LIFT;
       if (WET[3] > ICE.BEARS ? h <= top + 0.01 : h < top - 0.02) return { onTrail: false, grip: WET[3] > ICE.BEARS ? ICE.GRIP + (0.86 - ICE.GRIP) * iceSnow(x, z) : 0.7, roll: 0.03, rough: 0.1, dir: null, dist: 99, deep: this.deepAt(x, z) };
     }
-    const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run');
+    const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'), wall = n && this.wall(x, z);
+    if (wall) return { onTrail: true, grip: WALL.GRIP, roll: WALL.ROLL, rough: 0.08, dir: n.dir, dist: n.dist, cx: n.x, cz: n.z, trail: n.trail, wall };   // (up on the planks you are on the trail, however far out from its line)
     const road = this.roads.at(x, z);
     if (n) {
       const on = n.dist < n.trail.width / 2 + 0.5;
@@ -915,7 +969,9 @@ export class World {
       if (road && road.paved && !road.bridge) return { ...roadSurface(road, n), onTrail: true };   // a trail over the road: tarmac under the tyres
       // rough: 0 (groomed) .. 1 (rock garden), for the bike's chatter; off the trail it's rough ground
       const rough = on ? Math.min(1, 0.06 + (n.trail.tech || 0) * 0.55 + (this.detail && this.detail.height(x, z) > 0 ? 0.35 : 0)) : 0.6;
-      return { onTrail: on, grip: on ? 1.05 : 0.88, roll: on ? 0.014 : 0.04, rough, dir: n.dir, dist: n.dist, cx: n.x, cz: n.z, trail: n.trail };
+      const o = { onTrail: on, grip: on ? 1.05 : 0.88, roll: on ? 0.014 : 0.04, rough, dir: n.dir, dist: n.dist, cx: n.x, cz: n.z, trail: n.trail };
+      if (on && n.trail.kind === 'mtb' && n.trail.pts) { const s = alongAt(n.trail.pts, n.seg - 1) + n.t * Math.hypot(n.trail.pts[n.seg].x - n.trail.pts[n.seg - 1].x, n.trail.pts[n.seg].z - n.trail.pts[n.seg - 1].z), k = this.bumpAt(n.trail, s) * across(n.dist, n.trail.width / 2); if (k > 0.01) { o.bumps = { k, s }; o.rough = Math.min(1, rough + BUMPS.ROUGH * k); } }
+      return o;
     }
     if (road) return roadSurface(road, null);
     return { onTrail: false, grip: 0.86, roll: 0.045, rough: 0.6, dir: null, dist: 99 };
@@ -1023,7 +1079,7 @@ export class World {
     return { M, got: tiles.flatMap((l) => M.piersFromTile(l, l.at.z, l.at.x, l.at.y, this.frame)) };
   }
   standPiers({ M, got }) {
-    const water = (x, z) => { const p = this.water.index && this.water.index.at(x, z); return p && p.flat && p.cls !== 'swimming_pool' ? p : null; }, own = this.mapped ||= planMapped([...this.trails, ...(this.spans || [])]);
+    const water = (x, z) => { const p = this.water.index && this.water.index.at(x, z); return p && p.flat && p.cls !== 'swimming_pool' ? p : null; }, own = this.mapped ||= mappedOf(this.trails, this.spans);
     this.piers = M.planJetties(got, water, (x, z) => own.some((b) => under(b, x, z, 1))); if (!this.piers.length) return;
     this.boats ||= new M.Boats(this.root, { water, ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.base(x, z) : null), ice: () => WET[3] > ICE.BEARS }); this.boats.setQuality(this.pave.q); this.boats.set(this.piers);
   }
@@ -1172,6 +1228,7 @@ export class World {
   // the trails' dirt takes the colour of the bare ground in the tiles round the rider (src/soil.js): straight away when the
   // first photos land, eased from then on
   tickSoil(dt, x, z) {
+    if ((this.bumpT = (this.bumpT || 0) + dt) > 1) { this.bumpT = 0; this.tickBumps(); }
     const c = this.center; if (!c) return;
     if (!this.soilWant || this.soilWant.c !== c) {
       const sums = []; for (const t of this.tiles.values()) if (t.soil && Math.max(Math.abs(t.tx - c.tx), Math.abs(t.ty - c.ty)) <= 1) sums.push(t.soil);
@@ -1191,9 +1248,14 @@ export class World {
     const want = Math.max(ms, Math.min(SLICE.MOST, this.frameMs * SLICE.SHARE)); if (this.began === undefined || this.waited || this.dressBudget > 3) return want;   // (behind the loading screen it is what is waited for)
     return Math.min(want, Math.max(SLICE.LEAST, Math.max(SLICE.PURSE, Math.min(SLICE.ALL, this.frameMs * SLICE.OF)) - (performance.now() - this.began)));
   }
+  // how long a frame takes here, of late (slice goes by it). By the middle one of the last three: one that stuck is no slow machine. It had counted in full, so for
+  // a second after every hitch the frames were given three times the building work, and the next hitch was made of that
+  tookFrame(ms) {
+    const [a, b] = this.took || [ms, ms]; this.took = [b, ms]; this.frameMs += (Math.min(1000, Math.max(Math.min(a, b), Math.min(Math.max(a, b), ms))) - this.frameMs) * 0.1;
+  }
   update(x, z) {
     if (this.disposed) return;
-    { const now = this.began = performance.now(); if (this.lastUp) this.frameMs += (Math.min(1000, now - this.lastUp) - this.frameMs) * 0.1; this.lastUp = now; }
+    { const now = this.began = performance.now(); if (this.lastUp) this.tookFrame(now - this.lastUp); this.lastUp = now; }
     if (!(this.floorIn-- > 0) && this.leafyAt) { this.floorIn = 20; floorOf((a, b) => this.leafyAt(a, b, this.ground(a, b) || 0) || 0, x, z, this.kin === 'gum'); }
     { const dry = this.strawAt(x, z); meadowHue(dry, MEADOW_U.value); TURF_U.value = MOSS_U.value = 1 - dry; this.redLand(); setSlabs(this.slabs); SLAB_FACE.value = this.slabs && this.slabs.kind === 'sand' ? slickTexture() : rockTexture(); }
     const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000), x, z); this.soilAt = soilT;
@@ -1201,7 +1263,7 @@ export class World {
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);
     const g = this.groundOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null);
-    bedrock.update(x, z, g, this.photoAt ||= (wx, wz) => this.coverAt(wx, wz) || this.tintAt(wx, wz) || null, this.rockWays());
+    bedrock.update(x, z, g, this.photoAt ||= (wx, wz) => this.coverAt(wx, wz) || this.tintAt(wx, wz) || null, this.rockWays(), this.loamHere ||= (wx, wz) => this.loamAt(wx, wz));
     this.water.follow(x, z, g, this.terrain.epoch);
     this.water.look(x, z, (wx, wz) => this.shadeHeight(wx, wz), this.shadeEpoch());   // what stands round the lake
     if (!this.toDig.size) this.water.shallows(x, z, this.terrain);
@@ -1226,6 +1288,7 @@ export class World {
     else this.buildings.dress.update(x, z, 1.5);
     this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick(); if (this.courts) { this.courts.update(x, z); this.courts.tick(); } if (this.graves) { this.graves.update(x, z); this.graves.tick(); } if (this.golf) { this.golf.update(x, z); this.golf.tick(); } if (this.groves) { this.groves.update(x, z); this.groves.tick(); } if (this.hay) { this.hay.update(x, z); this.hay.tick(); } if (this.steam) this.steam.update(x, z); if (this.boats) this.boats.update(x, z, wind.value); if (this.reeds) { this.reeds.update(x, z); this.reeds.tick(); } else if (!this.waited && !this.reedy) this.growReeds(); if (this.wayside) { this.wayside.update(x, z); this.wayside.tick(x, z); } if (this.rail) { this.rail.update(x, z); this.rail.tick(this.waited ? 0.6 : 3); } if (this.roads.index && !this.waited) { this.banks.update(x, z, this.buildings.count); this.banks.tick(); }
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
+    if (this.rootsDue) { this.rootsDue = false; for (const t of this.tiles.values()) if (t.rootsDue) this.rootsSoon(t); }
     let ranDress = false;
     const c = tileAt(this.frame, Z, x, z);
     const moved = !this.center || c.tx !== this.center.tx || c.ty !== this.center.ty;
@@ -1284,11 +1347,12 @@ export class World {
     // build a little each frame: never more than ~5 ms of mesh work
     const t0 = performance.now(), most = this.slice(5);
     this.buildQueue.sort((a, b) => a.ring - b.ring);
-    while (this.buildQueue.length && performance.now() - t0 < most) this.buildTile(this.buildQueue.shift());
+    // (behind the loading screen one further off keeps the ground it has: it is laid round the new trails once you ride)
+    while (this.buildQueue.length && performance.now() - t0 < most && !(this.waited && this.buildQueue[0].ring > 1 && this.buildQueue[0].mesh)) this.buildTile(this.buildQueue.shift());
     // uploads to the GPU, most wanted first (ground meshes nearest the rider, then imagery, then the backdrop):
     // two a frame while riding, more behind the loading screen
     const nUp = this.dressBudget > 3 ? 8 : 2;
-    for (let i = 0; i < nUp && this.uploadQueue.length && (!i || this.slice(3) > 1); i++) this.nextUpload()();
+    for (let i = 0; i < nUp && this.uploadQueue.length && (!i || this.slice(3) > 1); i++) { const f = this.nextUpload(); if (!f) break; f(); }
     if (!this.waited && this.detail && this.detail.waiting) { const ms = this.slice(1); if (ms > 0) this.detail.work(performance.now() + ms); }   // (the rocks and roots of the trails further off)
     if (this.forest) this.forest.update(x, z, Math.min(2, this.slice(2)));
     if (this.crags) this.crags.update(x, z, Math.min(1, this.slice(1)));
@@ -1319,12 +1383,13 @@ export class World {
   // (pri may be a function: a tile's ring changes as the rider moves)
   // the clouds: once you ride (they are 217 KB, and the start does not wait for them)
   growSky() { growDetail(this.loader); growClouds(this.loader, (fn) => this.upload(UPLOAD.image(1), fn)); }
-  upload(pri, fn) { fn.pri = pri; this.uploadQueue.push(fn); }
+  upload(pri, fn, woods = null) { fn.pri = pri; fn.woods = woods; this.uploadQueue.push(fn); }
+  // (woods: a tile whose trees these are. Behind the loading screen those further off than WOODS_AT m wait until you ride; null: nothing but them is left)
   nextUpload() {
-    const Q = this.uploadQueue, p = (f) => (typeof f.pri === 'function' ? f.pri() : f.pri);
-    let best = 0, bp = p(Q[0]);
-    for (let i = 1; i < Q.length; i++) { const v = p(Q[i]); if (v < bp) { bp = v; best = i; } }
-    return Q.splice(best, 1)[0];
+    const Q = this.uploadQueue, p = (f) => (typeof f.pri === 'function' ? f.pri() : f.pri), later = (f) => this.waited && f.woods && this.focus && rectDist(f.woods.bounds || (f.woods.bounds = this.tileBounds(f.woods)), this.focus.x, this.focus.z) > WOODS_AT;
+    let best = -1, bp = Infinity;
+    for (let i = 0; i < Q.length; i++) { const v = p(Q[i]); if (v < bp && !later(Q[i])) { bp = v; best = i; } }
+    return best < 0 ? null : Q.splice(best, 1)[0];
   }
   queueBuild(t) { if (!this.buildQueue.includes(t)) this.buildQueue.push(t); }
   buildTile(t) {
@@ -1358,12 +1423,15 @@ export class World {
       const pts = [], m = 30, unit = (b[1] - b[0]) / seg;
       let wide = 0;
       for (const tr of this.trails) {
-        if (tr.kind === 'run' || !tr.samples) continue;
+        if (tr.kind === 'run') continue;
         if (tr.box && (tr.box[1] < b[0] - m || tr.box[0] > b[1] + m || tr.box[3] < b[2] - m || tr.box[2] > b[3] + m)) continue;
+        if (!tr.samples) continue;   // (made when they are asked for: only of those that come by here)
         let on = false;
-        for (const p of tr.samples) {
-          if (p.x > b[0] - m && p.x < b[1] + m && p.z > b[2] - m && p.z < b[3] + m) { pts.push(gx(p.x), gz(p.z)); on = true; wide = Math.max(wide, tr.width / 2 + TREAD.SH); }
-          else if (on) { pts.push(NaN, NaN); on = false; }
+        for (let S = tr.samples, i = 0; i < S.length; i++) {
+          const p = S[i], out = Math.max(b[0] - m - p.x, p.x - b[1] - m, b[2] - m - p.z, p.z - b[3] - m);
+          if (out < 0) { pts.push(gx(p.x), gz(p.z)); on = true; wide = Math.max(wide, tr.width / 2 + TREAD.SH); continue; }
+          if (on) { pts.push(NaN, NaN); on = false; }
+          i += Math.floor(out / (SAMPLE.STEP + 0.01));   // (none of the next can be inside: they lie no more than STEP apart)
         }
         if (on) pts.push(NaN, NaN);
       }
@@ -1386,7 +1454,7 @@ export class World {
     const lakes = this.lakesBy(t); if (!lakes.length && !t.dug) return false;
     const H = this.terrain.tiles.get(t.key), was = t.dug; if (was) for (let i = 0; i < was.idx.length; i++) H[was.idx[i]] = was.h[i];
     const f = this.frame, room = this.index ? (x, z, max) => { const n = this.index.nearest(x, z, max, (tr) => tr.kind !== 'run'); return n ? n.dist - n.trail.width / 2 : Infinity; } : null;
-    const cut = digTile(H, lakes, f, Z, t.tx, t.ty, room);
+    const cut = digTile(H, lakes, f, Z, t.tx, t.ty, room, (x, z) => this.water.inRiver(x, z) || !!(this.water.creeks && this.water.creeks.near(x, z, 4)));
     if (was) this.loader.dig(Z, t.tx, t.ty, was.idx, was.h);
     t.dug = cut && { idx: cut.idx, h: Float32Array.from(cut.idx, (k) => H[k]) };
     if (cut) { this.terrain.setPixels(t.tx, t.ty, cut.idx, cut.h); this.loader.dig(Z, t.tx, t.ty, cut.idx, cut.h); }
@@ -1476,7 +1544,7 @@ export class World {
     const mpp = (2 * Math.PI * 6378137 * Math.cos(this.frame.lat0 * Math.PI / 180)) / (256 * 2 ** zi);
     t.imgPending = true;
     this.loader.request({
-      kind: 'image', ...job, woods: this.woodsJob(Z), priority: 15 + t.ring * 10, prio: () => 15 + t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t,
+      kind: 'image', ...job, woods: this.woodsJob(Z), wood: this.openWoods ? 'pines' : true, priority: 15 + t.ring * 10, prio: () => 15 + t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t,
       trees: wantTrees ? { spacing: Math.max(2, this.q.treeSpacing / mpp), max: this.q.treeMax, seed: hashStr(t.key) } : null,
       spires: this.q.spires && (spireN > (t.spireN || 0) || t.imgBare > 0) && !(t.spires && t.ring > 1) ? { n: spireN, seed: hashStr(t.key) + 7 } : null,
     }).then((r) => {
@@ -1511,7 +1579,7 @@ export class World {
         this.chooseConifer(t);
         t.spiresDue = !!(r.spires && r.spires.length) || !!t.spiresDue;   // on its way: the trees it stands in for never show
         if (r.trees && r.trees.length) this.plantSoon(t, r.trees);
-        if (r.spires && r.spires.length) this.upload(() => UPLOAD.image(t.ring) + 2, () => { if (this.tiles.get(t.key) === t) this.standSpires(t, r.spires, spireN); });
+        if (r.spires && r.spires.length) this.upload(() => UPLOAD.image(t.ring) + 2, () => { if (this.tiles.get(t.key) === t) this.standSpires(t, r.spires, spireN); }, t);
       });
     });
   }
@@ -1526,24 +1594,23 @@ export class World {
       const stand = () => {
         if (t.spires !== grp) return;
         const r = rects[c], o = [(r[0] + r[1]) / 2, this.terrain.ground((r[0] + r[1]) / 2, (r[2] + r[3]) / 2), (r[2] + r[3]) / 2];
-        const job = placeSpires(raw, (u, v, i) => {
+        const spots = placeSpires(raw, (u, v, i) => {
           const x = b[0] + (b[1] - b[0]) * u, z = b[2] + (b[3] - b[2]) * v;
           const y = this.terrain.ground(x, z), E = 6, sx = (this.terrain.ground(x + E, z) - y) / E, sz = (this.terrain.ground(x, z + E) - y) / E;
           return this.water.wet(x, z) || this.water.creeks.near(x, z, 0.8) || this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < this.leafyAt(x, z, y) || (CONIFER.pine && 'pine'), 1, sx, sz];
-        }, part);
+        }, part), job = (function* () { return yield* spiring(raw, yield* spots, o); })();
         // a block has a thousand of them and more: a little a turn, or that one frame is a hitch
         const some = () => {
           if (t.spires !== grp) return;
           const t0 = performance.now(), ms = this.slice(SPIRE_MS); let s;
-          while (!(s = job.next()).done) if (performance.now() - t0 > ms) { this.upload(() => UPLOAD.image(t.ring) + 2, some); return; }
-          const g = spireGeometry(raw, null, o, null, s.value);
-          const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert, crownTint(this.woods, this.kin)));
+          while (!(s = job.next()).done) if (performance.now() - t0 > ms) { this.upload(() => UPLOAD.image(t.ring) + 2, some, t); return; }
+          const g = s.value, m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert, crownTint(this.woods, this.kin)));
           m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires; m.userData.b = r;
           grp.add(m); if (this.focus) this.lodSpires(t, this.focus.x, this.focus.z);
         };
         some();
       };
-      if (c) this.upload(() => UPLOAD.image(t.ring) + 2, stand); else stand();
+      if (c) this.upload(() => UPLOAD.image(t.ring) + 2, stand, t); else stand();
     });
   }
   dropSpires(t) { if (!t.spires) return; this.root.remove(t.spires); for (const m of t.spires.children) m.geometry.dispose(); t.spires = null; }
@@ -1559,9 +1626,9 @@ export class World {
     const some = () => {
       if (t.planting !== job || this.tiles.get(t.key) !== t) return;
       const t0 = performance.now(), ms = this.slice(SPIRE_MS); let s; do s = job.next(); while (!s.done && performance.now() - t0 < ms);
-      if (s.done) t.planting = null; else this.upload(() => UPLOAD.image(t.ring), some);
+      if (s.done) t.planting = null; else this.upload(() => UPLOAD.image(t.ring), some, t);
     };
-    this.upload(() => UPLOAD.image(t.ring), some);
+    this.upload(() => UPLOAD.image(t.ring), some, t);
   }
   // what is planned round (x, z) before wet() can tell: the gardens and pavements, one at a time
   *surveyed(x, z) { yield* this.pave.surveyed(x, z); yield* this.gardens.surveyed(x, z); }
@@ -1579,9 +1646,9 @@ export class World {
       // keep trails, lift lines and jumps clear
       const near = this.index.nearest(x, z, 4.5, (tr) => tr.kind !== 'run');
       if (near && near.dist < near.trail.width / 2 + 1.8) continue;
-      if (this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z)) continue;
+      if (this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z) || this.bridges.on(x, z, BRIDGE.TREES) || this.pumps && this.pumps.clears(x, z)) continue;
       yield* this.surveyed(x, z);
-      if (this.wet(x, z) || this.gardens.on(x, z, 0.9) || this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
+      if (this.wet(x, z) || this.buildings.walled(x, z) || this.gardens.on(x, z, 0.9) || this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       let y = this.terrain.ground(x, z), sc = arr[i * 3 + 2];
       if (!clings(Math.hypot(this.terrain.ground(x + 6, z) - y, this.terrain.ground(x, z + 6) - y) / 6, species(i * 23 + 9))) continue;   // (a rock wall)
       if (this.groves && this.groves.on(x, z)) { jun[n] = 2; sp[n] = 1; sc = this.olive.SIZE[0] + (this.olive.SIZE[1] - this.olive.SIZE[0]) * species(i * 19 + 2); }
@@ -1612,7 +1679,7 @@ export class World {
       im.userData.kind = kind; im.userData.b = rects[c]; im.userData.odd = new Uint8Array(total);   // (odd: a juniper or an olive, which stand on feet of their own)
       let k = 0;
       for (let i = 0; i < n; i++) {
-        if (sp[i] !== kind || ch[i] !== c) continue;
+        if (sp[i] !== kind || ch[i] !== c) continue; if (k && k % 64 === 0) yield;
         const sc = keep[i * 4 + 3], tall = 0.88 + ((i * 7) % 6) * 0.05;
         q.setFromAxisAngle(up, (i * 2.399) % 6.283);
         s.set(sc, sc * tall, sc); p.set(keep[i * 4], keep[i * 4 + 1] - 0.3, keep[i * 4 + 2]); if (jun[i] === 2) { s.x *= OLIVE.WIDE; s.z *= OLIVE.WIDE; s.y *= OLIVE.HIGH; p.y -= OLIVE.SUNK * sc; }
@@ -1679,15 +1746,18 @@ export class World {
   setTables() {
     const at = (b, t) => { const r = windOf(b), A = r[t.i], B = r[(t.i + 1) % r.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]), ux = (B[0] - A[0]) / L, uz = (B[1] - A[1]) / L, s = L / 2 + t.s; return { x: A[0] + ux * s, z: A[1] + uz * s, nx: -uz, nz: ux, ux, uz }; };
     const free = (x, z, r) => { const n = this.index.nearest(x, z, r + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + r + 0.8 || Math.hypot(x, z) < 9 || this.nearLift(x, z, r + 1) || this.liftFoot(x, z)) return false; for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (this.roads.mapped(x + a, z + b, 0.3) || this.water.wet(x + a, z + b) || this.water.creeks.near(x + a, z + b, 0.3) || this.buildings.inside(x + a, z + b)) return false; return true; };
-    const squares = planTerraces(this.buildings.list, at, free); this.tables = new Map(squares.map((c) => [c.id, c.spots])); this.bases.terraces(squares); (this.fronts ||= new Fronts()).set(this.buildings.list, at);
+    const squares = planTerraces(this.buildings.list, at, free); this.tables = new Map(squares.map((c) => [Math.floor(c.x / TERRACE.CELL) * 65536 + Math.floor(c.z / TERRACE.CELL), c.spots])); this.bases.terraces(squares); (this.fronts ||= new Fronts()).set(this.buildings.list, at);
   }
   // (d left out: may a tree not stand here, for a table or a shop's window?)
   tableNear(x, z, d) {
     if (d === undefined) { if (this.fronts && this.fronts.near(x, z)) return true; d = 2.6; }
     if (!this.tables || !this.tables.size) return false; const C = TERRACE.CELL, i0 = Math.floor((x - d) / C), i1 = Math.floor((x + d) / C), j0 = Math.floor((z - d) / C), j1 = Math.floor((z + d) / C);
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const l = this.tables.get(`terrace/${i},${j}`); if (l) for (const o of l) if ((o.x - x) ** 2 + (o.z - z) ** 2 < d * d) return true; } return false;
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const l = this.tables.get(i * 65536 + j); if (l) for (const o of l) if ((o.x - x) ** 2 + (o.z - z) ** 2 < d * d) return true; } return false;
   }
-  liftFoot(x, z, d = BASE.ROOM) { for (const l of this.lifts) if (l.rideable) for (const p of [l.pts[0], l.pts[l.pts.length - 1]]) if ((p.x - x) ** 2 + (p.z - z) ** 2 < d * d) return true; return false; }
+  liftFoot(x, z, d = BASE.ROOM) {
+    if (this.feetOf !== this.lifts) { this.feetOf = this.lifts; this.feet = this.lifts.filter((l) => l.rideable).flatMap((l) => [l.pts[0], l.pts[l.pts.length - 1]]); }   // (asked for every tree)
+    for (const p of this.feet) { const dx = p.x - x, dz = p.z - z; if (dx * dx + dz * dz < d * d) return true; } return false;
+  }
   nearLift(x, z, d) {
     for (const l of this.lifts) { const B = LIFT_BOX.get(l.pts) || liftBox(l.pts); if (x < B[0] - d || x > B[1] + d || z < B[2] - d || z > B[3] + d) continue; for (let i = 1; i < l.pts.length; i++) {
       const a = l.pts[i - 1], b = l.pts[i], dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz;
@@ -1920,7 +1990,7 @@ export class World {
   // room for a sign: no trail, jump, road, water, building, lift or tree trunk there
   signRoom(x, z) {
     const n = this.index.nearest(x, z, 5, (t) => t.kind !== 'run');
-    return !(n && n.dist < n.trail.width / 2 + 0.2) && !(this.features && this.features.height(x, z) > 0.02) && !(this.yardAt(x, z) ? this.water.wet(x, z) || this.buildings.inside(x, z) : this.wet(x, z)) && !this.roads.mapped(x, z) && !this.nearLift(x, z, 6) && !this.trunkNear(x, z, 0.9);
+    return !(n && n.dist < n.trail.width / 2 + 0.2) && !this.bridges.on(x, z, 0.5) && !(this.features && this.features.height(x, z) > 0.02) && !(this.yardAt(x, z) ? this.water.wet(x, z) || this.buildings.inside(x, z) : this.wet(x, z)) && !this.roads.mapped(x, z) && !this.nearLift(x, z, 6) && !this.trunkNear(x, z, 0.9);
   }
 
   // ---- trail ribbons and jumps on a tile ----
@@ -2020,13 +2090,14 @@ export class World {
   }
   *dressing(b, far) {
     const inside = (p) => p.x >= b[0] && p.x < b[1] && p.z >= b[2] && p.z < b[3];
-    const pos = [], col = [], idx = [], trl = [], way = [];
+    const pos = [], col = [], idx = [], trl = [], way = [], bmp = [], owes = []; let bumpy = false;
     const dirt = new THREE.Color('#77604a'), dirtDark = new THREE.Color('#5c4633'), track = new THREE.Color('#8d7b66');
     const ground = (x, z) => this.terrain.height(x, z);   // ribbons keep a vertex where the line bends or the ground does (src/lod.js)
     const opt = far ? DRESS.ribbonFar : DRESS.ribbonNear;
     for (const tr of this.trails) {
-      if (tr.kind === 'run' || !tr.samples) continue;
+      if (tr.kind === 'run') continue;
       if (tr.box && (tr.box[1] < b[0] || tr.box[0] >= b[1] || tr.box[3] < b[2] || tr.box[2] >= b[3])) continue;
+      if (!tr.samples) continue;   // (made when they are asked for: only of those that come by here)
       const S = tr.samples;
       let run = [];
       const flush = function* () {
@@ -2034,13 +2105,16 @@ export class World {
         let line = run.length >= 2 ? yield* thinning(run, ground, { ...opt, side: tr.width / 2 + TREAD.SH }) : null, m = S.length - 1;
         // a loose end of a trail comes out of the ground (or the trail it leaves) over its first sample's length
         if (line && m > 2) { if (line[0] === S[0] && line[1] !== S[1] && this.looseEnd(tr, 0)) line.splice(1, 0, S[1]); if (line[line.length - 1] === S[m] && line[line.length - 2] !== S[m - 1] && this.looseEnd(tr, 1)) line.splice(-1, 0, S[m - 1]); }
+        const Z = far ? [] : this.bumpsOn(tr).filter((q) => q.deep !== 0);
+        if (line && Z.length) line = withRows(line, S, Z);
         if (line && !far) { yield; line = atFeet(line, (x, z) => this.features.height(x, z), JUMP.RIB); yield; }
         if (line) yield* this.ribboning(line, tr, pos, col, idx, trl, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt, far);
-        for (let i = from; i < trl.length / 3; i++) way.push(0, st);
+        for (let i = from; i < trl.length / 3; i++) { way.push(0, st); let v = 0; for (const q of Z) v = Math.max(v, swell(q, q.deep || 0, trl[i * 3 + 1])); bmp.push(v); if (v) bumpy = true; }
+        if (Z.some((q) => q.deep === undefined && q.b > trl[from * 3 + 1] && q.a < trl[trl.length - 2])) owes.push([tr, from, trl.length / 3]);
         run = [];
       }.bind(this);
       for (let i = 0; i < S.length; i++) {
-        if (this.bridges.on(S[i].x, S[i].z, 0)) { if (run.length) yield* flush(); continue; }   // the deck is the trail here
+        if (this.bridges.on(S[i].x, S[i].z, 0, true, tr.id)) { if (run.length) yield* flush(); continue; }   // the deck is the trail here
         if (inside(S[i])) { if (!run.length && i > 0) run.push(S[i - 1]); run.push(S[i]); }
         else if (run.length) { run.push(S[i]); yield* flush(); }
         if (!(i & 63)) yield;
@@ -2053,7 +2127,7 @@ export class World {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
       g.setAttribute('trl', new THREE.Float32BufferAttribute(trl, 3));
-      g.setAttribute('way', new THREE.BufferAttribute(new Float32Array(way), 2)); g.userData.across = far ? 3 : 5; this.layWay(g);
+      g.setAttribute('way', new THREE.BufferAttribute(new Float32Array(way), 2)); if (bumpy || owes.length) g.setAttribute('bmp', new THREE.Float32BufferAttribute(bmp, 1)); if (owes.length) g.userData.owes = owes; g.userData.across = far ? 3 : 5; this.layWay(g);
       yield; this.lean(g, pos, trl); yield;
       g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
       out.rib = g; yield;
@@ -2068,12 +2142,13 @@ export class World {
         const i0 = fi.length, v0 = fp.length / 3, w0 = timber ? timber.pos.length / 3 : 0;
         if (span) { woodJump(timber ||= parts(), f, gr.as.slice(0, gr.na), base, (x, z) => featureHeight(f, x, z, base, epoch), far); }
         if ((f.gap || f.kind === 'drop') && !far) gapStakes(timber ||= parts(), f, base, (x, z) => featureHeight(f, x, z, base, epoch));
+        if (f.wall) woodWall(timber ||= parts(), f, gr, base, far);
         if (timber) { const w1 = timber.pos.length / 3; if (w1 > w0) beams.push({ start: w0, count: w1 - w0, ...ballOf(timber.pos, w0, w1) }); }
-        const hid = span && ((k) => Math.abs(gr.ls[k]) < 1.001 && gr.as[k] >= span[0] && gr.as[k] <= span[1]);
+        const hid = f.wall ? (k) => planks(f, gr.as[k], gr.ls[k] * f.w) : span && ((k) => Math.abs(gr.ls[k]) < 1.001 && gr.as[k] >= span[0] && gr.as[k] <= span[1]);
         featureCells(gr, v0, fi, hid); turf.push([f, gr.hs.length]);
         for (let k = 0; k < gr.hs.length; k++) {
           const x = gr.xs[k], z = gr.zs[k], hgt = span ? featureHeight(f, x, z, base, epoch) : gr.hs[k];
-          fp.push(x, this.terrain.base(x, z) + hgt + (f.kind === 'berm' ? bankLift(hgt) : hgt < 0.02 ? -0.02 : 0.04) + (far ? 0 : lumpAt(x, z, gr.ls[k], hgt) * (f.kind === 'drop' && gr.as[k] > edgeOf(f) - 0.3 ? 2.4 : 1)) - sunkAt(span, gr.as[k], gr.ls[k], hgt), z);
+          fp.push(x, this.terrain.base(x, z) + hgt + (f.kind === 'berm' ? bankLift(hgt) : hgt < 0.02 ? -0.02 : 0.04) + (far ? 0 : lumpAt(x, z, gr.ls[k], hgt) * (f.kind === 'drop' && gr.as[k] > edgeOf(f) - 0.3 ? 2.4 : 1)) - (f.wall && gr.ls[k] === 1 && hid(k) ? LADDER.SUNK : sunkAt(span, gr.as[k], gr.ls[k], hgt)), z);
           fh.push(hgt); fr.push(gr.ls[k], gr.as[k], 0); fd.push(belowLip(f, gr.as[k]), foot, top);
         }
         if (fi.length > i0) cast.push({ start: i0, count: fi.length - i0, ...ballOf(fp, v0, fp.length / 3), fine: Uint32Array.from(fi.slice(i0)), rough: far ? null : Uint32Array.from(featureCells(gr, v0, [], hid, coarsePick(gr))), off: false });
@@ -2236,10 +2311,10 @@ export class World {
     }
   }
 
-  // the map's buildings, without the ones that are a lift's station (src/lifts.js builds those)
+  // the map's buildings, without the ones that are a lift's station (src/lifts.js builds those) and out of every bike trail's way
   setHouses() {
-    if (!this.houses) return;
-    const keep = this.houses.filter((b) => !isStation(this.lifts, b.outer)), key = keep.map((b) => b.id).join(); if (key === this.houseKey) return;
+    if (!this.houses || (this.housed && this.housed[0] === this.houses && this.housed[1] === this.trails && this.housed[2] === this.lifts)) return; this.housed = [this.houses, this.trails, this.lifts];
+    const keep = freeTrails(this.houses.filter((b) => !isStation(this.lifts, b.outer)), this.index), key = keep.map((b) => b.id + '/' + b.outer.length).join(); if (key === this.houseKey) return;
     this.houseKey = key; this.buildings.set(keep); this.eaves.set(this.buildings.list); this.waterEpoch = -1; if (keep.length) growFacades(this.loader, (fn) => this.upload(UPLOAD.image(1), fn));
   }
 

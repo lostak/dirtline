@@ -3,6 +3,7 @@
 // They ride by themselves on your phone and nothing is sent; with friends about, or against a ghost, there is nobody. Local is pure; Locals draws them.
 import { pointAt, progressAlong } from './trails.js';
 import { Legs, Pedalling, FootDown } from './legs.js';
+import { Posture } from './posture.js';
 import { Airborne } from './airpose.js';
 import { StyleView, airLeft, showOff } from './style.js';
 import { GESTURE, Gesture } from './gesture.js';
@@ -89,7 +90,7 @@ export class Figure {
   drop() { if (this.model) { this.h.drop(this.model); this.model = null; } if (this.h.unmark) this.h.unmark(this.id); }
   // o: a Local after its step; shows: in the picture; whole: near enough for the whole of them; d: m from you. What src/crowd.js is to draw, or null
   draw(o, world, dt, shows, whole, d) {
-    const S = this.spin, y = o.y + (world.sit ? world.sit(S, o.x, o.z, dt) : 0), crank = S.legs.step(dt, { pedal: S.eye.see(dt, o.v, o.pitch, !o.air), speed: o.v, lean: o.lean, grounded: !o.air }), fly = S.fly.step(dt, o.air > 0.05, o.pitch, o.lean); S.wheel += o.v / 0.36 * dt; this.y = y;
+    const S = this.spin, y = o.y + (world.sit ? world.sit(S, o.x, o.z, dt) : 0) /* (no yaw: their height is that of their two tyres already) */, crank = S.legs.step(dt, { pedal: S.eye.see(dt, o.v, o.pitch, !o.air), speed: o.v, lean: o.lean, grounded: !o.air }), fly = S.fly.step(dt, o.air > 0.05, o.pitch, o.lean); S.wheel += o.v / 0.36 * dt; this.y = y;
     if (!whole) { if (this.model) this.model.visible = false; } else {
       if (!this.model) { this.model = this.h.build(this.kit); this.h.scene.add(this.model); }
       const m = this.model; m.visible = shows; m.position.set(o.x, y, o.z); m.rotation.set(o.pitch, o.yaw, -o.lean, 'YXZ');
@@ -97,7 +98,8 @@ export class Figure {
       // off a lip: a trick, now and then (src/style.js)
       if (!(o.air > 0.02)) S.show = null; else if (S.show === null) { const r = Math.abs(Math.sin(++S.jumps * 12.9898 + this.kit[0] * 7.1 + this.kit[1] * 3.3)) * 91.7 % 1; S.show = showOff(airLeft(world, { x: o.x, y: o.y, z: o.z }, { x: -Math.sin(o.yaw) * o.v, y: o.vy, z: -Math.cos(o.yaw) * o.v }, L.G), r) || false; }
       const style = S.style.step(dt, S.show ? S.show(o.air) : 0);
-      if (shows) this.h.pose(m, { style, foot: S.foot, wheel: S.wheel, crank, crouch: o.crouch, steer: clamp(o.k * 4, -1, 1), susp: o.susp, lean: o.lean, look: clamp(o.k * o.v * 0.35, -0.5, 0.5), wind: o.v, air: fly.k, airRef: fly.ref, airRoll: fly.roll, sign: S.sign.step(dt, o.air > 0.05).pose }); if (shows && this.h.breath) this.h.breath(m, o.yaw, o.v, dt);
+      const sits = (S.posture ||= new Posture()).step(dt, { kind: m.userData && m.userData.kind, speed: o.v, pitch: o.air ? 0 : o.pitch, pedal: S.legs.turning, grounded: !(o.air > 0), busy: o.crouch > 0.3 });
+      if (shows) this.h.pose(m, { ...sits, style, foot: S.foot, wheel: S.wheel, crank, crouch: o.crouch, steer: clamp(o.k * 4, -1, 1), susp: o.susp, lean: o.lean, look: clamp(o.k * o.v * 0.35, -0.5, 0.5), wind: o.v, air: fly.k, airRef: fly.ref, airRoll: fly.roll, sign: S.sign.step(dt, o.air > 0.05).pose }); if (shows && this.h.breath) this.h.breath(m, o.yaw, o.v, dt);
     }
     const f = { x: -Math.sin(o.yaw), z: -Math.cos(o.yaw) };
     if (d < 90) { this.h.kick(o.x, o.y, o.z, f.x, f.z, { speed: o.v, grounded: !o.air }, dt); if (o.landed > 2) this.h.dust(o.x, o.y, o.z, Math.min(8, Math.round(o.landed * 2)), 1, 0.5); if (!o.air && o.v > 1.5) this.h.mark(this.id, o.x, o.z, o.yaw, 0); else this.h.unmark(this.id); }
@@ -123,7 +125,7 @@ export class Locals {
       this.one = new Local({ pts: run.pts, len: run.len }, s, Math.random()); this.fig = new Figure(this.h, [0, 0, 0].map(() => Math.floor(Math.random() * this.h.kits)));
     }
     const o = this.one, q = progressAlong(o.run, you.x, you.z), d = Math.hypot(o.x - you.x, o.z - you.z); you.s = q.dist < 4 ? q.at : null;
-    o.step(Math.min(dt, 0.05), (x, z) => world.height(x, z), you);
+    if (world.level) world.level(o.y ?? Infinity); o.step(Math.min(dt, 0.05), (x, z) => world.height(x, z), you);
     const shows = seen(o.x, o.y + 1, o.z);
     // they greet you when you come by, once, and answer a wave of yours
     if (d < (you.waves ? GESTURE.HAIL : GESTURE.HELLO) && shows && !o.air && (!o.hello || (you.waves && this.fig.spin.sign.kind !== 'slap' && o.back !== you.waves))) { o.back = you.waves; o.hello = true; this.fig.spin.sign.start(you.waves || 'hi', (you.x - o.x) * Math.cos(o.yaw) - (you.z - o.z) * Math.sin(o.yaw) >= 0 ? 1 : -1); }

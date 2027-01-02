@@ -40,8 +40,8 @@ try {
   if (SHOT) await B.page.screenshot({ path: `${SHOT}/watch.png` });
   await B.page.evaluate(() => window.__dirtline.together.stopWatch());
   // up to them: B sits down on the same chair
-  await B.page.evaluate(() => { const d = window.__dirtline; if (!d.together.h.isOpen('crew')) d.together.h.togglePanel('crew'); d.together.renderPanel(); }); await B.page.click('#crewList [data-to]');
-  assert.match(await B.page.textContent('#toast'), /riding up with Alpha/); await slow(B);
+  await B.page.evaluate(() => { const d = window.__dirtline; if (!d.together.h.isOpen('crew')) d.together.h.togglePanel('crew'); d.together.renderPanel(); }); await B.page.waitForSelector('#crewList [data-to]');
+  assert.match(await B.page.evaluate(() => { document.querySelector('#crewList [data-to]').click(); return document.getElementById('toast').textContent; }), /riding up with Alpha/); await slow(B);
   const b = await settled(B, (s) => s.mine === s.slot && s.seat === 1); assert.equal(b.name, 'Alpha'); await B.page.waitForTimeout(800); if (SHOT) await B.page.screenshot({ path: `${SHOT}/pal.png` });
   await A.page.bringToFront(); const a = await settled(A, (s) => s.mine === s.slot && s.seat === 1); assert.equal(a.name, 'Bravo'); console.log('B rides up beside A, in both games');
   // off the lift, and down by its bottom: on the bike again

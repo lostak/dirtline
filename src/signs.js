@@ -123,7 +123,7 @@ const picture = (cv) => { const t = painted(cv); t.anisotropy = 4; return t; }, 
 // ---------- in the world ----------
 export class Signs {
   // at: { ground(x, z), has(x, z), trail(x, z) -> the surface you ride there, clear(x, z, route) }
-  constructor(root, at) { this.root = root; this.at = at; this.list = []; this.gates = []; this.facts = null; }
+  constructor(root, at) { this.root = root; this.at = at; this.list = []; this.gates = []; this.facts = this.packed = null; }
   set(routes, facts = null) {
     for (const s of this.list) this.down(s);
     this.facts = facts; this.list = routes.filter((r) => r.name && (r.kind === 'mtb' || r.kind === 'run')).slice(0, SIGN.MAX).map((r) => ({ r, mesh: null, none: false }));
@@ -141,7 +141,7 @@ export class Signs {
       const a = s.r.pts[0], d = Math.hypot(a.x - x, a.z - z);
       if (d > SIGN.DROP) { this.down(s); s.none = s.sure = false; continue; }
       if (d < SIGN.NEAR && !s.sure) this.check(s);
-      if (!s.mesh && !s.none && d < bd && this.at.has(a.x, a.z)) { bd = d; best = s; }
+      if (!s.mesh && !s.none && s.r !== this.packed && d < bd && this.at.has(a.x, a.z)) { bd = d; best = s; }
     }
     if (best) this.raise(best);
     const g = this.gates.find((g) => !g.mesh && !g.none && this.at.has(g.p.x, g.p.z)); if (g) typeof g.word === 'number' ? this.split(g) : this.gate(g);
@@ -155,6 +155,11 @@ export class Signs {
     const p = signSpot(s.r, (x, z) => this.at.has(x, z) && this.at.clear(x, z, s.r)); if (!p) { s.none = true; return; }
     const cv = canvas(); paintBoard(cv, s.r, this.facts ? this.facts(s.r) : ''); const y = this.at.ground(p.x, p.z);
     s.mesh = this.put(boardShape(this.low(p.x, p.z, p.yaw, y, [-SIGN.W * 0.36, SIGN.W * 0.36])), board(cv), p.x, p.z, p.yaw, y, 'sign');
+  }
+  // a mass start: thirty riders abreast of one another have no room for that trail's board, nor for the tape past the gate. null: as ever
+  pack(r) {
+    if (r === this.packed) return; this.packed = r; for (const s of this.list) if (s.r === r) this.down(s);
+    const g = this.gates[0]; if (g && g.mesh) { this.down(g); g.none = false; this.gate(g); }
   }
   // the gates of a timed run; null: none
   run(r) {
@@ -176,7 +181,7 @@ export class Signs {
   // the feet of the course tape's stakes in the gate's own frame: on past the start, up to the finish, as the trail bends; none past
   // the first place that is taken
   stakes(g, yaw, y) {
-    const { p, r } = g, out = [[], []], way = g.word === 'FINISH' ? -1 : 1, s0 = g.word === 'FINISH' ? Math.max(r.len * 0.7, r.len - ARCH.BACK) : Math.min(GATE_IN, r.len * 0.1), c = Math.cos(yaw), n = Math.sin(yaw), b = signSpot(r, (x, z) => this.at.has(x, z) && this.at.clear(x, z, r));
+    const { p, r } = g, out = [[], []]; if (r === this.packed && g.word === 'START') return out; const way = g.word === 'FINISH' ? -1 : 1, s0 = g.word === 'FINISH' ? Math.max(r.len * 0.7, r.len - ARCH.BACK) : Math.min(GATE_IN, r.len * 0.1), c = Math.cos(yaw), n = Math.sin(yaw), b = signSpot(r, (x, z) => this.at.has(x, z) && this.at.clear(x, z, r));
     [-1, 1].forEach((k, i) => { for (const d of GATE.TAPE) {
       const s = s0 + way * d; if (s < 0 || s > r.len) return; const q = pointAt(r.pts, s), off = k * ((r.width || 1.2) / 2 + GATE.OFF), x = q.x - q.dz * off, z = q.z + q.dx * off;
       if (!this.at.has(x, z) || !this.at.clear(x, z, r) || (b && Math.hypot(b.x - x, b.z - z) < SIGN.W / 2 + 0.3)) return; const h = this.at.trail(x, z) - y; if (Math.abs(h) > 1.2) return;

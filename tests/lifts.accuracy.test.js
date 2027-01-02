@@ -187,6 +187,21 @@ test('getting on just after a friend you share their chair, side by side, in bot
   L.leave(); const g = L.hail('a', 55, -650, () => '#fff'); L.update(0, 0, 0); assert.equal(L.board(l.id, 6, '#fff', g).slot, g.slot, 'asked for by name: wherever they are');
 });
 
+test('on a friend\'s chair you stay on it, however much slower or faster one of the two games runs', () => {
+  for (const type of kinds) for (const pace of [0.6, 0.85, 1.2, 1.4]) {   // (their game's time against yours)
+    const l = long(type), v = rideSpeed(l.len), A = new Lifts(new THREE.Group()), B = new Lifts(new THREE.Group()); A.add(l, hill).off = 3; B.add(l, hill).off = 21; const dt = 1 / 30;
+    A.board(l.id, v, '#aa0000'); let a = null, b = null, was = 0; const step = () => { a = A.ride(dt * pace); if (b) b = B.ride(dt); if (a) B.hail('a', a.x, a.z, () => '#aa0000'); if (b) A.hail('b', b.x, b.z, () => '#0000aa'); A.update(dt * pace, 0, 0); B.update(dt, 0, 0); };
+    for (let i = 0; i < 40; i++) step(); B.board(l.id, v, '#0000aa', B.guests.get('a')); b = {}; was = B.me.d;
+    for (let i = 0; i < 360; i++) {
+      step(); const by = B.me.d - was; was = B.me.d; assert.ok(by > v * dt * 0.3 && by < v * dt * 1.7, `${type}: always up, never in jumps: ${by}`); assert.ok(Math.abs(B.me.by - by) < 1e-9);
+      if (i > 120) { assert.ok(Math.abs(A.me.d - B.me.d) < v * 0.45, `${type} at ${pace}: ${(A.me.d - B.me.d).toFixed(1)} m apart`); }
+    }
+    if (type === 'chair_lift' && pace > 0.8 && pace < 1.3) assert.equal(A.guests.get('b').slot, A.me.slot, `${pace}: one chair`);
+  }
+  // alone, or with a friend who rides another chair, yours goes at its own pace
+  const l = long('chair_lift'), L = new Lifts(new THREE.Group()); L.add(l, hill); L.board(l.id, 10, '#fff'); L.hail('a', 55, -650, () => '#fff'); L.ride(0.1); assert.ok(Math.abs(L.me.by - 1) < 1e-12);
+});
+
 test('while you ride, a friend never moves your lift, and a cable car far from them lends no seat', () => {
   const l = long('cable_car'), L = new Lifts(new THREE.Group()), P = L.add(l, hill); L.board(l.id, rideSpeed(l.len), '#fff'); let at = L.ride(1); const off = P.off;
   const g = L.hail('a', 60, -700, () => '#fff'); L.update(0.1, at.x, at.z); assert.equal(P.off, off); assert.equal(g.slot, -1); assert.ok(Math.hypot(g.o.x - 60, g.o.z + 700) < LIFT.car.half + 1); assert.equal(all(L, 'car').length, P.n + 1, 'a car of their own');

@@ -91,3 +91,15 @@ test('trail assist pulls the heading along the trail', () => {
   const f = forwardOf(b.yaw);
   assert.ok(f.x > 0.4, `heading turned toward the trail: ${f.x.toFixed(2)}`);
 });
+
+// (W pedals on the ground and tips the nose down in the air: who simply kept it down went over the bars off nearly every big jump)
+test('a pedal key held over the lip does not tip the nose down; let go and pushed again it does', () => {
+  // off a jump 2.5 m high; lean(t): what is pushed t s after the lip. late: pictures that still say "pedalling" after it. Returns its pitch after 0.7 s
+  const fly = (lean, late = 0) => {
+    const w = new TestTerrain((x, z) => z * 0.14); w.surface = surface; w.features = new FeatureIndex([{ kind: 'table', h: 2.5, ramp: 4, land: 9, len: 17, halfW: 2, x: 0, z: -40, dx: 0, dz: -1, wood: 0, gap: 0, trail: 't' }]); const b = newBike(0, 0, 0, 0); placeBike(w, b, 0, -28, 0); b.v = { x: 0, y: -1.8, z: -13 }; let up = 0;
+    for (let t = 0; t < 3; t += 1 / 120) { const air = !b.grounded; if (air && b.air.t >= 0.7) return b.pitch; step(w, b, { ...NONE, pedal: !air || up++ < late ? 1 : 0, lean: air && up > late ? lean(b.air.t) : 0 }, 1 / 120); } throw new Error('never in the air');
+  };
+  const never = fly(() => 0), held = fly(() => 1), again = fly((t) => (t > 0.1 && t < 0.15 ? 0 : 1)); assert.ok(Math.abs(held - never) < 0.02, `held: ${held}, never: ${never}`); assert.ok(again < never - 1, `again: ${again}, never: ${never}`);
+  assert.ok(Math.abs(fly(() => 1, 3) - never) < 0.02, 'the picture it took off in still says "pedalling": that is not letting go');
+  assert.ok(fly(() => -1) > never + 1, 'a backflip starts from the lip');
+});

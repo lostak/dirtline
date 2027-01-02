@@ -25,3 +25,11 @@ test('and it is asked for quicker', () => {
   const T = new Terrain(makeFrame(46.5, 10.1), 14), ask = (g) => { let best = Infinity, s = 0; for (let k = 0; k < 7; k++) { const t = performance.now(); for (let i = 0; i < 200000; i++) s += g(i * 0.05); best = Math.min(best, performance.now() - t); } return s ? best : best; };
   const quick = ask((z) => T.yOf(z)), slow = ask((z) => latToPx(46.5 - z / 110540, 14)); assert.ok(quick < slow * 0.8, `${quick.toFixed(1)} ms for ${slow.toFixed(1)} ms`);
 });
+
+test('which pixel of the map lies at a spot: the quick way says what the formula says, near and far', () => {
+  for (const [lat, lon] of [[50.1, -122.95], [-38.2, 176.3], [0.5, 10]]) {
+    const f = makeFrame(lat, lon), T = new Terrain(f); for (const x of [-19000, -3211.7, 0, 812.3, 31000]) for (const z of [-26000, -19990, -512.4, 0, 6044.9, 24000]) {
+      const [px, py] = T.toPx(x, z); assert.ok(Math.abs(px - lonToPx(f.lon0 + x / f.kx, T.z)) < 1e-5 && Math.abs(py - latToPx(f.lat0 - z / f.kz, T.z)) < 1e-5, `${lat} ${x} ${z}`);
+    }
+  }
+});
