@@ -144,7 +144,7 @@ test('mirrored hills: sunlit brighter than shaded, near ones dark, far ones fade
   const m = waterMaterial({ value: 0 }), sh = { uniforms: {}, vertexShader: '#include <common>\n#include <worldpos_vertex>', fragmentShader: '#include <common>\n#include <normal_fragment_maps>\n#include <opaque_fragment>' };
   m.onBeforeCompile(sh);
   const f = sh.fragmentShader;
-  assert.ok(/#ifdef TERRAIN_RAY\s*if \(blur < 1\.0\) hit = ringed > 0\.5 && Rf\.y > ridge\.x \* [\d.]+ \+ [\d.]+ \? vec2\(-1\.0, 1\.0\) : terrainRay\(vWP, Rf\);\s*#endif/.test(f));
+  assert.ok(/#ifdef TERRAIN_RAY\s*if \(seen\.a \* much >= 1\.0\) hit = vec2\(1\.0, 0\.5\); else if \(blur < 1\.0\) hit = ringed > 0\.5 && Rf\.y > ridge\.x \* [\d.]+ \+ [\d.]+ \? vec2\(-1\.0, 1\.0\) : terrainRay\(vWP, Rf\);\s*#endif/.test(f));
   assert.ok(f.includes(`vec3(${WATER.HILL_SHADE.join(', ')})`) && f.includes(`vec3(${WATER.HILL_LIT.join(', ')})`) && f.includes('airOver(hill, hit.x > 0.0 ? hit.x : 900.0, low)'));
   assert.ok(f.includes('else if (hit.x < -1.5 && ringed < 0.5)'), 'neither fields nor a skyline: the old low-ray darkening');
   // ripples finer than a pixel fade out (no moire on far water; a calm mirror for the far shore)

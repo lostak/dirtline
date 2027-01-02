@@ -24,7 +24,7 @@ export class Occlusion {
       // size: a metre at a metre off, in this picture's pixels; the camera's near plane; a pixel
       fragmentShader: `uniform highp sampler2D tDepth; uniform vec4 size; varying vec2 vUv;
         void main() {
-          float d0 = texture2D(tDepth, vUv).r, room = 1.0 - d0 * ${f(1 / split)}; gl_FragColor = vec4(1.0);
+          float d0 = texture2D(tDepth, vUv).r, room = 1.0 - d0 * ${(1 / split).toFixed(9)}; gl_FragColor = vec4(1.0);
           if (room <= 0.0) return; float z = size.y / room; if (z > ${f(AO.REACH[1])}) return;
           float k = z * z / size.y * ${f(1 / split)}, px = clamp(${f(AO.R)} * size.x / z, ${f(AO.MIN)}, ${f(AO.MOST)}), r = px * z / size.x, sum = 0.0; vec2 a, o; ivec2 at = ivec2(gl_FragCoord.xy) & 1;
           float turn = float(at.x * 2 + at.y) * ${f(Math.PI / 3 / 4)}; vec2 cs = vec2(cos(turn), sin(turn)) * px;

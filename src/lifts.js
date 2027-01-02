@@ -28,6 +28,7 @@ export const LIFT = {
   STATION: 150,       // m: and what a station shows up close
   RIDERS: 0.45,       // share of the chairs going up that carry someone
   JOIN: 6,            // s: a friend who got on within that is caught up with, and you share their chair
+  PAL: 0.6,           // share of the lift's pace that yours makes up or waits for, to stay on your friend's chair
   LOST: 40,           // m: a friend further than that from every carrier here gets one of their own
 };
 // with a rider on it a lift runs faster than for show: about 22 s to the top, the same in every rider's game
@@ -431,7 +432,9 @@ export class Lifts {
   // you ride on by dt -> where your carrier hangs: { x, y, z, dx, dz, d }, null once it is at the top
   ride(dt) {
     const m = this.me; if (!m) return null;
-    m.P.off = (m.P.off + m.P.v * dt) % m.P.loop.len; m.d += m.P.v * dt; if (m.d >= m.P.loop.up - 2) return null;
+    // (on a friend's chair you keep to them: a phone that stutters goes up slower than one that does not, and soon they sat on two chairs)
+    const pal = m.friend && this.guests.get(m.friend), e = pal && pal.P === m.P ? pal.at - m.d : 0, top = m.P.v * LIFT.PAL;
+    m.by = m.P.v * dt + Math.max(-top, Math.min(top, e)) * Math.min(1, dt); m.P.off = (m.P.off + m.by) % m.P.loop.len; m.d += m.by; if (m.d >= m.P.loop.up - 2) return null;
     const o = { d: m.d, kind: m.P.kind }; ropeAt(m.P.loop, m.d, o); return o;
   }
   // a friend's seat close enough to the bottom to catch up with

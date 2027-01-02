@@ -1448,7 +1448,7 @@ export class World {
     const lakes = this.lakesBy(t); if (!lakes.length && !t.dug) return false;
     const H = this.terrain.tiles.get(t.key), was = t.dug; if (was) for (let i = 0; i < was.idx.length; i++) H[was.idx[i]] = was.h[i];
     const f = this.frame, room = this.index ? (x, z, max) => { const n = this.index.nearest(x, z, max, (tr) => tr.kind !== 'run'); return n ? n.dist - n.trail.width / 2 : Infinity; } : null;
-    const cut = digTile(H, lakes, f, Z, t.tx, t.ty, room);
+    const cut = digTile(H, lakes, f, Z, t.tx, t.ty, room, (x, z) => this.water.inRiver(x, z) || !!(this.water.creeks && this.water.creeks.near(x, z, 4)));
     if (was) this.loader.dig(Z, t.tx, t.ty, was.idx, was.h);
     t.dug = cut && { idx: cut.idx, h: Float32Array.from(cut.idx, (k) => H[k]) };
     if (cut) { this.terrain.setPixels(t.tx, t.ty, cut.idx, cut.h); this.loader.dig(Z, t.tx, t.ty, cut.idx, cut.h); }

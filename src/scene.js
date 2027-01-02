@@ -254,7 +254,7 @@ export function createScene(canvas, { antialias = true } = {}) {
   // draw the frame into target (null: the screen). farRoot: the world's far ring (drawn only when it's ready)
   function draw(target, farRoot) {
     renderer.setRenderTarget(target);
-    if (!farRoot || !farRoot.visible || !farRoot.children.length) { renderer.render(scene, camera); return false; }
+    if (!farRoot || !farRoot.visible || !farRoot.children.length) { range(0, SPLIT); renderer.render(scene, camera); range(0, 1); return false; }   // (the same share while the far view loads: src/ao.js and src/lastlook.js read distances from it)
     if (farRoot.parent !== farScene) farScene.add(farRoot);
     camera.updateMatrixWorld(); if (farRoot.userData.aim) farRoot.userData.aim(camera);
     farCam.matrixWorld.copy(camera.matrixWorld); farCam.matrixWorldInverse.copy(camera.matrixWorldInverse);
