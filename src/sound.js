@@ -14,6 +14,7 @@ import { rng } from './geo.js';
 import { windLeft } from './slipstream.js';
 import { humOf } from './emotor.js';
 import { cadence } from './legs.js';
+import { Space } from './space.js';
 export const LEASE = 0.35;
 const LOOPS = ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub', 'rain', 'boards', 'whine'];
 
@@ -130,8 +131,10 @@ export class Sound {
     this.rain = src(grit, 'bandpass', 3200, 0.35);
     this.boards = tone('sawtooth', 50, 'bandpass', 330, 1.1);   // (a phone's speaker has nothing below 200 Hz: it is heard by its overtones)
     this.whine = tone('triangle', 500, 'bandpass', 900, 0.8);   // the electric bike's motor (src/emotor.js)
-    this.noiseBuf = noise; this.gritBuf = grit; this.mates = []; this.creek = this.chirps = this.motor = this.train = null; this.rung = 0;
+    this.noiseBuf = noise; this.gritBuf = grit; this.mates = []; this.creek = this.chirps = this.motor = this.train = this.room = null; this.rung = 0;
   }
+  // where the ride sounds (src/space.js heardAt). Built at the first wall or wood there is
+  space(s) { if (!this.live() || !this.room && !(s.loud > 0.01 || s.ring > 0.01) || !this.ctx.createConvolver || !this.ctx.createDelay) return; (this.room ||= new Space(this.ctx, this.master)).set(s); }
   // one more bike to listen to: tyres and freewheel, placed left or right. Built when somebody first rides near
   mate() {
     const c = this.ctx, pan = c.createStereoPanner ? c.createStereoPanner() : c.createGain(), n = c.createBufferSource(), nf = c.createBiquadFilter(), ng = c.createGain(), o = c.createOscillator(), of = c.createBiquadFilter(), og = c.createGain();
@@ -257,7 +260,7 @@ export class Sound {
   rouse() { this.asleep = false; this.resumeCtx(); }
   shut() {
     this.asleep = true; this.idle();
-    const c = this.ctx; this.ctx = null; this.master = null; this.mates = []; this.creek = this.chirps = this.motor = this.train = null; this.rung = 0;
+    const c = this.ctx; this.ctx = null; this.master = null; this.mates = []; this.creek = this.chirps = this.motor = this.train = this.room = null; this.rung = 0;
     if (c && c.state !== 'closed' && c.close) c.close().catch(() => {});
   }
   bindPage(win = window, doc = win.document) {

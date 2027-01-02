@@ -1,6 +1,7 @@
 // Riding together, in the game: other riders' bikes and name tags, the Riders panel (public room,
 // private crews, invite links, reactions, group runs) and the group-run banner. The networking
 // itself is crew.js; this file only draws and wires buttons. main.js hands in what it owns.
+import { trailAhead } from './trails.js';
 import { Doings, tabOf, whyNot } from './doings.js';
 import { NIGHT, PLAY, nightHow, nightNews, nightWords } from './gamenight.js';
 import { Voice, canTalk, micError } from './net/voice.js';
@@ -96,6 +97,7 @@ export class Together {
       let store = null; try { store = localStorage; } catch { /* not allowed */ }
       this.crew = new Crew(this.transport(), this.me(), { onChange: (k, d) => this.changed(k, d), day: new CrewDay({ store }), friends: this.friends, mineNow: () => this.mineAre() });
       this.crew.ground = (lat, lon) => { const w = this.h.getWorld(), r = this.h.getRide(); if (!w || !r || !r.frame) return NaN; const l = r.frame.toLocal(lat, lon), y = w.height(l.x, l.z); return Number.isFinite(y) ? y : NaN; };
+      this.crew.wayOf = (lat, lon, yaw) => { const w = this.h.getWorld(), r = this.h.getRide(); return w && w.index && r && r.frame ? trailAhead(w.index, r.frame, lat, lon, yaw) : null; };
     }
     const code = cleanInvite(place.crew || new URLSearchParams(location.search).get('crew') || this.crew.crew || '');
     // a page loaded in a background tab or on flaky wifi often fails the first handshake: try again before giving up

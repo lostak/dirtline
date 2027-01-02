@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deadzone, curve, stick, trigger, readPad, merge, Edges, rumbleFor, phoneBuzz, Pad, BTN, STICK_DZ, TRIGGER_DZ } from '../src/pad.js';
+import { deadzone, curve, stick, trigger, readPad, merge, Edges, rumbleFor, phoneBuzz, trailFeel, TRAIL, Pad, BTN, STICK_DZ, TRIGGER_DZ } from '../src/pad.js';
 
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} ≈ ${b}`);
 const btn = (pressed, value = pressed ? 1 : 0) => ({ pressed, value });
@@ -92,4 +92,30 @@ test('rumble plays a dual-rumble effect on the active pad', () => {
   assert.deepEqual(calls, [['dual-rumble', { duration: 380, strongMagnitude: 1, weakMagnitude: 0.8 }]]);
   assert.equal(p.rumble(null), false);
   assert.equal(new Pad({ getGamepads: () => [gamepad()] }).rumble({ strong: 1, weak: 1, ms: 10 }), false, 'no actuator: false (main.js falls back to the phone)');
+});
+
+const onTrail = (o) => ({ grounded: true, crashed: 0, speed: 10, rough: 0.45, skid: 0, brakeOn: 0, suspVF: 0, suspVR: 0, ...o });
+test('the trail in your hands: blows, grain, a slide and a locked wheel, each in its own motor, and nothing in the air', () => {
+  for (const o of [{ grounded: false }, { crashed: 1 }, { speed: 0.5 }]) assert.equal(trailFeel(onTrail({ ...o, suspVF: 2, skid: 1 })), null);
+  const smooth = trailFeel(onTrail({ rough: 0.15, suspVF: 0.3 })), rooty = trailFeel(onTrail({ rough: 0.9, suspVF: 1.3 })); assert.equal(smooth.strong, 0, 'a smooth trail does not thump'); assert.ok(smooth.weak > 0 && smooth.weak < TRAIL.FAINT, 'nor buzz');
+  assert.ok(rooty.strong > 0.25 && rooty.strong < 0.5 && rooty.weak > smooth.weak * 4); assert.ok(trailFeel(onTrail({ suspVR: -1.3 })).strong > 0.25, 'the back wheel counts, and a wheel that drops');
+  assert.ok(trailFeel(onTrail({ speed: 14 })).weak > trailFeel(onTrail({ speed: 4 })).weak); assert.ok(trailFeel(onTrail({ skid: 1 })).weak > 0.45); assert.equal(trailFeel(onTrail({ skid: 1 })).left, 0, 'a slide without the brake');
+  const lock = trailFeel(onTrail({ skid: 1, brakeOn: 1 })), brake = trailFeel(onTrail({ brakeOn: 1 })); assert.ok(lock.left > 0.6 && brake.left > 0 && brake.left < 0.12); assert.ok(trailFeel(onTrail({ rough: 0 }), true).weak >= TRAIL.WOOD, 'boards hum');
+  assert.ok(TRAIL.STRONG < rumbleFor({ type: 'land', impact: 9 }).strong, 'no root is a landing');
+});
+
+test('the trail is played in small pieces, the strongest of each, a blow at once, a landing is left alone and a pad on the table is quiet', () => {
+  const calls = [], actuator = { playEffect: (t, o) => { calls.push([t, o]); return Promise.resolve(); } }, p = new Pad({ getGamepads: () => [gamepad({ actuator })] }), f = (o) => trailFeel(onTrail(o));
+  assert.equal(p.trail(f({ suspVF: 1.9 }), 50000), null, 'not touched for ten seconds'); p.used = 50000;
+  for (let t = 50000; t < 51000; t += 16) p.trail(f({ rough: 0.9, suspVF: t === 50352 ? 1 : 0.2 }), t); assert.ok(calls.length >= 9 && calls.length <= 12, `${calls.length} in a second`);
+  const top = Math.max(...calls.map((c) => c[1].strongMagnitude)); assert.ok(Math.abs(top - f({ suspVF: 1 }).strong) < 1e-3, 'the one blow is in it'); assert.ok(calls.every(([t, o]) => t === 'dual-rumble' && o.duration > TRAIL.EVERY && !('leftTrigger' in o)));
+  calls.length = 0; p.trail(f({ suspVF: 0.2, rough: 0.9 }), 52000); p.trail(f({ suspVF: 1.9 }), 52016); assert.equal(calls.length, 2, 'a hard blow does not wait its turn');
+  calls.length = 0; p.rumble({ strong: 1, weak: 0.5, ms: 200 }, 53000); for (let t = 53000; t < 53200; t += 16) p.trail(f({ suspVF: 1.9 }), t); assert.equal(calls.length, 1, 'a landing is heard out'); assert.equal(p.trail(f({ suspVF: 1.9 }), 53210), 'pad');
+  calls.length = 0; p.trail(null, 53400); p.trail(f({ rough: 0.15 }), 53600); assert.equal(calls.length, 0, 'the motors rest on a smooth trail');
+  actuator.effects = ['dual-rumble', 'trigger-rumble']; p.trail(f({ skid: 1, brakeOn: 1 }), 54000); assert.equal(calls[0][0], 'trigger-rumble'); assert.ok(calls[0][1].leftTrigger > 0.6 && calls[0][1].rightTrigger === 0);
+});
+
+test('a phone ticks at the hard roots only, six times a second at most, and not while a controller is in use', () => {
+  const p = new Pad({ getGamepads: () => [] }), ticks = [], f = (v) => trailFeel(onTrail({ suspVF: v })); for (let t = 60000; t < 61000; t += 16) p.trail(f(1.5), t, (ms) => ticks.push(ms)); assert.ok(ticks.length >= 5 && ticks.length <= 6, `${ticks.length}`); assert.ok(ticks.every((ms) => ms >= 7 && ms <= 18));
+  ticks.length = 0; for (let t = 61000; t < 62000; t += 16) p.trail(f(0.8), t, (ms) => ticks.push(ms)); assert.equal(ticks.length, 0); p.used = 62000; p.trail(f(1.9), 62100, (ms) => ticks.push(ms)); assert.equal(ticks.length, 0);
 });

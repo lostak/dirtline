@@ -4,13 +4,15 @@
 // with gaps and teleports, and fits remote bikes to the local ground.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { makeFrame } from '../src/geo.js';
+import { TrailIndex, pointAt, trailAhead } from '../src/trails.js';
 import { Interp, STALL, Crew, EXTRAP, ROLL, LEAD, MIN_DELAY, MAX_DELAY, SEND_HZ, FAR_HZ, IDLE_HZ, groundFit, geoDist, encodeState, decodeState } from '../src/crew.js';
 
 const LAT0 = 50.1, LON0 = -122.95, KX = 111320 * Math.cos(LAT0 * Math.PI / 180);
 const R = 30, V = 12, W = V / R;                       // circle radius m, speed m/s, rad/s
 function truth(ms) {                                     // sender time ms → metres east/north + pose
   const a = W * ms / 1000;
-  return { x: R * Math.sin(a), z: R * (1 - Math.cos(a)), yaw: -a };
+  return { x: R * Math.sin(a), z: R * (1 - Math.cos(a)), yaw: a - Math.PI / 2 };   // (east, then to the left; yaw as the game has it: 0 north, a quarter to the left is west)
 }
 const toGeo = (p) => ({ lat: LAT0 + p.z / 111320, lon: LON0 + p.x / KX });
 const toM = (g) => ({ x: (g.lon - LON0) * KX, z: (g.lat - LAT0) * 111320 });
@@ -219,6 +221,27 @@ test('no news for a moment: they ride on round their bend, and come down out of 
   const no = new Interp(); no.floor = () => NaN; for (let t = 0; t <= 300; t += 100) no.push({ t, lat: LAT0, lon: LON0, y: fly(t), yaw: 0, speed: 11, air: true }, t); assert.ok(no.raw(1100).air && Number.isFinite(no.raw(1100).y));
 });
 
+test('a turn goes the way the game turns: a bike steered left by its own numbers is still going left when nothing more is heard', () => {
+  const F = makeFrame(LAT0, LON0); for (const turn of [0.6, -0.6]) { let x = 0, z = 0, yaw = 1, t = 0; const it = new Interp(), step = (s) => { for (let i = 0; i < s * 1000; i++, t++) { yaw += turn / 1000; x += -Math.sin(yaw) * 0.012; z += -Math.cos(yaw) * 0.012; } };   // (as src/bike.js moves it)
+    for (let n = 0; n < 8; n++) { it.push({ t, ...F.toGeo(x, z), y: 1000, yaw, speed: 12 }, t); step(0.1); } step(0.35); const o = it.raw(t), g = F.toLocal(it.o.lat + o.z / 111320, it.o.lon + o.x / it.o.kx); assert.ok(Math.hypot(g.x - x, g.z - z) < 0.3, `${turn}: ${Math.hypot(g.x - x, g.z - z).toFixed(2)} m off`); assert.ok(Math.abs(o.yaw - yaw) < 0.03); }
+});
+
+test('no news while on a trail: they ride on along it, as far to its side as they were, either way, and for longer; off it they go round their bend', () => {
+  // an S of two bends; the last that is heard of them is on the straight before it
+  const pts = []; { let x = 0, z = 0, h = 0; for (let m = 0; m <= 90; m++) { pts.push({ x, z }); h += m > 30 && m <= 42 ? 0.09 : m > 42 && m <= 54 ? -0.09 : 0; x += -Math.sin(h); z += -Math.cos(h); } }
+  const F = makeFrame(LAT0, LON0), t0 = { id: 'a', kind: 'mtb', width: 1.6, pts, len: 90 }, index = new TrailIndex([t0]), at = (m, side) => { const a = pointAt(pts, m), b = pointAt(pts, m + 1), c = pointAt(pts, m - 1), L = Math.hypot(b.x - c.x, b.z - c.z); return { x: a.x - (b.z - c.z) / L * side, z: a.z + (b.x - c.x) / L * side }; };
+  for (const [from, dir] of [[24, 1], [60, -1]]) for (const known of [true, false]) {
+    const it = new Interp(); if (known) it.way = (lat, lon, yaw) => trailAhead(index, F, lat, lon, yaw); const V = 10; for (let t = 0; t <= 500; t += 100) { const p = at(from - dir * (500 - t) / 1000 * V, 0.4), q = pointAt(pts, from); it.push({ t, ...F.toGeo(p.x, p.z), y: 1000, yaw: Math.atan2(-q.dx * dir, -q.dz * dir), speed: V }, t); }
+    const miss = (ms) => { const o = it.raw(500 + ms), g = F.toLocal(it.o.lat + o.z / 111320, it.o.lon + o.x / it.o.kx), w = at(from + dir * ms / 1000 * V, 0.4); return Math.hypot(g.x - w.x, g.z - w.z); };
+    if (known) for (const ms of [50, 200, 400, 600, 800]) assert.ok(miss(ms) < 0.25, `${dir} ${ms} ms: ${miss(ms).toFixed(2)} m`); else assert.ok(miss(800) > 1, `${miss(800)}`);
+    let last = null; for (let ms = 0; ms < 2000; ms += 16) { const o = it.raw(500 + ms); if (last) { const d = Math.hypot(o.x - last.x, o.z - last.z); assert.ok(d < V * 0.016 * 1.3, `${d}`); } last = o; } assert.ok(Math.abs(it.raw(3000).x - it.raw(5000).x) < 1e-9, 'and comes to rest');
+  }
+  // across a trail, or beside it, is not on it
+  const p = at(20, 0), g = F.toGeo(p.x, p.z), far = F.toGeo(p.x + 3, p.z); assert.equal(trailAhead(index, F, g.lat, g.lon, 1.2), null); assert.equal(trailAhead(index, F, far.lat, far.lon, 0), null); assert.ok(trailAhead(index, F, g.lat, g.lon, 0));
+  // past the trail's end: straight on
+  const e = at(88, 0), G = F.toGeo(e.x, e.z), on = trailAhead(index, F, G.lat, G.lon, 0)(12); assert.ok(Math.abs(Math.hypot(on.x, on.z) - 12) < 0.01);
+});
+
 test('a friend beside you is drawn nearer to where they are now, sits steady on the bike, and a correction of how they lean is eased', () => {
   const clean = simulate({ jitter: 5, loss: 0 }).filter((f) => f.now > 5000), behind = clean.reduce((s, f) => s + f.behind, 0) / clean.length, gap = 1000 / SEND_HZ; assert.ok(behind < 60 + 5 + gap + 60 - LEAD && MIN_DELAY < gap, `${behind} ms`);
   const it = new Interp(), lean = (t) => 0.5 * Math.sin(t / 250); let last = null, most = 0; for (let t = 0, n = 0; t < 8000; t += 16) { if (t >= n * 66) { if (n % 7 !== 3) it.push({ t: n * 66, lat: LAT0, lon: LON0, y: 1000, yaw: 0, speed: 0, lean: lean(n * 66) }, t + (n % 5) * 9); n++; } const o = it.sample(t); if (o && t > 2000) { if (last != null) most = Math.max(most, Math.abs(o.lean - last)); assert.ok(Math.abs(o.lean - lean(it.rt)) < 0.12, `${o.lean} for ${lean(it.rt)}`); } last = o && o.lean; }
@@ -226,5 +249,5 @@ test('a friend beside you is drawn nearer to where they are now, sits steady on 
 });
 
 test('the crew tells every rider it follows where the ground is, also those who came before the land', () => {
-  const c = new Crew(() => ({ onMessage() {}, onPeers() {} }), { id: 'me', name: 'A' }), it = c.follow(); assert.ok(Number.isNaN(it.floor(50, -122))); c.ground = (lat, lon) => lat + lon; assert.equal(it.floor(50, -122), -72);
+  const c = new Crew(() => ({ onMessage() {}, onPeers() {} }), { id: 'me', name: 'A' }), it = c.follow(); assert.ok(Number.isNaN(it.floor(50, -122))); c.ground = (lat, lon) => lat + lon; assert.equal(it.floor(50, -122), -72); assert.equal(it.way(50, -122, 0), null); c.wayOf = (lat, lon, yaw) => yaw; assert.equal(it.way(50, -122, 3), 3);
 });

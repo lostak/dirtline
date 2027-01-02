@@ -136,7 +136,9 @@ export const DELAY = 260;             // starting delay before a rider's connect
 export const LEAD = 60, MIN_DELAY = 40, MAX_DELAY = 750;
 export const EXTRAP = 450;            // ms a rider keeps coasting with no fresh snapshot
 export const ROLL = 400;              // ... then comes to rest over this long, no dead stop
-export const coasted = (ms) => { if (ms <= EXTRAP) return ms; const u = Math.min(1, (ms - EXTRAP) / ROLL); return EXTRAP + ROLL * (u - u * u / 2); };
+export const coasted = (ms, full = EXTRAP, roll = ROLL) => { if (ms <= full) return ms; const u = Math.min(1, (ms - full) / roll); return full + roll * (u - u * u / 2); };
+// A rider on a trail goes on along it: where it goes is known, so they may for longer, and the bend they were in gives way to it
+export const ALONG = { EXTRAP: 800, ROLL: 700, FROM: 60, FULL: 320 };   // ms
 const TURNS = 0.6, FALL = 9.81 / 2e6;  // rad a coasting rider turns at most; m per ms squared, half of what falling takes
 export const SNAP_MS = 90;            // faster than this (m/s) between two snapshots = a teleport
 const EASE = 140;                     // ms time constant for easing out a correction
@@ -153,6 +155,8 @@ export class Interp {
   constructor() {
     this.buf = []; this.hops = 0; this.trips = []; this.off = null; this.lastAt = 0; this.gap = 1000 / 6; this.wob = 40;
     this.floor = null;                                   // (lat, lon) -> how high the ground is there, or NaN: where a flight ends that nobody has told us the end of
+    this.on = {};                                        // (what `way` said of the last snapshot)
+    this.way = null;                                     // (lat, lon, yaw) -> m -> { x, z, yaw } how they have moved and turned after so many metres of the trail they are on, or null
     this.stall = null; this.before = null;               // the last two stalls { at (first snapshot of it), w }
     this.rt = null; this.lastNow = 0; this.err = { x: 0, y: 0, z: 0, yaw: 0 }; this.offs = {}; this.o = null;
   }
@@ -208,10 +212,16 @@ export class Interp {
       // coasting: carry on at the last velocity for a moment, then hold
       if (n < 2 || L.crashed || L.away) return L;
       const P = b[n - 2], dt = L.t - P.t || 1, e = coasted(t - L.t), fly = L.air && !L.lift;
-      // on round the bend they are in (the last two spots say how fast they turn; TURNS rad at the most), and through the air as anything falls
+      // on round the bend they are in (z runs north here, and yaw grows to the left; the last two spots say how fast they turn; TURNS rad at the most), and through the air as anything falls
       const w = fly ? 0 : wrap(L.yaw - P.yaw) / dt, on = Math.max(-TURNS, Math.min(TURNS, w * e)), a = on / 2 + Math.max(-TURNS, Math.min(TURNS, w * dt)) / 2, k = Math.abs(on) > 1e-3 ? Math.sin(on / 2) / (on / 2) : 1;
       const vx = (L.x - P.x) / dt, vz = (L.z - P.z) / dt, c = Math.cos(a) * k * e, q = Math.sin(a) * k * e;
-      const x = L.x + vx * c + vz * q, z = L.z + vz * c - vx * q, y = L.y + (L.y - P.y) / dt * e - (fly ? FALL * e * (e + (P.air ? dt : 0)) : 0);
+      let x = L.x + vx * c - vz * q, z = L.z + vz * c + vx * q, y = L.y + (L.y - P.y) / dt * e - (fly ? FALL * e * (e + (P.air ? dt : 0)) : 0);
+      const way = !fly && !L.lift && this.way ? (this.on.L === L ? this.on.way : (this.on = { L, way: this.way(L.lat, L.lon, L.yaw) }).way) : null;
+      if (way) {
+        const ms = t - L.t, far = coasted(ms, ALONG.EXTRAP, ALONG.ROLL), g = way(Math.hypot(vx, vz) * far), u = Math.min(1, Math.max(0, (ms - ALONG.FROM) / (ALONG.FULL - ALONG.FROM))), m = u * u * (3 - 2 * u), at = (x1, z1) => (this.floor ? this.floor(this.o.lat + z1 / M_LAT, this.o.lon + x1 / this.o.kx) : NaN);
+        x += (L.x + g.x - x) * m; z += (L.z + g.z - z) * m; const h = at(x, z) - at(L.x, L.z); y = Number.isFinite(h) ? y + (L.y + h - y) * m : y;   // (over the ground there, where we have it)
+        return { ...L, ...bent(P, L, 1 + Math.min(ms, LEAN_ON) / dt), x, z, y, yaw: L.yaw + on * (1 - m) + g.yaw * m };
+      }
       const land = fly && this.floor ? this.floor(this.o.lat + z / M_LAT, this.o.lon + x / this.o.kx) : NaN;   // (down to the ground, and no further)
       const B = bent(P, L, 1 + Math.min(t - L.t, LEAN_ON) / dt); return y < land ? { ...L, ...B, x, z, y: land, yaw: L.yaw + on, air: false } : { ...L, ...B, x, z, y, yaw: L.yaw + on };
     }
@@ -908,7 +918,8 @@ export class Crew {
     return [...g.results.entries()].map(([id, r]) => ({ id, ...r, you: id === this.me.id })).sort((a, b) => a.time + (a.late || 0) - b.time - (b.late || 0));
   }
 
-  follow() { const it = new Interp(); it.floor = (lat, lon) => (this.ground ? this.ground(lat, lon) : NaN); return it; }   // ground: set by the game (src/together.js)
+  // ground, wayOf: set by the game (src/together.js)
+  follow() { const it = new Interp(); it.floor = (lat, lon) => (this.ground ? this.ground(lat, lon) : NaN); it.way = (lat, lon, yaw) => (this.wayOf ? this.wayOf(lat, lon, yaw) : null); return it; }
   // Remote riders posed for drawing now (see Interp for the smoothing).
   riders(now = this.clock()) {
     const out = [];

@@ -279,6 +279,21 @@ export function pointAt(pts, s) {
   return { x: p.x, z: p.z, dx: 1, dz: 0, seg: 1 };
 }
 
+// Riding on from (x, z), headed yaw, along the trail they are on: m -> { x, z, yaw } from there on, as far to its side as they were.
+// null: on no trail, or across it. For friends nothing is heard of for a moment (src/crew.js)
+export function onward(index, x, z, yaw) {
+  const n = index && index.nearest(x, z, 4, (t) => t.kind !== 'run'); if (!n || n.dist > n.trail.width / 2 + 1) return null;
+  const pts = n.trail.pts, len = polyLen(pts), s0 = progressAlong(n.trail, x, z).at;
+  // (the line's own corners are rounded off over two metres, and past its end it goes straight on)
+  const spot = (s, off) => { const k = Math.max(0, Math.min(len, s)), q = pointAt(pts, k), b = pointAt(pts, k + 1), d = pointAt(pts, k - 1), L = Math.hypot(b.x - d.x, b.z - d.z) || 1, dx = (b.x - d.x) / L, dz = (b.z - d.z) / L; return { x: q.x - dz * off + dx * (s - k), z: q.z + dx * off + dz * (s - k), dx, dz }; };
+  const a = spot(s0, 0), c = -Math.sin(yaw) * a.dx - Math.cos(yaw) * a.dz; if (Math.abs(c) < 0.8) return null;
+  const dir = c > 0 ? 1 : -1, side = (z - a.z) * a.dx - (x - a.x) * a.dz, from = spot(s0, side);
+  return (m) => { const q = spot(s0 + dir * m, side); return { x: q.x - from.x, z: q.z - from.z, yaw: Math.atan2(q.dz * from.dx * -1 + q.dx * from.dz, q.dx * from.dx + q.dz * from.dz) }; };
+}
+
+// the same by latitude and longitude, its z running north, as a friend's does (src/crew.js)
+export function trailAhead(index, frame, lat, lon, yaw) { const l = frame.toLocal(lat, lon), on = onward(index, l.x, l.z, yaw); return on && ((m) => { const q = on(m); return { x: q.x, z: -q.z, yaw: q.yaw }; }); }
+
 // ---------- trail features: tabletops and rollers built along bike trails ----------
 // Profile height (m) of a feature at along-coordinate a (centre 0).
 export function featureProfile(f, a) {
