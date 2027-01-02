@@ -92,13 +92,14 @@ export function ridThrough(list, index) {
   const out = [], T = THROUGH, C = index.cell;
   for (const b of list) {
     const [x0, x1, z0, z1] = boxOf(b); let of = null;
-    for (let i = Math.floor(x0 / C); i <= x1 / C; i++) for (let j = Math.floor(z0 / C); j <= z1 / C; j++) { const a = index.map.get(i * 73856093 ^ j * 19349663); if (a) for (let k = 0; k < a.length; k += 2) { const t = index.trails[a[k]]; if (t.kind !== 'mtb') continue; of ||= new Map(); let q = of.get(t); if (!q) of.set(t, (q = new Set())); q.add(a[k + 1]); } }
+    for (let i = Math.floor((x0 - 2) / C); i <= (x1 + 2) / C; i++) for (let j = Math.floor((z0 - 2) / C); j <= (z1 + 2) / C; j++) { const a = index.map.get(i * 73856093 ^ j * 19349663); if (a) for (let k = 0; k < a.length; k += 2) { const t = index.trails[a[k]]; if (t.kind !== 'mtb') continue; of ||= new Map(); let q = of.get(t); if (!q) of.set(t, (q = new Set())); q.add(a[k + 1]); } }
     if (!of) continue; const inside = (x, z) => x > x0 && x < x1 && z > z0 && z < z1 && within(b.outer, x, z) && !(b.holes || []).some((h) => within(h, x, z));
     for (const [t, q] of of) {
-      let pts = null, s = 0, first = 0, end = false, last = -1; const stop = (at, atEnd) => { if (pts && at - first >= (end || atEnd ? T.END : T.LEAST)) out.push({ b, pts }); pts = null; };
+      // (a stone lane, src/city.js, is free for the whole of its width, however short the corner that stands in it)
+      let pts = null, s = 0, first = 0, end = false, last = -1; const wide = t.lane ? t.width / 2 + 0.2 : 0, stop = (at, atEnd) => { if (pts && at - first >= (end || atEnd ? T.END : wide ? 0 : T.LEAST)) out.push({ b, pts }); pts = null; };
       for (const i of [...q].sort((a, c) => a - c)) {
         const a = t.pts[i - 1], c = t.pts[i], l = Math.hypot(c.x - a.x, c.z - a.z), n = Math.max(1, Math.ceil(l / T.STEP)); if (i !== last + 1) stop(s, false); last = i;
-        for (let k = i === 1 ? 0 : 1; k <= n; k++) { const at = s + l * k / n, x = a.x + (c.x - a.x) * k / n, z = a.z + (c.z - a.z) * k / n; if (!inside(x, z)) { stop(at, false); continue; } if (!pts) { pts = []; first = at; end = i === 1 && k === 0; } pts.push([x, z]); }
+        for (let k = i === 1 ? 0 : 1; k <= n; k++) { const at = s + l * k / n, x = a.x + (c.x - a.x) * k / n, z = a.z + (c.z - a.z) * k / n; if (!inside(x, z) && !(wide && (inside(x - (c.z - a.z) / l * wide, z + (c.x - a.x) / l * wide) || inside(x + (c.z - a.z) / l * wide, z - (c.x - a.x) / l * wide)))) { stop(at, false); continue; } if (!pts) { pts = []; first = at; end = i === 1 && k === 0; } pts.push([x, z]); }
         s += l;
       }
       stop(s, last === t.pts.length - 1);

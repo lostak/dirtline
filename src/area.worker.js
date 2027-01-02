@@ -3,6 +3,7 @@
 // { text (data/trails/<id>.json as it came), lat, lon } in; { ok, say (the area, packed), kept } out, and { done } once nothing more is to come
 import './trails.js';   // (all it needs, asked for at once and not one after the other)
 import './bends.js';
+import './city.js';
 import './drops.js';
 import './hips.js';
 import './wallride.js';

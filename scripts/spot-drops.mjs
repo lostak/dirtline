@@ -9,6 +9,7 @@ import { makeFrame, tileAt, packPark, unpackPark } from '../src/geo.js';
 import { Terrain } from '../src/terrain.js';
 import { loadHeights } from '../src/heights.js';
 import { decodePng } from '../src/png.js';
+import { gradePoints, gradeTile } from '../src/city.js';
 
 const TILE = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', Z = 14;
 const kept = new Map();
@@ -20,10 +21,10 @@ export async function getTile(url) {
 }
 // { trail's id: metres from its first point down to its last (less than 0: the map has it the other way round) }
 export async function dropsOf(spot, read = getTile) {
-  const frame = makeFrame(spot.lat, spot.lon), routes = mergeRoutes(parseArea(spot.elements, frame).trails).filter(listable), T = new Terrain(frame, Z), want = new Map();
+  const frame = makeFrame(spot.lat, spot.lon), routes = mergeRoutes(parseArea(spot.elements, frame).trails).filter(listable), T = new Terrain(frame, Z), want = new Map(), town = gradePoints(frame);
   for (const r of routes) for (const p of [r.pts[0], r.pts[r.pts.length - 1]]) for (const [a, b] of [[-12, -12], [12, -12], [-12, 12], [12, 12]]) { const t = tileAt(frame, Z, p.x + a, p.z + b); want.set(`${t.tx}/${t.ty}`, t); }   // (heights are blended across a tile's edge)
   const list = [...want.values()];
-  await Promise.all(Array.from({ length: 6 }, async () => { for (let t; (t = list.pop());) { const url = TILE.replace('{z}', Z).replace('{x}', t.tx).replace('{y}', t.ty); let p = kept.get(url); if (!p) kept.set(url, (p = loadHeights(url, read))); T.setTile(t.tx, t.ty, (await p).heights); } }));
+  await Promise.all(Array.from({ length: 6 }, async () => { for (let t; (t = list.pop());) { const url = TILE.replace('{z}', Z).replace('{x}', t.tx).replace('{y}', t.ty); let p = kept.get(url); if (!p) kept.set(url, (p = loadHeights(url, read))); const H = (await p).heights.slice(); gradeTile(H, frame, Z, t.tx, t.ty, town); T.setTile(t.tx, t.ty, H); } }));
   const out = {}; for (const r of routes) { const a = r.pts[0], b = r.pts[r.pts.length - 1]; out[r.id] = Math.round((T.ground(a.x, a.z) - T.ground(b.x, b.z)) * 10) / 10; }
   return out;
 }

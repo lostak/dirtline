@@ -9,6 +9,8 @@ import { makeFrame, tileAt, unpackPark } from '../src/geo.js';
 import { FEATURED } from '../src/spots.js';
 import { newBike, step } from '../src/bike.js';
 import { shutFor } from '../src/traffic.js';
+import { freeTrails } from '../src/buildings.js';
+import { TrailIndex } from '../src/trails.js';
 
 const spot = FEATURED.find((f) => f.id === 'genoa'), F = makeFrame(spot.lat, spot.lon), own = () => parseArea(cityWays('genoa'), F).trails.filter((t) => t.lane);
 test('the lines: in the park as it is baked, paved from top to bottom or a street, and as long as it says', () => {
@@ -54,3 +56,9 @@ test('the walls: beside the lane and never in it, as high as they should be, ste
 const ride = (on, v, dir = -1) => { const S = 0.2, w = { height: (x, z) => z * S, normal: () => { const l = Math.hypot(1, S); return { x: 0, y: 1 / l, z: -S / l }; }, surface: (x, z) => ({ onTrail: true, paved: true, grip: LANE.GRIP, roll: LANE.ROLL, rough: LANE.ROUGH[on ? 1 : 0], dir: { x: 0, z: -1 }, dist: Math.abs(x), ...(on && { bumps: { k: 1, s: -z, stair: true } }) }), obstacles: () => [] }; const b = newBike(0, 0, 0, 0, 'trail'); b.v = { x: 0, y: v * S * dir, z: v * dir }; b.speed = v; const sus = [], ev = []; for (let i = 0; i < 150; i++) { ev.push(...step(w, b, { pedal: 0, brake: 0, steer: 0, lean: 0 }, 1 / 120)); sus.push(b.suspF); } return { b, ev, swing: Math.max(...sus.slice(30)) - Math.min(...sus.slice(30)) }; };
 test('the bike feels the steps and rides them: its fork works, it stays upright and on the ground', () => { for (const v of [3, 6, 10, 14]) { const a = ride(true, v), b = ride(false, v); assert.ok(a.swing > b.swing + 0.015, `${v}: ${a.swing} ${b.swing}`); assert.ok(a.swing < 0.19); assert.ok(a.b.grounded && !a.b.crashed); assert.ok(a.b.speed > v * 0.8); assert.ok(!a.ev.some((e) => e.type === 'crash')); } });
 test('a street the course runs down is shut to cars, one it crosses is not', () => { const l = { parts: [{ pts: [[0, 0], [100, 0]] }] }; assert.ok(shutFor(l, (x, z, dx) => x > 20 && x < 60 && Math.abs(dx) > 0.8)); assert.ok(!shutFor(l, (x) => x > 20 && x < 28)); assert.ok(!shutFor(l, () => false)); });
+test('no house stands in a lane: a corner that reaches into it is cut off, and on a dirt trail it stays as it was', () => {
+  const box = (x0, x1, z0, z1) => ({ id: 1, outer: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], holes: [] }), road = (o) => ({ id: 'way/1', kind: 'mtb', width: WIDE, len: 100, pts: [{ x: 0, z: 0 }, { x: 50, z: 0 }, { x: 100, z: 0 }], ...o });
+  for (const [b, lane, cut] of [[box(40, 60, 1.2, 15), true, true], [box(40, 60, 1.2, 15), false, false], [box(40, 60, 2.3, 15), true, false], [box(40, 60, -15, -1), true, true]]) {
+    const out = freeTrails([b], new TrailIndex([road(lane ? { lane: laneFrom('p0') } : {})])); assert.equal(out.length, 1); if (!cut) { assert.equal(out[0], b); continue; } assert.ok(out[0].outer.every(([, z]) => Math.abs(z) >= WIDE / 2 + 0.2), JSON.stringify(out[0].outer));
+  }
+});
