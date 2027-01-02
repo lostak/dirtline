@@ -29,7 +29,13 @@ The portal build starts new players on Airtime Island.
 | Trails, map, riders, camera | T, M, P, C (Esc: back to the globe) | buttons top right |
 | Replay and photo | V (in a replay: Space, ← →, C, F, R to film it) | replay button top right |
 
-A game controller works too, and with *Rumble* on *Trail* you feel the ground through it: roots thump, loose ground buzzes, boards hum, a locked wheel
+**A game controller does everything**: the D-pad up takes the lift or whatever else is offered, down is once more, left puts a hand up, and held to the right it starts the run
+again. Menu (Options, +) opens the trails, and LB and RB go on to the map, the riders, your progress and the settings. In any menu the D-pad or the left stick goes from button to
+button, A presses the one that is lit and B goes back; on the trail map and the globe the right stick moves the map, the triggers zoom and X takes the spot in the middle. Riding, the
+right stick looks round you, and behind you when it is pulled back (dragging the view does the same with a mouse or a finger). Every tip and title then names the buttons of
+the controller you hold, Xbox, PlayStation or Nintendo (`src/padmenu.js`, checked in `tests/padmenu.accuracy.test.js` and `tests/browser/couch.smoke.mjs`).
+
+With *Rumble* on *Trail* you feel the ground through it: roots thump, loose ground buzzes, boards hum, a locked wheel
 chatters in the brake trigger (where the controller has a motor there), and in the air it goes quiet. A phone ticks at the hard roots. *Landings* keeps to landings
 and crashes (`src/pad.js`, checked in `tests/pad.test.js` and `tests/browser/pad.smoke.mjs`).
 

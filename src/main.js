@@ -20,7 +20,7 @@ import { FIND } from './finder.js';
 import { GHOST, lookCode, readLook, ghostKit, ghostName } from './ghostlook.js';
 import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } from './online.js';
 import { route, submitFor, allowMenu } from './keys.js';
-import { say as saidHere, tip, TIPS, dress as sayPage, helpHTML, keyedHTML } from './controls.js';
+import { say as saidHere, tip, TIPS, dress as sayPage, helpHTML, keyedHTML, worded } from './controls.js';
 import { mine } from './ownkeys.js';
 import { KeyPanel } from './keypanel.js';
 import { TrailMap } from './trailmap.js';
@@ -70,6 +70,7 @@ import { STORM, Storm, placeKey, stormy, thundery, thunderOf } from './storm.js'
 import { TiltSteer, TILT } from './tilt.js';
 import { TRICKS, BOOK, describeLanding, trickWords, trickPoints, worthTelling } from './tricks.js';
 import { STYLE_KEYS, packStyle } from './style.js';
+import { PadMenu, MENU } from './padmenu.js';
 import { Pad, merge as mergeInput, rumbleFor, phoneBuzz, trailFeel } from './pad.js';
 import { Tutorial } from './tutorial.js';
 import { Behind, ResScaler, startScale, keptScale, FrameStats, ceilOf } from './perf.js';
@@ -215,7 +216,7 @@ const board = new Board({ enabled: () => settings.online === '1', name: () => se
 const saveSettings = () => localStorage.setItem('dirtline:settings', JSON.stringify(settings));
 mine.set(settings.keys); sayPage(document, isTouch); showHelp();
 // keys of your own, and their names as your keyboard has them: whatever names one is said again when that changes
-const keysSaid = () => { sayPage(document, isTouch); showHelp(); keyPanel.draw(); };
+const keysSaid = () => { sayPage(document, isTouch); showHelp(); keyPanel.draw(); if (tut && !tut.done) showTut(); };
 const keyPanel = new KeyPanel($('keyPick'), mine, () => { keys.clear(); settings.keys = mine.save(); saveSettings(); keysSaid(); });
 const learnKey = (e) => { if (!e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && mine.learn(e.code, e.key)) keysSaid(); };
 $(isTouch ? 'handRow' : 'keysRow').classList.remove('hide');
@@ -313,8 +314,9 @@ loader.parallel = isTouch ? 4 : 6;
 const sound = new Sound().bindPage();
 // game controllers: polled every frame; rumble and phone buzz on landings, crashes and bottom-outs
 const pad = new Pad();
-addEventListener('gamepadconnected', () => { toast('Controller connected', 1800); showHelp(true); sound.wake(soundWanted()); });
-addEventListener('gamepaddisconnected', () => { if (!pad.current()) { toast('Controller disconnected', 1800); showHelp(); } });
+let pads = true;   // (one that was there before the page has no event for it until a button is pressed)
+addEventListener('gamepadconnected', () => { pads = true; toast('Controller connected', 1800); showHelp(true); sound.wake(soundWanted()); });
+addEventListener('gamepaddisconnected', () => { if (!pad.current()) { pads = false; toast('Controller disconnected', 1800); showHelp(); } });
 function feel(ev) {
   sound.event(ev);
   if (settings.rumble === '0') return;
@@ -430,7 +432,7 @@ function readInput() {
   if (isTouch && (touch.x || touch.y)) { steer = touch.x; fwd = -touch.y; }
   if (tilt.kind !== '0') steer = clamp(steer + tilt.read(!!bike && !bike.grounded), -1, 1);
   // PUMP held and pulling back, or the front wheel up already: that is your weight on the bike, not the brake or the pedals (src/manual.js)
-  const gp = pad.poll(), trick = k('KeyJ') || touch.trick || tapped, man = !!bike && bike.grounded && (bike.up > 0 || !!bike.man || (bike.speed > MANUAL.SLOW && (trick || (gp && gp.trick)) && Math.min(fwd, gp ? gp.fwd : 0) < -MANUAL.PULL));
+  const pp = pad.poll(), gp = padded ? null : pp, trick = k('KeyJ') || touch.trick || tapped, man = !!bike && bike.grounded && (bike.up > 0 || !!bike.man || (bike.speed > MANUAL.SLOW && (trick || (gp && gp.trick)) && Math.min(fwd, gp ? gp.fwd : 0) < -MANUAL.PULL));
   tapped = false;
   // keyboard / touch and a controller together: the biggest push on each axis wins
   const kb = { steer, fwd, pedal: man ? 0 : Math.max(0, fwd), brake: Math.max(0, man ? 0 : -fwd, touch.brake ? 1 : 0),
@@ -447,6 +449,28 @@ function readInput() {
   inp.hop = m.hop; inp.trick = m.trick; inp.sprint = m.sprint; inp.tuck = m.tuck;
   return inp;
 }
+// everything else a controller does: lifts, runs, panels, maps (src/padmenu.js). What the game does on a key is asked for with that key
+let padded = false; const padKey = (id) => window.dispatchEvent(new KeyboardEvent('keydown', { code: mine.of(id), bubbles: true })), padUp = (id) => window.dispatchEvent(new KeyboardEvent('keyup', { code: mine.of(id), bubbles: true }));
+const isUp = (id) => !$(id).classList.contains('hide');
+const padMenu = new PadMenu({
+  open: () => mode !== 'ride' || paused() || garage.isOpen() || isUp('film') || isUp('shot') || !!together.watch, riding: () => mode === 'ride' && !!bike && !replay, replay: () => !!replay,
+  key: (id) => { padKey(id); padUp(id); }, back: () => { for (const t of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(t, { code: 'Escape', key: 'Escape', bubbles: true })); },
+  has: (k) => (k === 'map' ? true : k === 'crew' ? together.on : true), now: () => (tmap.isOpen ? 'map' : openPanel && MENU.MAIN.includes(openPanel) ? openPanel : null),
+  panel: (k) => { if (tmap.isOpen) toggleMap(); if (k === 'map') { if (openPanel) togglePanel(openPanel); toggleMap(); return; } const b = $({ trails: 'bTrails', crew: 'bCrew', prof: 'bProf', settings: 'bSettings' }[k]); if (openPanel !== k) b.click(); },
+  home: () => (isUp('shot') ? $('shot') : isUp('film') ? $('film') : isUp('riderPage') ? $('riderPage') : garage.isOpen() ? $('garage') : tmap.isOpen ? (isUp('tmPick') ? $('tmPick') : $('tmap')) : openPanel ? $(openPanel) : mode === 'pick' ? document.querySelector('.maplibregl-popup') || $('list') : mode === 'loading' ? $('loading') : $('watchBar')),
+  card: () => (isUp('result') ? $('result') : null), seek: (d) => { if (replay && !replay.shotOpen) replaySeek(replay.player.t + d * 2); },
+  look: (x, y, dt) => { if (bike && camMode !== 2) liftLook.aim(x, y, dt, camMode === 1 ? 1 : -1); },
+  map: () => {
+    if (tmap.isOpen) { const r = tmap.cv.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; return { x, y, pan: (dx, dy) => { tmap.cx += dx / tmap.scale; tmap.cz += dy / tmap.scale; tmap.draw(); }, zoom: (k) => { tmap.zoomAt(x, y, k); tmap.draw(); }, tap: () => tmap.tap(x, y) }; }
+    const m = mode === 'pick' && !openPanel && !garage.isOpen() && globe && globe.map; if (!m) return null; const c = m.getCanvas(), r = c.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    return { x, y, pan: (dx, dy) => m.panBy([dx, dy], { animate: false }), zoom: (k) => m.zoomTo(m.getZoom() + Math.log2(k), { animate: false }), tap: () => { for (const t of ['mousedown', 'mouseup', 'click']) c.dispatchEvent(new MouseEvent(t, { clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, detail: 1 })); } };
+  },
+  aim: ({ x, y }) => { const e = $('padAim'); e.style.left = `${x}px`; e.style.top = `${y}px`; e.classList.remove('hide'); clearTimeout(aimT); aimT = setTimeout(() => e.classList.add('hide'), 4000); },
+  used: (make) => { if (mine.pad === make) return; mine.pad = make; document.body.classList.add('padded'); keysSaid(); },
+});
+let aimT = 0;
+// a key, the mouse or a finger again: back to their names
+for (const t of ['keydown', 'pointerdown']) addEventListener(t, (e) => { if (!e.isTrusted || !mine.pad) return; mine.pad = ''; document.body.classList.remove('padded'); padMenu.to(null); keysSaid(); }, true);
 // a controller's press-once buttons: Y camera, View replay (like C and V)
 function padActions(gp) {
   if (!gp.camPress && !gp.replayPress) return;
@@ -487,9 +511,9 @@ if (isTouch) { $('tiltRow').classList.toggle('hide', !tilt.can); if (settings.ti
   hold($('bHop'), 'hop'); hold($('bTrick'), 'trick'); hold($('bBrake'), 'brake'); hold($('bTuck'), 'tuck');
   // with PUMP held, pulling the pad back is a manual; in the air the pad says which trick
   for (const n of ['pointerdown', 'pointerup', 'pointercancel', 'pointerleave']) $('bTrick').addEventListener(n, () => { const up = !!bike && !bike.grounded; $('padLow').textContent = !touch.trick ? 'BRAKE' : up ? 'NO HANDS' : 'MANUAL'; $('padHigh').textContent = touch.trick && up ? 'SUPERMAN' : 'PEDAL'; });
-  // on a lift, a drag on the view looks round (src/lifts.js LookRound)
+  // a drag on the view looks round, on a lift or riding (src/lifts.js LookRound)
   let at = null; const drop = (e) => { if (at && e.pointerId === at.id) { at = null; liftLook.held = false; } };
-  $('c').addEventListener('pointerdown', (e) => { if (at || !ride || !(ride.lift || (together.watch && together.liftView)) || replay) return; at = { id: e.pointerId, x: e.clientX, y: e.clientY }; liftLook.held = true; });
+  $('c').addEventListener('pointerdown', (e) => { if (at || !ride || !bike || (!ride.lift && together.watch && !together.liftView) || camMode === 2 || replay) return; at = { id: e.pointerId, x: e.clientX, y: e.clientY }; liftLook.held = true; });
   addEventListener('pointermove', (e) => { if (!at || e.pointerId !== at.id) return; liftLook.drag(e.clientX - at.x, e.clientY - at.y); at.x = e.clientX; at.y = e.clientY; });
   addEventListener('pointerup', drop); addEventListener('pointercancel', drop);
   document.addEventListener('contextmenu', (e) => { const sel = getSelection(); if (!allowMenu(e.target, sel && !sel.isCollapsed && e.target.contains(sel.anchorNode) ? String(sel) : '', mode === 'ride')) e.preventDefault(); });
@@ -1722,7 +1746,7 @@ function showTut() {
   if (!tut || tut.done) { $('tut').classList.add('hide'); if (tut && tut.done) { settings.tutDone = '1'; saveSettings(); } return; }
   $('tut').classList.remove('hide');
   $('tutN').textContent = `${tut.progress.at + 1}/${tut.progress.of}`;
-  $('tutT').innerHTML = keyedHTML(tut.text);
+  $('tutT').innerHTML = worded(tut.step, isTouch);
   if (isTouch) for (const k of tut.step.pads) ({ stick: $('stick'), hop: $('bHop'), brake: $('bBrake') })[k]?.classList.add('tut-hi');
 }
 function tutEvent(ev) { if (tut && tut.event(ev)) { sound.chime(true); showTut(); } }
@@ -1753,8 +1777,8 @@ function updateCamera(dt) {
     S.camera.position.copy(head).add(new THREE.Vector3(-f.x * lens.back, lens.up, -f.z * lens.back));
     S.camera.rotation.order = 'YXZ';
     const hv = helm.update(dt, b.pitch * 0.8 - lens.down - (pose.suspF + pose.suspR) * 0.6, -b.lean * 0.5);
-    if (ride.lift) liftLook.tick(dt);
-    S.camera.rotation.set(hv.pitch + (ride.lift ? liftLook.pitch : 0), b.yaw - pose.look * 0.8 - (ride.lift ? liftLook.yaw : 0), hv.roll);
+    liftLook.tick(dt, !ride.lift);
+    S.camera.rotation.set(hv.pitch + liftLook.pitch, b.yaw - pose.look * 0.8 - liftLook.yaw, hv.roll);
     if (S.camera.fov !== lens.fov) { S.camera.fov = lens.fov; S.camera.updateProjectionMatrix(); }
     return;
   }
@@ -1796,6 +1820,11 @@ function updateCamera(dt) {
   const sx = shake * (Math.sin(now * 7.1) * 0.6 + Math.sin(now * 11.3 + 1.3) * 0.4), sy = shake * (Math.sin(now * 8.9 + 0.7) * 0.6 + Math.sin(now * 12.7) * 0.4) + Math.min(0.02, Math.abs(b.suspVF || 0) * 0.002);
   S.camera.position.set(v.eye.x + sx, v.eye.y + sy, v.eye.z);
   _lk.set(v.look.x + sx, v.look.y + sy, v.look.z);
+  // looking round as you ride: the camera and what it looks at swing round you, over the ground
+  liftLook.tick(dt, true); if (!w && (liftLook.yaw || liftLook.pitch)) {
+    const c = Math.cos(liftLook.yaw), n = Math.sin(liftLook.yaw), round = (o) => { const x = o.x - b.p.x, z = o.z - b.p.z; o.x = b.p.x + x * c + z * n; o.z = b.p.z + z * c - x * n; }; round(S.camera.position); round(_lk);
+    const g = world.ground(S.camera.position.x, S.camera.position.z); S.camera.position.y = Math.max(S.camera.position.y + liftLook.pitch * 4.5, (Number.isFinite(g) ? g : b.p.y) + 0.8);
+  }
   S.camera.lookAt(_lk);
   if (v.roll) S.camera.rotateZ(v.roll);
   // a wider view as speed builds
@@ -2249,7 +2278,8 @@ $('c').addEventListener('webglcontextrestored', async () => {
 });
 function frame() {
   requestAnimationFrame(frame);
-  const now = performance.now(); if (film ? !film.enc.ready : !pace.go(now, P.limit) || !behind.go(now, paused() && ride && !replay && !swap && !photoFrame && !(ride.lift && ride.lift.on && ride.lift.on.friend))) return; const ms = now - lastFrame; lastFrame = now;
+  const now = performance.now(); padded = padMenu.tick(pads ? pad.current() : null, now);   // (every time, also where a picture is left out)
+  if (film ? !film.enc.ready : !pace.go(now, P.limit) || !behind.go(now, paused() && ride && !replay && !swap && !photoFrame && !(ride.lift && ride.lift.on && ride.lift.on.friend))) return; const ms = now - lastFrame; lastFrame = now;
   const dt = film ? filmStep() : Math.min(0.05, ms / 1000);   // (a film's pictures are a fixed step apart)
   // a portal hears when the game is being played (riding, nothing over it) and when it's loading
   if (PORTAL) { portalSdk.loading = mode === 'loading'; portalSdk.playing = mode === 'ride' && !!bike && rideDrawn && !paused() && !garage.isOpen() && !replay && !adPause && !document.hidden && $('result').classList.contains('hide'); }
@@ -2585,7 +2615,7 @@ let tipAt = 0;
 function trickTip(ev) {
   const now = performance.now(), told = +settings.tricktips || 0; if (ev.airtime < 0.8 || told >= 8 || now - tipAt < 60000 || (tut && !tut.done) || ride.run || describeLanding(ev).some((w) => w !== 'Gap' && w !== 'Drop' && w !== 'Hip')) return;
   const t = BOOK.find((b) => ['whips', 'barspins', 'nohanders', 'tailwhips', 'supermans'].includes(b.stat) && !progress.stats[b.stat]); if (!t) return;
-  tipAt = now; settings.tricktips = String(told + 1); saveSettings(); toast(`${t.name}: ${keyedHTML(isTouch ? t.touch : t.key).replace(/<\/?(kbd|b)>/g, '')}`, 5000);
+  tipAt = now; settings.tricktips = String(told + 1); saveSettings(); toast(`${t.name}: ${worded(t, isTouch).replace(/<\/?(kbd|b)>/g, '')}`, 5000);
 }
 // the first few gap jumps and drops you come to: a word while there is still time to pedal
 // the see-saws turn under whoever is on them (src/seesaw.js): you step by step with the bike, the others where they are seen; in a replay under who rode then

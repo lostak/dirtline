@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { offPhone, literals } from './devicewords.mjs';
-import { say, SAID_IDS, TIPS, tip, KEY_ROWS, TOUCH_ROWS, PAD_ROW, helpRows, helpHTML, titled } from '../src/controls.js';
+import { say, SAID_IDS, TIPS, tip, KEY_ROWS, TOUCH_ROWS, PAD_ROWS, helpRows, helpHTML, titled } from '../src/controls.js';
 import { BOOK } from '../src/tricks.js';
 import { Tutorial } from '../src/tutorial.js';
 
@@ -37,7 +37,7 @@ test('what a phone tip says to press is on the screen', () => {
 });
 
 test('the controls list: keys at a keyboard, pad and buttons on a phone, a controller where there is one', () => {
-  assert.deepEqual(helpRows(false), [...KEY_ROWS, PAD_ROW]); assert.deepEqual(helpRows(true), TOUCH_ROWS); assert.deepEqual(helpRows(true, true), [...TOUCH_ROWS, PAD_ROW]);
+  assert.deepEqual(helpRows(false), [...KEY_ROWS, ...PAD_ROWS]); assert.deepEqual(helpRows(true), TOUCH_ROWS); assert.deepEqual(helpRows(true, true), [...TOUCH_ROWS, ...PAD_ROWS]);
   for (const r of TOUCH_ROWS) for (const t of r) assert.equal(offPhone(t), null, t);
   assert.match(helpHTML(false), /<kbd>Left Shift<\/kbd><span>Sprint · <kbd>F<\/kbd> tuck<\/span>/); assert.doesNotMatch(helpHTML(true), /WASD|<kbd>[A-Z]<\/kbd>/);
   for (const w of ['sprint', 'tuck', 'manual', 'high five', 'trail map', 'Mute', 'replay', 'zoom', 'lift', 'start a run again']) assert.ok(TOUCH_ROWS.flat().join(' ').includes(w), `the phone's list leaves out: ${w}`);

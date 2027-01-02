@@ -103,6 +103,7 @@
 <link rel="modulepreload" href="src/controls.js">
 <link rel="modulepreload" href="src/ownkeys.js">
 <link rel="modulepreload" href="src/keypanel.js">
+<link rel="modulepreload" href="src/padmenu.js">
 <link rel="modulepreload" href="src/trailmap.js">
 <link rel="modulepreload" href="src/hop.js">
 <link rel="modulepreload" href="src/lod.js">
@@ -527,7 +528,7 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 #pop.bad h3{color:#ff6b5b}
 #pop.best h3{color:var(--acc2)}
 #prompt,#again{position:absolute;left:50%;bottom:calc(120px + var(--sab));transform:translateX(-50%);display:flex;gap:10px;align-items:center;padding:8px 8px 8px 16px;width:max-content;max-width:calc(100vw - 24px - var(--sal) - var(--sar))}
-#promptGo,#againGo,#againText{white-space:nowrap}body.touch .btn kbd{display:none}
+#promptGo,#againGo,#againText{white-space:nowrap}body.touch .btn kbd{display:none}body.touch.padded .btn kbd{display:inline}kbd[hidden]{display:none!important}.padlit{outline:3px solid #fff!important;outline-offset:2px;box-shadow:0 0 0 7px rgba(255,122,47,.75)!important;position:relative;z-index:2}#padAim{position:fixed;z-index:60;width:34px;height:34px;margin:-17px;pointer-events:none;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.5)}#padAim:before,#padAim:after{content:"";position:absolute;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.4)}#padAim:before{left:14px;top:-9px;width:2px;height:48px}#padAim:after{top:14px;left:-9px;height:2px;width:48px}
 #mini{position:absolute;right:calc(18px + var(--sar));bottom:calc(18px + var(--sab));width:170px;height:170px;border-radius:50%;overflow:hidden;padding:0}
 #tmap{position:fixed;inset:0;z-index:9;background:#0d1713}
 #tmap canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
@@ -1243,6 +1244,7 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
   </div>
 </div>
 
+<div id="padAim" class="hide" aria-hidden="true"></div>
 <div id="tmap" class="hide">
   <canvas id="tmapC"></canvas>
   <div class="tmhead glass"><div><b>Trail map</b><span class="muted" data-say="trailMap"></span><span class="tmpast" data-say="trailMapPast"></span></div><button class="btn sm" id="tmDraw">Draw a trail</button><button class="icon-btn" id="tmClose" aria-label="Close map">✕</button></div>
