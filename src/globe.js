@@ -2,6 +2,7 @@
 import { TERRAIN_URL, IMAGERY, searchPlace } from './loader.js';
 import { FEATURED } from './spots.js';
 import { haversine } from './geo.js';
+import { measure, wordsIn } from './measure.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,7 +26,8 @@ export async function loadIndex(url) {
 }
 
 export class Globe {
-  constructor(el, { onRide, onStatus, onList, portal = null, north = '' }) {
+  constructor(el, { onRide, onStatus, onList, portal = null, north = '', imperial = () => false }) {
+    this.imperial = imperial;
     this.portal = portal; this.onRide = onRide; this.onStatus = onStatus || (() => {}); this.onList = onList || (() => {});
     this.resorts = []; this.networks = [];
     const ml = window.maplibregl;
@@ -134,9 +136,9 @@ export class Globe {
   show(p) {
     if (!this.map) return;
     if (this.map.getZoom() < 9.5) this.fly(p.lat, p.lon, 12.2);
-    const stats = [p.runs ? `${p.runs} runs` : '', p.lifts ? `${p.lifts} lifts` : '', p.vert ? `${Math.round(p.vert)} m vertical` : ''].filter(Boolean).join(' · ');
+    const stats = [p.runs ? `${p.runs} runs` : '', p.lifts ? `${p.lifts} lifts` : '', p.vert ? `${measure(p.vert, 'm', this.imperial())} vertical` : ''].filter(Boolean).join(' · ');
     const blurb = p.blurb || (p.kind === 'resort' ? (p.bike ? 'Mapped bike park trails here.' : 'Ride the ski runs, lift lines and any mapped trails around the resort.') : p.kind === 'here' ? 'Ride every mapped trail, path and lift within 5 km of here.' : 'Ride the mapped singletrack around here.');
-    this.popup.setLngLat([p.lon, p.lat]).setHTML(`<b>${esc(p.name)}</b><div class="muted" style="font-size:12.5px">${esc(p.place || '')}${stats ? ' · ' + esc(stats) : ''}</div><p>${esc(blurb)}</p><button class="btn go" id="rideBtn">Ride here</button>`).addTo(this.map);
+    this.popup.setLngLat([p.lon, p.lat]).setHTML(`<b>${esc(p.name)}</b><div class="muted" style="font-size:12.5px">${esc(p.place || '')}${stats ? ' · ' + esc(stats) : ''}</div><p>${esc(wordsIn(blurb, this.imperial()))}</p><button class="btn go" id="rideBtn">Ride here</button>`).addTo(this.map);
     const btn = document.getElementById('rideBtn');
     if (btn) btn.onclick = () => { this.popup.remove(); this.onRide(p); };
   }

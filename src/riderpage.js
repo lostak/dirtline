@@ -1,6 +1,7 @@
 // Rider profile page: level and title, records, trail personal bests, career numbers, trophies and
 // the bike you ride, for you and (signed in) as a public page at ?rider=NAME. Pure: main.js supplies
 // the data and puts the HTML on screen.
+import { wordsIn } from './measure.js';
 import { ACH, GEAR_KINDS, gearItem, levelOf, xpFrom } from './progress.js';
 
 export const TITLES = [[1, 'Rookie'], [5, 'Trail rat'], [10, 'Shredder'], [15, 'Ripper'], [20, 'Sender'], [28, 'Pro'], [35, 'Legend']];
@@ -87,7 +88,7 @@ export function profileModel(card, who = {}, imperial = false) {
     ],
     medals: card.medals,
     pbs: (card.pbs || []).map((r) => ({ name: r.name, time: fmtRun(r.secs), when: r.at ? new Date(r.at).toISOString().slice(0, 10) : '' })),
-    achievements: ACH.map((a) => ({ id: a.id, name: a.name, desc: a.desc, done: done.has(a.id) })),
+    achievements: ACH.map((a) => ({ id: a.id, name: a.name, desc: wordsIn(a.desc, imperial), done: done.has(a.id) })),
     achDone: ACH.filter((a) => done.has(a.id)).length, achTotal: ACH.length,
     gear,
   };

@@ -6,6 +6,7 @@ import { closestOnSeg, tileRect, lonToPx, latToPx } from './geo.js';
 import { latOf, lonOf } from './baked.js';
 import { RELIEF, contours, fallLines, heightsOf, shades, stepAt } from './relief.js';
 import { pen } from './pen.js';
+import { scaleBar } from './measure.js';
 
 export const trailColor = (t) => (t.kind === 'mtb'
   ? (t.diff >= 0 ? (t.diff >= 2 ? (t.diff === 4 ? '#ff7a2f' : '#f2efe8') : DIFF[t.diff].color) : '#d9b38c')
@@ -78,8 +79,8 @@ export class TrailMap {
     addEventListener('resize', () => { if (this.isOpen) this.draw(); });
   }
   get isOpen() { return !this.root.classList.contains('hide'); }
-  open({ routes, lifts, trails, bike, run, frame, imagery, baked = null, ridden = null, others = [], peaks = [], fmtAlt = (m) => `${Math.round(m)} m`, limit = 0, height = null, rails = [], drops = [] }) {
-    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, baked, ridden, others, peaks, fmtAlt, limit, height, rails, drops }); this.land = null; this.pen = null; this.penDown = null;
+  open({ routes, lifts, trails, bike, run, frame, imagery, baked = null, ridden = null, others = [], peaks = [], fmtAlt = (m) => `${Math.round(m)} m`, imperial = false, limit = 0, height = null, rails = [], drops = [] }) {
+    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, baked, ridden, others, peaks, fmtAlt, imperial, limit, height, rails, drops }); this.land = null; this.pen = null; this.penDown = null;
     this.cx = bike.p.x; this.cz = bike.p.z; this.sel = null;
     this.root.classList.remove('hide');
     this.draw();
@@ -265,9 +266,9 @@ export class TrailMap {
     g.beginPath(); g.moveTo(0, -13); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.stroke(); g.fill();
     g.restore();
     // scale bar
-    const m = [50, 100, 200, 500, 1000, 2000].find((v) => v * this.scale > 70) || 2000;
+    const { m, text } = scaleBar(this.scale, this.imperial);
     g.fillStyle = '#f2efe8'; g.fillRect(16, r.height - 22, m * this.scale, 3);
-    g.font = '600 11px Inter, sans-serif'; g.textAlign = 'left'; g.fillText(m >= 1000 ? `${m / 1000} km` : `${m} m`, 16, r.height - 30);
+    g.font = '600 11px Inter, sans-serif'; g.textAlign = 'left'; g.fillText(text, 16, r.height - 30);
   }
 }
 

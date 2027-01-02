@@ -244,6 +244,7 @@ export function sphereDirs(n) {
   return out;
 }
 // cards: leaf sprays per lobe (0: solid lumps, the far version); lobes: how many of them; size: the sprays' size
+export const AFAR = { STEM: 0.45, UNDER: 0.62, FOOT: 0.1 };   // half a far tree's stem at its foot (m), how wide it is in the middle of the crown (of that), and how high over the ground the farthest ones end
 export function leafyTree(cards, { lobes = LEAFY.LOBES.length, size = 1, trunkSides = 4, limbs = true, kind = 'maple' } = {}) {
   const K = KINDS[kind], L = new Leaves(K.BARK), { C, R } = K, [bark, barkDark, deep, leaf, top] = K.PAINT.map(lin);
   const tint = (p, k) => { const up = (p[1] - C[1]) / R[1]; return mixc(deep, up > 0 ? mixc(leaf, top, Math.min(1, up)) : leaf, clamp01(k)); };
@@ -269,12 +270,14 @@ export function leafyTree(cards, { lobes = LEAFY.LOBES.length, size = 1, trunkSi
     K.FEW.forEach(([x, y, z], i) => L.tube(3, 0, F.Y - 0.25 + (i === 0 ? 0 : 0.15 * i), 0, F.R[1] * (i ? 0.72 : 0.95), x * 0.8, y + 0.2, z * 0.8, 0, under, shade, i, F.R[0]));
     // and a spray hangs low round each, so the leaves end raggedly, not all at one height
     K.FEW.forEach(([x, y, z, r], i) => { const h = hash(i, 51), f = 0.5 + 0.25 * h, a = i * golden + 0.6, c = [x * f + Math.cos(a) * 0.45, y - r * (i ? 0.95 : 1.9), z * f + Math.sin(a) * 0.45]; if (cards) L.card(c, [Math.cos(a), 0.35, Math.sin(a)], K.CARD * size * 0.8, h * 6.28, FOL.LEAF, C, (p) => tint(p, 0.45)); });
-  } else trunk(L, trunkSides, K.FORK.R[0], 5.6, 0.07, barkDark, bark);
+  } else if (trunkSides) trunk(L, trunkSides, K.FORK.R[0], 5.6, 0.07, barkDark, bark);
+  // farther off still a stem as thick as it is would be less than a pixel wide, and a tree by itself on a hillside a balloon over it: a stout one, that widens into the shade under its crown
+  else if (cards) L.tube(3, 0, -0.1, 0, AFAR.STEM, 0, K.ONE[1] - 0.4, 0, K.ONE[3] * AFAR.UNDER, mixc(barkDark, deep, 0.5), deep);
   // few lobes: bigger ones, over the same outline
   const list = lobes >= K.LOBES.length ? K.LOBES : lobes > 1 ? K.FEW : [K.ONE];
   list.forEach(([lx, ly, lz, lr], q) => {
-    // far away: an eight-faced lump
-    const hr = lr, X = [[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1]], at = (d) => [lx + d[0] * hr, ly + d[1] * hr, lz + d[2] * hr], tone = 0.86 + 0.28 * hash(q, 29);
+    // far away: an eight-faced lump, drawn in below down to the ground
+    const hr = lr, X = [[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1]], at = (d) => (d[1] < 0 ? [0, AFAR.FOOT, 0] : [lx + d[0] * hr, ly + d[1] * hr, lz + d[2] * hr]), tone = 0.86 + 0.28 * hash(q, 29);
     if (!cards) for (let k = 0; k < 4; k++) for (const s of [1, -1]) for (const d of s > 0 ? [[0, 1, 0], X[(k + 1) % 4], X[k]] : [[0, -1, 0], X[k], X[(k + 1) % 4]]) L.v(at(d), d, tint(at(d), 0.75), [0, 0, 0]);
     if (cards) sphereDirs(cards).forEach(([dx, dy, dz], i) => {
       // every third one deep inside and dark: what shows through the gaps

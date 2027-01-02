@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { layout, STATIONS, stationBox, fitView, BIKE_VIEW, clampWalk, lockInfo, bikeBlocks, fmtA, ROOM, PLINTH } from '../src/garage.js';
+import { layout, STATIONS, stationBox, fitView, BIKE_VIEW, clampWalk, lockInfo, bikeBlocks, ROOM, PLINTH } from '../src/garage.js';
+import { measure } from '../src/measure.js';
 import { GEAR, ACH, Progress } from '../src/progress.js';
 
 const lay = layout();
@@ -103,5 +104,5 @@ test('locked kit says exactly what unlocks it, with live numbers', () => {
   p.stats.vert = 1234.6;
   const gold = GEAR.frame.find((g) => g.id === 'gold');              // Gravity addict: 50,000 m
   assert.equal(lockInfo('frame', gold, p).sub, 'Descend 50,000 m. 1,235 m / 50,000 m');
-  assert.equal(fmtA(19.5, 'kmh'), '70 km/h'); assert.equal(fmtA(25000, 'km'), '25 km'); assert.equal(fmtA(150, 's'), '2 min');
+  assert.equal(measure(19.5, 'kmh'), '70 km/h'); assert.equal(measure(25000, 'km'), '25 km'); assert.equal(measure(150, 's'), '2 min');
 });

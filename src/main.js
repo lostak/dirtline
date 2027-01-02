@@ -52,6 +52,8 @@ import { Splits, lineSplits, sections, sectionsHtml, splitWords, SPLIT } from '.
 import { pace as paceOf, mergeRoutes, listRoutes, routeStats, startRoute, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, refTime, routeOf, lieOf, fallsAs, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
+import { byArea, homeArea } from './areas.js';
+import { measure as inUnits, wordsIn } from './measure.js';
 import { FUN, FUN_START, findFun, funAt, funArea } from './funmaps.js';
 import { Sound, TRAIN_HEARD } from './sound.js';
 import { SPACE, heardAt } from './space.js';
@@ -501,7 +503,7 @@ function showPicker() {
     // MapLibre (~280 KB gzipped) is only for this globe: a ride link never loads it (index.html starts it
     // early for the picker)
     globeP ||= mapLibre().then(() => {
-      if (!globe) globe = new Globe($('map'), { portal: PORTAL, north: tell('mapNorth'), onRide: (p) => startRide(p), onStatus: toastPick, onList: (l) => { inView = l; if (tab === 'nearby') renderList(); } });
+      if (!globe) globe = new Globe($('map'), { portal: PORTAL, imperial: () => settings.units === 'imperial', north: tell('mapNorth'), onRide: (p) => startRide(p), onStatus: toastPick, onList: (l) => { inView = l; if (tab === 'nearby') renderList(); } });
     });
   } else globe.resize();
 }
@@ -515,26 +517,39 @@ function mapLibre() {
     if (window.maplibregl) ok();
   });
 }
-let tab = 'featured', inView = null, results = [];
+let tab = 'featured', inView = null, results = [], area = '';   // area: the part of the world picked on the Featured list ('': all of them, the nearest first)
+const isNew = (p) => !!p.added && Date.now() - Date.parse(p.added) < 21 * 864e5;
+let zone = null; try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* then as if in Colorado */ }
+const PARTS = byArea(FEATURED.map((f) => ({ ...f, featured: true })), homeArea(zone), isNew), shownParts = () => PARTS.filter((a) => !area || a.id === area);
 function card(p, i) {
-  const stats = p.kind === 'resort' ? [p.runs ? `${p.runs} runs` : '', p.lifts ? `${p.lifts} lifts` : '', p.vert ? `${Math.round(p.vert)} m` : ''].filter(Boolean).join(' · ') : '';
+  const stats = p.kind === 'resort' ? [p.runs ? `${p.runs} runs` : '', p.lifts ? `${p.lifts} lifts` : '', p.vert ? inUnits(p.vert, 'm', settings.units === 'imperial') : ''].filter(Boolean).join(' · ') : '';
   const pill = p.kind === 'fun' ? `<span class="pill f">${esc(p.look)}</span>` : p.featured ? `<span class="pill ${p.kind === 'trails' ? 't' : ''}">${p.kind === 'trails' ? 'Trail network' : 'Bike park'}</span>` : p.bike ? '<span class="pill">Bike trails</span>' : '';
-  const fresh = (p.featured || p.kind === 'fun') && p.added && Date.now() - Date.parse(p.added) < 21 * 864e5 ? '<span class="pill new">New</span>' : '';
+  const fresh = (p.featured || p.kind === 'fun') && isNew(p) ? '<span class="pill new">New</span>' : '';
   const dist = p.dist != null ? `<span>${settings.units === 'imperial' ? Math.round(p.dist / 1609.34) + ' mi' : Math.round(p.dist / 1000) + ' km'} away</span>` : '';
-  return `<button class="card" data-i="${i}"><b>${esc(p.name)}</b><div class="meta">${fresh}${pill}${dist}<span>${esc(p.place || '')}</span>${stats ? `<span>${esc(stats)}</span>` : ''}</div>${p.blurb ? `<p>${esc(p.blurb)}</p>` : ''}</button>`;
+  return `<button class="card" data-i="${i}"><b>${esc(p.name)}</b><div class="meta">${fresh}${pill}${dist}<span>${esc(p.place || '')}</span>${stats ? `<span>${esc(stats)}</span>` : ''}</div>${p.blurb ? `<p>${esc(wordsIn(p.blurb, settings.units === 'imperial'))}</p>` : ''}</button>`;
 }
-function currentList() { return tab === 'fun' ? FUN : tab === 'featured' ? FEATURED.map((f) => ({ ...f, featured: true })) : tab === 'nearby' ? inView || [] : results; }
+function currentList() { return tab === 'fun' ? FUN : tab === 'featured' ? shownParts().flatMap((a) => a.spots) : tab === 'nearby' ? inView || [] : results; }
 function dailyCard() {
   const day = dayKey(), spot = dailySpot(day, FEATURED); if (!spot) return '';
   const h = Math.floor(msToNextDay() / 3600000), mine = progress.dailyLog[day], done = progress.dailyDone === day, cond = dailyCondition(day);
   const st = dailyStreak(progress.dailyDays, day);
   return `<div class="daily"><small>Daily #${dailyNumber(day)} · new in ${h ? h + ' h' : 'under an hour'}</small><b>${esc(spot.name)}</b><span class="muted">${cond.icon} ${esc(cond.name)} · ${mine && mine.t ? `your best ${fmtTime(mine.t)}` : done ? 'you have a time in' : 'one trail, one leaderboard for every rider'}${st.current ? ` · ${streakNote(st, h)}` : ''}</span><span class="drow"><button class="btn go sm" id="dailyGo">${done ? 'Ride it again' : "Ride today's trail"}</button><button class="btn sm" id="dailyCal" aria-label="Daily calendar and your results">Calendar</button></span></div>`;
 }
+// what is on today (the daily, the cup, the season), the parts of the world to choose from, and the mountains under their part's name
+function featuredHtml() {
+  let i = 0; return `<div class="events">${dailyCard()}${cupHtml(weekOf(dayKey()))}${seasonHtml(seasonOf(), placeName)}</div><div class="areas" role="group" aria-label="Part of the world"><button data-area="" class="${area ? '' : 'on'}" aria-pressed="${!area}">All ${FEATURED.length}</button>${PARTS.map((a) => `<button data-area="${a.id}" class="${area === a.id ? 'on' : ''}" aria-pressed="${area === a.id}">${esc(a.name)}</button>`).join('')}</div>`
+    + shownParts().map((a) => `<h4 class="area">${esc(a.name)}<small>${a.spots.length}</small></h4>${a.spots.map((p) => card(p, i++)).join('')}`).join('');
+}
 function renderList() {
   const l = currentList();
-  $('list').innerHTML = (tab === 'featured' ? dailyCard() + cupHtml(weekOf(dayKey())) + seasonHtml(seasonOf(), placeName) : '') + (l.length ? l.slice(0, 120).map(card).join('') : `<p class="muted" style="padding:12px">${tab === 'nearby' ? 'Zoom in on a mountain range to list the ski areas in view.' : 'Nothing found.'}</p>`);
+  $('list').innerHTML = tab === 'featured' ? featuredHtml() : l.length ? l.slice(0, 120).map(card).join('') : `<p class="muted" style="padding:12px">${tab === 'nearby' ? 'Zoom in on a mountain range to list the ski areas in view.' : 'Nothing found.'}</p>`;
+}
+function pickArea(id) {   // the chips stay where they are under the finger, the list starts at its top
+  const L = $('list'), x = L.querySelector('.areas').scrollLeft, e = L.querySelector('.events').scrollLeft; area = id; renderList(); L.querySelector('.events').scrollLeft = e;
+  const row = L.querySelector('.areas'); row.scrollLeft = x; L.scrollTop = Math.min(L.scrollTop, L.querySelector('.events').offsetHeight); const on = row.querySelector('.on'); on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); on.focus({ preventScroll: true });
 }
 $('list').addEventListener('click', (e) => {
+  const ar = e.target.closest('[data-area]'); if (ar) { pickArea(ar.dataset.area); return; }
   if (e.target.closest('#dailyGo')) { rideDaily(dayKey()); return; }
   if (e.target.closest('#dailyCal')) { openDaily(); return; }
   if (e.target.closest('#cupGo')) { rideCup(); return; } const sg = e.target.closest('[data-season]'); if (sg) { seasonGo(sg.dataset.season); return; }
@@ -963,7 +978,7 @@ function renderTrails() {
   el.innerHTML = offers.map((o) => `<button class="trow" data-offer="${o.t.id}">${difIcon(o.t.grade)}<span class="nm">${esc(o.t.name)}<span class="pk drw">FROM ${esc(o.by).toUpperCase()}</span></span><span class="mt">Build it</span></button>`).join('') + (list.length ? list.slice(0, 200).map((r, i) => {
     const best = bestOf(r), mdl = best ? progress.medalOf(trailId(r)) : 0, gls = best && r.kind === 'mtb' ? marksHtml(progress.goalsOf(trailId(r))) : '';
     return `<button class="trow${best ? ' done' : ''}" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${mdl ? medalDot(mdl, MEDAL_NAME[mdl] + ' medal') : best ? '<span class="ck" title="Ridden">✓</span>' : ''}${esc(r.name)}${isDrawn(r.id) ? '<span class="pk drw">DRAWN</span>' : r.gravity ? '<span class="pk">PARK</span>' : ''}${heldBy(r, best)}${ride.dailyRoute && routeKey(r) === routeKey(ride.dailyRoute) ? '<span class="pk dly">DAILY</span>' : ''}<br><small class="muted">${fmtAway(away(r))}</small></span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>${gls}best ${fmtTime(best.time)}` : ''}</span></button>`;
-  }).join('') : trailQ ? `<p class="muted" style="padding:10px">No trail here matches “${esc(trailQ)}”.</p>` : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within 5 km. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`);
+  }).join('') : trailQ ? `<p class="muted" style="padding:10px">No trail here matches “${esc(trailQ)}”.</p>` : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within ${inUnits(5000, 'km', settings.units === 'imperial')}. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`);
 }
 $('trailList').addEventListener('click', (e) => {
   const b = e.target.closest('.trow'); if (!b || !ride) return;
@@ -1549,11 +1564,11 @@ function toggleMap() {
   if (tmap.isOpen) { tmap.close(); return; }
   if (openPanel) togglePanel(openPanel);
   $('tmPick').classList.add('hide'); $('tmap').classList.remove('past');
-  tmap.open({ ridden, others: mapDots(), routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: world.fun ? null : IMAGERY[settings.imagery] || IMAGERY.esri, baked: world.baked, peaks: peakLabels.peaks, fmtAlt, limit: MAP_R, rails: (world.rail && world.rail.lines) || [], drops: world.knownDrops(), height: (x, z) => (world.terrain.has(x, z) ? world.ground(x, z) : NaN) });
+  tmap.open({ ridden, others: mapDots(), routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: world.fun ? null : IMAGERY[settings.imagery] || IMAGERY.esri, baked: world.baked, peaks: peakLabels.peaks, fmtAlt, imperial: settings.units === 'imperial', limit: MAP_R, rails: (world.rail && world.rail.lines) || [], drops: world.knownDrops(), height: (x, z) => (world.terrain.has(x, z) ? world.ground(x, z) : NaN) });
 }
 $('mini').onclick = toggleMap;
 $('tmClose').onclick = toggleMap;
-const maker = new Maker({ map: tmap, say: tell, fmtLen, fmtAlt, frame: () => ride && ride.frame, names: () => (ride ? ride.drawn.map((t) => t.name) : []),
+const maker = new Maker({ map: tmap, say: tell, words: (t) => wordsIn(t, settings.units === 'imperial'), fmtLen, fmtAlt, frame: () => ride && ride.frame, names: () => (ride ? ride.drawn.map((t) => t.name) : []),
   at: () => ({ height: (x, z) => (world.terrain.has(x, z) ? world.ground(x, z) : NaN), house: (x, z) => !!(world.buildings.index && world.buildings.index.at(x, z)), wet: (x, z) => world.water.wet(x, z), edge: MAP_R,
     creek: (x, z) => !!world.water.creeks.near(x, z, 3), other: (x, z, r, not) => !!world.index.nearest(x, z, r, (o) => o.kind !== 'run' && o.id !== `way/${not}`) }),
   // was: the trail this one takes the place of, when it is one of yours that you changed
@@ -2898,7 +2913,7 @@ function onEvent(ev) {
     const tricks = describeLanding(ev), told = together.landed(ev), J = ride && ride.run && ride.run.state === 'running' && ride.run.judge, mark = J && J.land(ev);   // (told: its points, when someone rides with you; mark: the jump the judges marked)
     if (tricks.length || ev.airtime > 0.7 || go) {
       const q = ev.quality === 'perfect' ? 'Perfect' : ev.quality === 'clean' ? 'Clean' : 'Sketchy';
-      pop(tricks.length ? tricks.join(' + ').replace(/^Gap$/, 'Gap cleared').replace(/^Jetty jump$/, `Into the ${ev.lake}`) : q, `${ev.airtime.toFixed(1)} s air · ${ev.height.toFixed(1)} m${far ? ` high · ${fmtFar(far.d)} far` : ''} · ${q}${far && far.by ? ' · your furthest here' : nth}${lineSaid(ev)}${mark ? ` · judges: ${mark.mark.toFixed(1)} of 10` : told ? ` · +${told.points}` : ''}`, ev.quality === 'sketchy' ? 'bad' : '');
+      pop(tricks.length ? tricks.join(' + ').replace(/^Gap$/, 'Gap cleared').replace(/^Jetty jump$/, `Into the ${ev.lake}`) : q, `${ev.airtime.toFixed(1)} s air · ${fmtFar(ev.height)}${far ? ` high · ${fmtFar(far.d)} far` : ''} · ${q}${far && far.by ? ' · your furthest here' : nth}${lineSaid(ev)}${mark ? ` · judges: ${mark.mark.toFixed(1)} of 10` : told ? ` · +${told.points}` : ''}`, ev.quality === 'sketchy' ? 'bad' : '');
     }
     if (ev.quality !== 'sketchy') trickTip(ev);
   } else if (ev.type === 'manual') {
@@ -2966,7 +2981,7 @@ $('bProf').onclick = () => { togglePanel('prof'); if (openPanel === 'prof') prof
 // ---------- the 3D garage (src/garage.js) and the rider profile page (src/riderpage.js) ----------
 const kitIds = () => ({ frame: gearItem('frame', settings.frame).id, jersey: gearItem('jersey', settings.jersey).id, helmet: gearItem('helmet', settings.helmet).id, rims: gearItem('rims', settings.rims).id, you: cleanYou(settings.you), bike: cleanBike(settings.bike), ...setupOf() });
 const garage = new Garage($('garage'), {
-  progress, coarse: isTouch, shy, look: kitIds, lookOf: (ids) => ({ ...lookOf(ids), detail: QN === 'low' ? 1 : 2 }), equip: (k, id) => equip(k, id),
+  progress, coarse: isTouch, shy, imperial: () => settings.units === 'imperial', look: kitIds, lookOf: (ids) => ({ ...lookOf(ids), detail: QN === 'low' ? 1 : 2 }), equip: (k, id) => equip(k, id),
   onChange: () => { progress.save(true); account.sync(false); },
   who: () => { const L = progress.level; return { name: settings.rider, level: L.level, title: titleFor(L.level) }; },
 });

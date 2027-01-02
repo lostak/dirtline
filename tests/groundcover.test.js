@@ -45,7 +45,7 @@ test('cover: the shader uses the same thresholds as coverOf, near the rider only
   const lum = ([r, g, b]) => r * 0.3 + g * 0.59 + b * 0.11, mid = GRAIN.GREEN.map((v, i) => (v + GRAIN.DRY[i]) / 2);
   assert.ok(Math.abs(lum(mid) - 1) < 0.03, `green and dry blades average the ground's brightness: ${lum(mid)}`);
   assert.ok(Math.abs(lum(GRAIN.STRAW) - 1) < 0.15);
-  assert.ok(COVER_MAP.split('GRASS_C(').length === 7 && COVER_MAP.split('moorK.rgb').length === 3 && COVER_MAP.split('SOIL_C(').length === 3, 'both on every quality, Low too');
+  assert.ok(COVER_MAP.split('GRASS_C(').length === 7 && COVER_MAP.split('moorK.rgb').length === 3 && COVER_MAP.split('SOIL_C(').length === 5 && COVER_MAP.split('brushK > 0.0').length === 3, 'all on every quality, Low too');
   assert.ok(!/litter|detailMap/.test(COVER_MAP), 'no surface of its own for the dark, and no look-ups for it');
   // all of it behind the define, and the bump's derivatives outside any branch
   assert.ok(COVER_MAP.trim().startsWith('#ifdef GROUND_COVER') && COVER_BUMP.trim().startsWith('#ifdef GROUND_COVER'));
