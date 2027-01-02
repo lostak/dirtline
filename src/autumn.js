@@ -1,6 +1,5 @@
 // Fall: the season you can ride in. Broadleaf trees turn, each kind of place in its own colours: aspen groves in the
-// Rockies go gold all at once, New England burns red and orange, Europe's woods go copper, and the Alps' larches, which
-// are conifers, turn yellow among the dark spruces. Australia's gums and New Zealand's bush stay as they are.
+// Rockies go gold all at once, New England burns red and orange, Europe's woods go copper (and the larches gold: src/larch.js). Australia's gums and New Zealand's bush stay as they are.
 // Near trees and bushes turn in their shader (GLSL below, by where each stands), the far forest the same way, and the
 // photo under them in the tile worker (paintAutumn). Pure (tested); knows nothing of three.js.
 import { ASPEN, aspenShare, groves } from './kin.js';
@@ -12,14 +11,13 @@ export const FALL = {
   LITTER: { MORE: 1.8, SIZE: 1.25, SPOT: 5, DULL: 0.62, IN: 0.75 },   // fallen leaves: how many more lie about, how wide a handful is, m across the patch under one tree, their light, m they blow in over the tread
   VARY: 0.55,                  // how far a tree's colour may lean toward the next one's
   UPRIGHT: 1.4,                // bushes this much taller than wide are junipers, and stay green
-  LARCH: '#c9a23c',
   PER_M: [0.0713, 0.0937], MIX: [31.3, 17.9, 23],   // which tree turns how: read off where it stands
   PHOTO: { REF: 58, LEAST: 0.5, MOST: 1.55, GAIN: 0.74, TREE: 8, GROVE: 75, FROM: [0.34, 0.5] },   // brightness (sRGB) of green woods in a photo; its own light and shade stay, within these; m across a tree, a grove; how sure it must be of trees
   NORTH: [[9, 20], [11, 5]], SOUTH: [[3, 25], [5, 20]],   // month, day: from .. to
 };
 const inside = ([s, n, w, e], lat, lon) => lat >= s && lat <= n && lon >= w && lon <= e;
 // of: the trees' colours and each one's share (what is left over is still green); low: the bushes' and ferns'. grove: neighbours turn
-// alike. larch: the share of the conifers that are larches. The first box that fits; of null: evergreen country
+// alike. The first box that fits; of null: evergreen country
 export const FALLS = [
   { id: 'gums', box: [-44, -10, 112, 154], of: null },
   { id: 'bush', box: [-41.8, -34, 172, 179], of: null },
@@ -30,7 +28,7 @@ export const FALLS = [
   { id: 'new-england', box: [40.5, 52, -96, -57], of: [['#a5402c', 0.24], ['#c4692f', 0.26], ['#cf9c38', 0.24], ['#855136', 0.1]], low: [['#86402f', 0.34], ['#a5713c', 0.28]] },
   { id: 'smokies', box: [28, 40.5, -97, -75], of: [['#ab5c30', 0.24], ['#c39539', 0.27], ['#8f4530', 0.15], ['#7c5d38', 0.14]], low: [['#85412f', 0.28], ['#9d6d3a', 0.28]] },
   { id: 'japan', box: [30, 46, 120, 146], of: [['#a33a2c', 0.3], ['#c46d30', 0.24], ['#cd9f3a', 0.24]], low: [['#8b3d30', 0.34]] },
-  { id: 'alps', box: [44, 48, 5, 16.5], of: [['#cd9726', 0.32], ['#b0632a', 0.24], ['#a39a38', 0.16]], low: [['#8f4436', 0.34], ['#9b713a', 0.2]], larch: 0.3 },
+  { id: 'alps', box: [44, 48, 5, 16.5], of: [['#cd9726', 0.32], ['#b0632a', 0.24], ['#a39a38', 0.16]], low: [['#8f4436', 0.34], ['#9b713a', 0.2]] },
   { id: 'europe', box: [36, 71, -11, 40], of: [['#cc9727', 0.32], ['#b0632a', 0.24], ['#8c672d', 0.14], ['#a39a38', 0.12]], low: [['#9a5a2a', 0.42]] },
   { id: 'northwest', box: [41.5, 60, -140, -114], of: [['#d7a128', 0.44], ['#b87e2b', 0.18], ['#a79b3a', 0.14]], low: [['#9a5038', 0.32], ['#b28a3d', 0.2]] },
   { id: 'elsewhere', box: [-90, 90, -180, 180], of: [['#d3a02b', 0.4], ['#b67b2c', 0.2], ['#a2973a', 0.14]], low: [['#a1652c', 0.3]] },
@@ -45,11 +43,11 @@ export const seasonFall = (season, lat, lon, d) => (season === 'fall' || (season
 
 const lin = (hex) => [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }), srgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 // What the shaders read: four colours (linear) and, with each, the draw below which a tree has it. TREES.value[0..15], LOW the
-// same for the bushes; ON: [has it turned, share of larches]
+// same for the bushes; ON: [has it turned, spare]
 export const FALL_U = { TREES: { value: new Float32Array(16) }, LOW: { value: new Float32Array(16) }, ON: { value: new Float32Array(2) } };
 export function setFall(f) {
   for (const [u, of] of [[FALL_U.TREES.value, f ? f.of : []], [FALL_U.LOW.value, f ? f.low : []]]) { let k = 0; for (let i = 0; i < 4; i++) { const [hex, share] = of[i] || ['#000000', 0]; k += share; u.set([...lin(hex), k], i * 4); } }
-  FALL_U.ON.value.set([f ? 1 : 0, f ? f.larch || 0 : 0]);
+  FALL_U.ON.value[0] = f ? 1 : 0;
 }
 const fr = (v) => v - Math.floor(v);
 export const drawAt = (x, z) => { const u = fr(x * FALL.PER_M[0]), v = fr(z * FALL.PER_M[1]); return fr(u * FALL.MIX[0] + v * FALL.MIX[1] + u * v * FALL.MIX[2]); };
@@ -67,18 +65,17 @@ export function fallenAt(x, z, t) {
   if (!FALL_U.ON.value[0]) return null; const S = FALL.LITTER.SPOT, c = turnedAt(Math.round(x / S) * S, Math.round(z / S) * S); if (!c) return null;
   return c.map((v) => v * FALL.LITTER.DULL * (0.75 + 0.5 * t));
 }
-const f = (a, d) => a.map((v) => v.toFixed(d)).join(', '), LARCH = lin(FALL.LARCH);
-// fallOf(where it stands, a conifer): its colour, or x < 0: as it was. turnLeaf(leaf's green, colour): the leaf
+const f = (a, d) => a.map((v) => v.toFixed(d)).join(', ');
+// fallOf(where it stands): its colour, or x < 0: as it was. turnLeaf(leaf's green, colour): the leaf
 export const FALL_GLSL = `
 uniform vec4 uFall[4]; uniform vec2 uFallOn;
 vec2 thicketOf(vec2 at) {
   vec2 w = fract(at * vec2(${f(FALL.PER_M, 4)})); float h = fract(dot(vec3(w, w.x * w.y), vec3(${f(FALL.MIX, 1)})));
   return fract(h * 7.0) < ${THICKET.OWN.toFixed(2)} ? at : (floor((at + ${THICKET.BEND[0].toFixed(2)} * abs(fract(at.yx * ${THICKET.BEND[1].toFixed(3)}) - 0.5)) / ${THICKET.M.toFixed(2)}) + 0.5) * ${THICKET.M.toFixed(2)};
 }
-vec3 fallOf(vec2 at, bool needles) {
+vec3 fallOf(vec2 at) {
   if (uFallOn.x < 0.5) return vec3(-1.0);
   vec2 w = fract(at * vec2(${f(FALL.PER_M, 4)})); float h = fract(dot(vec3(w, w.x * w.y), vec3(${f(FALL.MIX, 1)})));
-  if (needles) return h < uFallOn.y ? vec3(${f(LARCH, 4)}) : vec3(-1.0);
   if (h >= uFall[3].a) return vec3(-1.0);
   vec3 one = uFall[0].rgb, next = uFall[1].a > uFall[0].a ? uFall[1].rgb : one;
   if (h >= uFall[2].a) { one = uFall[3].rgb; next = uFall[2].rgb; } else if (h >= uFall[1].a) { one = uFall[2].rgb; next = uFall[1].rgb; } else if (h >= uFall[0].a) { one = uFall[1].rgb; next = uFall[0].rgb; }
@@ -100,7 +97,7 @@ export function turningShare(id, box, heights, pale = null, bare = null, G = 64)
   }
   return out;
 }
-const hash = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+export const hash = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const s01 = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 // The trees in a tile's photo (n x n RGBA, changed in place) turn. id: which fall; share: turningShare; mpp: m a pixel; ox, oy: the
 // tile's corner in pixels, so that the pattern runs on over its edge; trees(r, g, b): how surely a pixel is a tree's

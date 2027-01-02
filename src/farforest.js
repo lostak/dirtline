@@ -7,6 +7,7 @@
 import { GREENEST, natureGlsl } from './cliff.js';
 import { SNOW, EVER_U } from './winter.js';
 import { WET_U } from './rain.js';
+import { LARCH_GLSL, LARCH_U } from './larch.js';
 import { FALL_GLSL, TURN_GLSL, wearFall } from './autumn.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
@@ -100,10 +101,10 @@ export const crownTint = (woods, kin) => (woods && woods.tint ? woods.tint.map((
 export function spireMaterial(near, desert = false, own = null) {
   const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.farfNear = near; sh.uniforms.wetP = WET_U; sh.uniforms.uEver = EVER_U; wearFall(sh); sh.uniforms.cardMap = { value: cardTexture() };
+    sh.uniforms.farfNear = near; sh.uniforms.wetP = WET_U; sh.uniforms.uEver = EVER_U; wearFall(sh); sh.uniforms.uLarch = LARCH_U; sh.uniforms.cardMap = { value: cardTexture() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
       attribute vec4 tint, form, lean; uniform vec2 farfNear; uniform vec4 wetP; uniform float uEver; varying vec3 vSpire; varying float vSnow; varying vec2 vCard;
-      ${photoGlsl()}${FALL_GLSL}
+      ${photoGlsl()}${FALL_GLSL}${LARCH_GLSL}
       ${TURN_GLSL}`)
       .replace('#include <beginnormal_vertex>', `
         // the outline turns about its trunk to face the camera
@@ -126,7 +127,7 @@ export function spireMaterial(near, desert = false, own = null) {
         float kind = mod(form.z, ${CARD.COLS.toFixed(1)}); vec3 own = kind < 0.5 ? vec3(${LEAF.COLOR[0]}) : kind < 1.5 ? vec3(${desert ? LEAF.JUNIPER : LEAF.COLOR[1]}) : vec3(${LEAF.COLOR[2]});
         vec3 leaf = mix(own, crown, smoothstep(farfNear.x, ${LEAF.FAR.toFixed(1)}, camDist) * 0.55 + 0.25);
         ${own && !desert ? `if (kind > 0.5 && kind < 1.5) leaf *= vec3(${own.map((v) => v.toFixed(3)).join(', ')});` : ''}
-        ${desert ? '' : 'if (kind < 1.5) leaf = turnLeaf(leaf, fallOf((modelMatrix * vec4(position, 1.0)).xz, kind < 0.5));'}
+        ${desert ? '' : `vec3 standsAt = (modelMatrix * vec4(position, 1.0)).xyz; if (kind < 0.5) { vec3 larch = larchOf(standsAt); if (larch.x > 0.0) leaf = wetP.w > 0.5 ? mix(leaf, vec3(${SNOW.TWIG.join(', ')}), 0.7) : turnLeaf(leaf, larch); } else if (kind < 1.5) leaf = turnLeaf(leaf, fallOf(standsAt.xz));`}
         vSnow = ${desert ? '0.4 * wetP.w' : `kind > 0.5 && kind < 1.5 && uEver < 0.5 ? (wetP.w > 0.5 ? -1.0 : 0.12 * wetP.w) : ${SNOW.FAR.toFixed(2)} * wetP.w; if (kind > 0.5 && kind < 1.5 && uEver < 0.5) leaf = mix(leaf, vec3(${SNOW.TWIG.join(', ')}), wetP.w)`};
         // (beside the planted trees, whose leaves shade each other, its flat card is as dark as they are)
         vSpire = leaf * (0.7 + 0.56 * fract(tint.a * 37.0)) * mix(${LEAF.BESIDE.toFixed(2)}, 1.0, smoothstep(farfNear.x, 700.0, camDist));`);
@@ -137,6 +138,6 @@ export function spireMaterial(near, desert = false, own = null) {
         diffuseColor.rgb = leafC * (0.2 + ${LEAF.LIT.toFixed(2)} * card.r); if (vSnow > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SNOW.WHITE.join(', ')}), vSnow * smoothstep(0.2, 0.62, card.r));
         else if (vSnow < 0.0) diffuseColor.rgb = mix(vec3(${SNOW.FOREST.BEHIND.join(', ')}), diffuseColor.rgb, smoothstep(${LEAF.TWIGS.map((v) => v.toFixed(2)).join(', ')}, card.a) * 0.85 + 0.15);   // (far off its twigs are finer than a dot: the snow behind them shows through)`);
   };
-  m.customProgramCacheKey = () => 'dirtline-spires14' + (desert ? '-desert' : own ? '-' + own.join() : '');
+  m.customProgramCacheKey = () => 'dirtline-spires15' + (desert ? '-desert' : own ? '-' + own.join() : '');
   return m;
 }

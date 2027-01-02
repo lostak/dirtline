@@ -80,6 +80,7 @@ export const KEY_ROWS = [
   ['Draw a trail', 'On the trail map: hold the mouse button and draw a line down the hill, then ride it or send it to a friend. The right button moves the map'],
   ['1 – 6', 'Quick chat to riders nearby: Follow me · Wait up · Race you down? · Nice line! · Lift? · Watch this'],
   ['{Z}', 'After a jump or a crash: once more, from a few seconds before it'],
+  ['{O}', 'On the card after a run: on to the next trail · [{R}] the same one again'],
   ['{V}', 'Replay the last 30 s (or your run, from its result) · in a replay: [{Space}] pause, [← →] skip, [{C}] camera, [{F}] photo, [{R}] film it: a video of your best trick or your run, tall or wide, with sound. Friends who rode near you are in it: pick a name to follow that rider'],
 ];
 export const TOUCH_ROWS = [
