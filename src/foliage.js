@@ -12,6 +12,7 @@
 import { SNOW, EVER_U } from './winter.js';
 import { FOLIAGE, MATTER_AT } from './matter.js';
 import { WET_U } from './rain.js';
+import { LARCH_AIR, LARCH_GLSL, LARCH_STAND, LARCH_U } from './larch.js';
 import { FALL, FALL_GLSL, TURN_GLSL, wearFall } from './autumn.js';
 import * as THREE from '../vendor/three.module.min.js';
 
@@ -523,8 +524,8 @@ export const BARK_MAP = `
 // window: false for what gets out of the way as a whole (src/understory.js)
 export const EVERGREEN = 1.05;   // a broadleaf tinted bluer than this (blue over red) keeps its leaves
 export function wearFoliage(sh, window = true) {
-  foliageTexture(); sh.uniforms.uFol = FOL_U; sh.uniforms.barkMap = BARK_U; sh.uniforms.uSee = SEE_U; sh.uniforms.uBirch = KIN_U.uBirch; sh.uniforms.uEver = EVER_U; wearFall(sh, !window); sh.uniforms.wetP = WET_U;
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFol;\nvarying vec3 vFol, vFall;\nvarying float vSnow;\nuniform float uBirch, uEver;\nuniform vec4 wetP;' + FALL_GLSL)
+  foliageTexture(); sh.uniforms.uFol = FOL_U; sh.uniforms.barkMap = BARK_U; sh.uniforms.uSee = SEE_U; sh.uniforms.uBirch = KIN_U.uBirch; sh.uniforms.uEver = EVER_U; wearFall(sh, !window); sh.uniforms.uLarch = LARCH_U; sh.uniforms.wetP = WET_U;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFol;\nvarying vec3 vFol, vFall;\nvarying float vSnow;\nuniform float uBirch, uEver;\nuniform vec4 wetP;' + FALL_GLSL + LARCH_GLSL)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
       vFol = aFol; vFall = vec3(-1.0, aFol.y, 0.0); vSnow = 0.0;   // (for bark the second is how far up the trunk it is)
       // in winter: snow on the upper side of a bough and in the forks (> 0), and leaves are gone but for the twigs (-1)
@@ -542,8 +543,8 @@ export function wearFoliage(sh, window = true) {
       #ifdef USE_INSTANCING
         #ifdef USE_INSTANCING_COLOR
           // in fall: which colour has this one turned? (src/autumn.js; junipers and sagebrush, known by their tint, never do)
-          if (aFol.z > 0.5) { bool needles = aFol.y < ${FOL.NEEDLE[3].toFixed(2)} || aFol.x > ${FOL.BURST[0].toFixed(2)}; if (needles || ${window ? `instanceColor.b > instanceColor.r * 0.76 && instanceColor.b <= instanceColor.r * ${f2(EVERGREEN)}` : `instanceColor.b < 1.06 && length(instanceMatrix[1]) < ${FALL.UPRIGHT.toFixed(2)} * length(instanceMatrix[0])`}) vFall = fallOf(${window ? 'instanceMatrix[3].xz' : 'thicketOf(instanceMatrix[3].xz)'}, needles); }
-        #endif
+          if (aFol.z > 0.5 && !(aFol.y < ${FOL.NEEDLE[3].toFixed(2)} || aFol.x > ${FOL.BURST[0].toFixed(2)}) && (${window ? `instanceColor.b > instanceColor.r * 0.76 && instanceColor.b <= instanceColor.r * ${f2(EVERGREEN)}` : `instanceColor.b < 1.06 && length(instanceMatrix[1]) < ${FALL.UPRIGHT.toFixed(2)} * length(instanceMatrix[0])`})) vFall = fallOf(${window ? 'instanceMatrix[3].xz' : 'thicketOf(instanceMatrix[3].xz)'});
+        #endif${window ? LARCH_STAND(`aFol.y < ${FOL.NEEDLE[3].toFixed(2)} || aFol.x > ${FOL.BURST[0].toFixed(2)}`) : ''}
         // no two trunks are turned the same way, and the bark winds a little as it goes up, or the same knot would stand over itself all the way
         if (vFol.z < -0.5) vFol.xy += vec2(aFol.y * ${f2(BARK.WIND)}, 0.0) + ${f2(BARKS.M[0])} * fract(instanceMatrix[3].xz * vec2(0.731, 0.417));
         // is this one of the birches? (by where it stands)
@@ -558,7 +559,7 @@ export function wearFoliage(sh, window = true) {
       fol = texture2D(uFol, vFol.xy); leafy = step(0.5, vFol.z);
       diffuseColor.rgb *= mix(vec3(1.0), fol.r * ${f2(LOOK.GAIN)} * mix(vec3(1.0), vec3(${LOOK.TIP.map(f2).join(', ')}), fol.g), leafy);
       if (leafy > 0.5) diffuseColor.rgb = turnLeaf(diffuseColor.rgb, vFall);
-      diffuseColor.a = mix(1.0, fol.a, leafy);
+      diffuseColor.a = mix(1.0, fol.a, leafy);${window ? LARCH_AIR(v3(SNOW.TWIG)) : ''}
       if (vSnow < 0.0) { 
         // the same spray without its leaves (src/foliage-paint.js twigs), paler where a twig is thinner than a pixel
         vec2 tw = fwidth(vFol.xy) * ${FOL.UNIT.toFixed(1)};

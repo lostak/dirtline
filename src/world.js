@@ -2,6 +2,7 @@
 // a low-detail backdrop of the surrounding mountains, and lifts. Physics queries go through here too.
 import { FINER } from './finer.js';
 import { FIRE } from './campfire.js';
+import { larchesAt, setLarches } from './larch.js';
 import { seasonFall, setFall, leavesStay } from './autumn.js';
 import { floraAt } from './flora.js';
 import { ballOf, castNear } from './nearcast.js';
@@ -373,7 +374,7 @@ export function treeMaterial(edge = null, smooth = false, taken = null) {
         #include <opaque_fragment>`);
     leafLight(sh); hazeOnce(sh, true);
   };
-  m.customProgramCacheKey = () => `dirtline-tree32${edge ? '-edge' : ''}${taken ? '-taken' : ''}`;
+  m.customProgramCacheKey = () => `dirtline-tree33${edge ? '-edge' : ''}${taken ? '-taken' : ''}`;
   return m;
 }
 
@@ -609,7 +610,7 @@ export class World {
     this.center = null; this.disposed = false; SOIL_U.value.fill(1); earthHue(0, EARTH_U.value); STONE_MAP.value = rockTexture(); unseen([]);
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
     this.dryMost = frame ? dryMost(frame.lat0, frame.lon0) : 1; const dryPines = frame && pinesAt(frame.lat0, frame.lon0, 0); this.openWoods = !!dryPines && dryPines.broad < 0.2;   // (by the map alone: the photos are asked for before the ground is here)
-    this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; MOOR_U.value.set(frame && !this.fun ? moorAt(frame.lat0, frame.lon0) : [1, 1, 1, 0]); EVER_U.value = frame && leavesStay(frame.lat0, frame.lon0) ? 1 : 0; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; this.fall = frame ? seasonFall(season, frame.lat0, frame.lon0) : null; setFall(this.fall); this.flora = frame ? floraAt(frame.lat0, frame.lon0, !!this.fall) : null; setBlooms(frame && !this.fall && season !== 'winter' ? bloomsAt(frame.lat0, frame.lon0) : []);
+    this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; MOOR_U.value.set(frame && !this.fun ? moorAt(frame.lat0, frame.lon0) : [1, 1, 1, 0]); EVER_U.value = frame && leavesStay(frame.lat0, frame.lon0) ? 1 : 0; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; this.fall = frame ? seasonFall(season, frame.lat0, frame.lon0) : null; setFall(this.fall); setLarches(frame && !this.fun ? larchesAt(frame.lat0, frame.lon0) : [0, 0, 0, 1]); this.flora = frame ? floraAt(frame.lat0, frame.lon0, !!this.fall) : null; setBlooms(frame && !this.fall && season !== 'winter' ? bloomsAt(frame.lat0, frame.lon0) : []);
     this.taken = { value: new THREE.Vector3() }; this.treeMat = treeMaterial(null, !!quality.post && quality.samples !== 0, quality.forest ? this.taken : null);
     this.ribbonMat = trailMaterial();
     this.featMat = wettenAs(jumpMaterial(), 'wood', 0, 'soil', EARTH); this.woodMat = timberLook();

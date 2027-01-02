@@ -33,7 +33,7 @@ export class Tally {
     const g = this.g; return (over && !this.falls ? G.CLEAN : 0) | ((g.need ? this.flown.size >= g.need : this.fast >= g.top) ? G.RIDE : 0) | (this.points >= g.style ? G.STYLE : 0);
   }
 }
-const pts = (n) => (n >= 1000 ? `${Math.floor(n / 1000)} ${String(n % 1000).padStart(3, '0')}` : String(n));
+const pts = (n) => Math.round(n).toLocaleString('en-US');   // (as every other count in the game)
 // What they are in words. speed: how the game writes km/h (or mph); c: a run that is on, or null
 export function goalWords(g, c = null, speed = (v) => `${Math.round(v)} km/h`) {
   const all = g.need === g.jumps.length;

@@ -54,6 +54,11 @@ needs. A trick that would have been landed counts; any other puts you into the a
 45° short"). Everyone who rides with you sees it and can land on it too. It stands for twenty minutes (`src/airbag.js`,
 `src/airbag-look.js`, checked in `tests/airbag.accuracy.test.js` and `tests/browser/bag.smoke.mjs`).
 
+**The way on**: the first button of the card after a run (O) leads to the next trail: one you have not ridden, near by, and as hard as suits the run you
+just had (a grade up after a clean silver, a grade down after crashes without a medal). With all of them ridden it names the medals you lack, and on a made-up map the
+next one, then a real mountain (`src/onward.js`, checked in `tests/onward.accuracy.test.js` and `tests/browser/goals.smoke.mjs`). The tutorial goes along with a first
+run: nothing in it asks you to leave the trail or to stop (`src/tutorial.js`, `tests/tutorial.accuracy.test.js`).
+
 **The coach**: after a timed run the result card names up to three places where your time went, what each cost and why: braked too early, came in too
 fast, rode the longer line, or stopped. It holds your run against the rider you raced, else your own best, else a run that takes gold. *Practise* puts you just
 before that place, rolling as fast as they were, with their ghost beside you and their line on the ground; only that stretch is timed, and the button (Z) gives
@@ -164,6 +169,10 @@ checked in `tests/cup.accuracy.test.js` and `tests/browser/cup.smoke.mjs`).
 line of another mountain. One qualifying run picks the 16 for the final out of 25; the slowest qualifier starts first, so after your run you sit in the hot seat
 and watch the rest come down. Points go to the same 24 rivals all season, who each have their strengths, and a podium at the end opens the next class. All of it
 is worked out on your device and saved with your progress (`src/season.js`, checked in `tests/season.accuracy.test.js` and `tests/browser/season.smoke.mjs`).
+
+**Larches** are the one conifer that turns: fresh green among the dark spruces in summer, gold in October (no two quite the same gold), bare in winter. They stand where
+they really grow, more of them the higher you ride: the inner Alps and most of all round Livigno, planted woods in Nagano, Wales and Scotland, the Kootenays and the
+Rockies' last trees. Far hillsides turn with them (`src/larch.js`, checked in `tests/larch.accuracy.test.js`).
 
 ## Race your real self
 

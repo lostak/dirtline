@@ -112,6 +112,7 @@ import { WAKE, easeTo, shelter, shown } from './slipstream.js';
 import { RUB, rub, rubbed } from './elbow.js';
 import { Line } from './trace.js';
 import { Plan, Field, FIELD, canRace, drawField, fieldRows, howMany, inOrder, lineOn, nth, whoReal, withReal, REAL } from './field.js';
+import { nextMap, nextTrail } from './onward.js';
 import { Overground, ofClip, ofGhost } from './overground.js';
 import { LINE_PX } from './slender.js';
 import { lightSward } from './sward.js';
@@ -421,6 +422,7 @@ addEventListener('keydown', (e) => {
   if (code === 'KeyE' && !e.repeat) promptKey();
   if (code === 'KeyZ') goAgain();
   if (code === 'KeyR') restartRun();
+  if (code === 'KeyO' && shownCard() && !$('resOn').classList.contains('hide')) $('resOn').click();
   if (code === 'Escape') { if (tmap.isOpen) toggleMap(); else if (openPanel) togglePanel(openPanel); else exitRide(); }
 });
 addEventListener('keyup', (e) => keys.delete(mine.game(e.code)));
@@ -1345,6 +1347,7 @@ function finishRun(res) {
     if (staged) { $('resKind').textContent = stages.over || !place ? stages.title() : `${stages.title()} · ${nth(place)} here`; if (stages.over) award(progress.enduro(stages.place().place, stages.e.riders.size)); stages.tick(true, false); }
     $('resGroup').innerHTML = staged ? stages.html() : grp || order ? together.standingsHtml(order) : ''; if (!staged) $('resGroup').innerHTML += crewHtml;
     $('resRace').classList.toggle('hide', !canRace(run.route) || !!run.daily || !!run.cup || !!run.season); $('resRace').textContent = staged ? 'Another enduro' : run.race && !grp ? 'Against the clock' : 'Race this trail';
+    onwardFrom(run, medal, grp || staged || dr || cr || sr || order);
     ride.lastGroup = grp ? routeKey(run.route) : null;
     showBoard(run);
     sound.chime(beat !== false);
@@ -1352,6 +1355,24 @@ function finishRun(res) {
   if (run.race) ride.raceOut = FIELD.LINGER;
   setTimeout(() => { if (ride && ride.run === run) { ride.run = null; $('runBox').classList.add('hide'); ghostModel.visible = false; } }, 3500);
 }
+// where to from here (src/onward.js): the next trail, or the next map, on the card's first button. Not after what has a way on of its own (led)
+const shownCard = () => !$('result').classList.contains('hide');
+let onward = null;
+function onwardFrom(run, medal, led) {
+  const el = $('resOn'), r = run.route; onward = null;
+  if (!led && !run.rival && r.kind === 'mtb' && !isDrawn(r.id)) {
+    const medalHere = (t) => progress.medalOf(trailId(t)), got = nextTrail(r, ride.listed.filter((t) => !isDrawn(t.id)), { medal, falls: run.chase ? run.chase.falls : run.crashed ? 1 : 0, ridden, medalOf: medalHere, same: (a, b) => routeKey(a) === routeKey(b) }), map = findFun(ride.place.id);
+    if (got && !(map && got.why === 'medal' && medal < 1)) onward = { trail: got.route, why: got.why };
+    if (map && (!got || got.why === 'medal')) {   // (every trail of a made-up map ridden: there are more of them, and then the real mountains)
+      const seen = new Set(String(settings.mapsDone || '').split(',').filter(Boolean)); if (!seen.has(map.id)) { seen.add(map.id); settings.mapsDone = [...seen].join(); saveSettings(); }
+      const to = nextMap(FUN, map.id, (m) => seen.has(m.id)) || { ...dailySpot(dayKey(), FEATURED), featured: true }; if (to.id) onward = { map: to };
+    }
+  }
+  el.classList.toggle('hide', !onward); if (!onward) return; $('resChallenge').classList.remove('go');
+  el.innerHTML = keyedHTML(onward.map ? `${onward.map.kind === 'fun' ? 'Next map' : 'Next, a real mountain'}: ${esc(onward.map.name)} <kbd>O</kbd>` : `${onward.why === 'new' ? 'Next' : `Go for ${medalHereName(onward.trail)}`}: ${difIcon(onward.trail.diff, onward.trail.diffEst)} ${esc(onward.trail.name)} <kbd>O</kbd>`);
+}
+const medalHereName = (t) => MEDAL_NAME[Math.min(3, progress.medalOf(trailId(t)) + 1)].toLowerCase();
+$('resOn').onclick = () => { const to = onward; if (!to || !ride) return; $('result').classList.add('hide'); adBreak(() => { if (!ride) return; if (to.map) { if (mode === 'ride') exitRide(); startRide({ ...to.map }); } else rideTrail(to.trail); }); };
 // Global leaderboard for the trail just finished: submit, then list the top riders with a Race button each.
 async function showBoard(run) {
   const el = $('resBoard'), r = run.route, [place, key] = boardOf(run), token = ride.token;
@@ -2412,7 +2433,7 @@ function frameBody(now, ms, dt) {
     if (dual && !(ride.count > 0)) dual.step(dt, true); if (dash && !(ride.count > 0) && !ride.hold) dash.step(dt);
     together.elbow(dt, now);
     if (rubV && bike.grounded && !bike.crashed) { bike.p.x += Math.cos(bike.yaw) * rubV * dt; bike.p.z -= Math.sin(bike.yaw) * rubV * dt; }   // (shoulder to shoulder: src/elbow.js)
-    if (tut && tut.tick(bike, inp)) { sound.chime(true); showTut(); }
+    if (tut && tut.tick(bike, inp, dt)) { sound.chime(true); showTut(); }
   }
   sawFrame(replay ? Math.max(dt, 1e-4) : still || ride.lift || ride.hold || ride.count > 0 ? dt : 0);
   // draw the bike between its last two physics steps (120 Hz), so 75/90/144 Hz screens get even motion
@@ -3300,7 +3321,7 @@ function judged(run, res) {
   $('resSub').textContent = m.total > had ? (had ? `Your best yet, by ${(m.total - had).toFixed(1)}` : 'Out of 100') : `Out of 100 · your best ${had.toFixed(1)}`;
   $('resMedal').innerHTML = k ? `<div class="medal m${k}">${medalDot(k)}<b>${MEDAL_NAME[k]}</b><small>${k < 3 ? `${MEDAL_NAME[k + 1]} is ${SHOW_MEDALS[names[k]]}` : 'Top medal'}</small></div>` : `<div class="medal m0"><b>No medal yet</b><small>Bronze is ${SHOW_MEDALS.bronze}</small></div>`;
   $('resParts').innerHTML = `<ol class="marks">${J.jumps.map((j) => `<li${j.mark === null || j.fell ? ' class="none"' : ''}><small>${j.label}</small><span>${j.fell ? 'Fall' : j.mark === null ? 'Left out' : esc(trickWords({ ...j.ev, gap: 0, drop: 0, hip: 0 }))}</span><b>${j.mark === null ? '–' : j.mark.toFixed(1)}</b></li>`).join('')}</ol><p class="marksum"><span>Jumps <b>${m.jumps.toFixed(1)}</b>/70</span><span>Variety <b>${m.variety.toFixed(1)}</b>/15</span><span>Flow <b>${m.flow.toFixed(1)}</b>/15</span></p><p class="muted">${advice(J)}</p>`;
-  $('result').classList.remove('sea'); for (const id of ['resCoach', 'resDaily', 'resGroup', 'resBoard']) $(id).innerHTML = ''; coached = null; for (const id of ['resChallenge', 'resRace', 'resDailyCal', 'resNext', 'resCup']) $(id).classList.add('hide'); $('resAgain').innerHTML = `${more ? 'Second run' : 'Ride it again'} <kbd>R</kbd>`;
+  $('result').classList.remove('sea'); for (const id of ['resCoach', 'resDaily', 'resGroup', 'resBoard']) $(id).innerHTML = ''; coached = null; for (const id of ['resChallenge', 'resRace', 'resDailyCal', 'resNext', 'resCup', 'resOn']) $(id).classList.add('hide'); $('resAgain').innerHTML = `${more ? 'Second run' : 'Ride it again'} <kbd>R</kbd>`;
   $('result').classList.remove('hide'); recorder.mark(recState()); ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice(), clip: recorder.clip(run.recFrom, recorder.t), company: company.clip(run.recFrom, recorder.t), daily: null };
   sound.chime(k > 0 || m.total > had); if (k > 1) together.sign.start('fist', 1); setTimeout(() => { if (ride && ride.run === run) { ride.run = null; $('runBox').classList.add('hide'); } }, 3500);
 }

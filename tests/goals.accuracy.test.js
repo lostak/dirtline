@@ -63,7 +63,7 @@ test('Whistler: every bike trail has its three, most of them ask for jumps, and 
 
 test('in words: what is asked, how far you are, in both units, and nothing that reads wrong', () => {
   const g = goalsOf(trail(), Array.from({ length: 7 }, (_, i) => table(-40 - i * 40)), () => 0), c = new Tally(g); c.flown = new Set([0, 1]); c.points = 350; const w = goalWords(g, c);
-  assert.deepEqual(w.map((x) => x.text), ['Top to bottom without a crash', 'Fly 6 of the 7 jumps', `${1050 - 0 > 999 ? '1 050' : ''} points of tricks`]); assert.deepEqual(w.map((x) => x.at), ['so far', '2/6', '350/1 050']);
+  assert.deepEqual(w.map((x) => x.text), ['Top to bottom without a crash', 'Fly 6 of the 7 jumps', '1,050 points of tricks']); assert.deepEqual(w.map((x) => x.at), ['so far', '2/6', '350/1,050']);
   const s = goalsOf(trail(), [], () => 0), mph = goalWords(s, null, (v) => `${Math.round(v / 1.609344)} mph`); assert.match(mph[1].text, /^Touch \d\d mph$/); assert.equal(goalWords(goalsOf(trail(), [1, 2, 3].map((i) => table(-60 * i)), () => 0))[1].text, 'Fly all 3 jumps');
   assert.equal((marksHtml(5).match(/class="on"/g) || []).length, 2); assert.match(marksHtml(5), /2 of 3 goals/);
 });

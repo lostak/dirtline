@@ -29,6 +29,7 @@
 <link rel="modulepreload" href="src/sent.js">
 <link rel="modulepreload" href="src/funmaps.js">
 <link rel="modulepreload" href="src/autumn.js">
+<link rel="modulepreload" href="src/larch.js">
 <link rel="modulepreload" href="src/flora.js">
 <link rel="modulepreload" href="src/winter.js">
 <link rel="modulepreload" href="src/deadwood.js">
@@ -48,6 +49,7 @@
 <link rel="modulepreload" href="src/grime.js">
 <link rel="modulepreload" href="src/field.js">
 <link rel="modulepreload" href="src/overground.js">
+<link rel="modulepreload" href="src/onward.js">
 <link rel="modulepreload" href="src/fields.js">
 <link rel="modulepreload" href="src/signs.js">
 <link rel="modulepreload" href="src/gate.js">
@@ -583,8 +585,8 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 #resGroup li:nth-child(1) .n{color:#ffd35c}
 @media (pointer:coarse){body.touch.is-result:not(#_) #touch{visibility:hidden}body.touch.is-result:not(#_) #touch *{transition:none}}   /* the thumbs' buttons lay over the card's own (and at once: fading out they still took the taps) */
 #resGroup .up{color:#7ddc8a}#resGroup .dn{color:#ff9a8a}#resGroup .gp{color:var(--dim);font-size:12px}
-#result.stage #resChallenge,#result.stage #resAgain,#result.stage #resRace{display:none}   /* between two stages the way on is the next one */
-#result .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}
+#result.stage #resOn,#result.stage #resChallenge,#result.stage #resAgain,#result.stage #resRace{display:none}   /* between two stages the way on is the next one */
+#result .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}#resOn{flex:1 1 100%;max-width:100%;flex-wrap:wrap;gap:4px 8px;padding-top:8px;padding-bottom:8px}#resOn .dif{outline:1.5px solid rgba(26,13,4,.55)}#resOn kbd{color:inherit;border-color:rgba(26,13,4,.45);background:rgba(26,13,4,.1)}   /* the way on comes first, on a line of its own, and a long name wraps */
 #result.sea #resMedal,#result.sea #resParts:empty{display:none}#result.sea .row{position:sticky;bottom:-22px;margin:10px -26px -22px;padding:10px 26px 16px;background:#181e1a}
 #count{position:absolute;inset:0;display:grid;place-items:center;font:800 140px "Barlow Condensed","Arial Narrow",sans-serif;text-shadow:0 6px 30px rgba(0,0,0,.6);pointer-events:none}
 
@@ -903,7 +905,7 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
   body.touch.bikegame #toast,body.touch.bikegame #groupBanner,body.touch.bikegame #stageBar{top:calc(160px + var(--sat))}
   body.touch #bikeBox{top:calc(56px + var(--sat));max-width:330px}body.touch.bikegame #runBox{top:calc(10px + var(--sat));min-width:0;padding:1px 12px}body.touch.bikegame #runBox>:not(#runTop){display:none}
   #result{top:calc(50% + (var(--sat) - var(--sab)) / 2);max-height:calc(100% - var(--sat) - var(--sab) - 16px);overflow:auto;padding:14px 22px}
-  #result:not(.stage):not(.sea){scroll-padding-bottom:100px}
+  #result:not(.stage):not(.sea){scroll-padding-bottom:140px}#result:not(.stage):not(.sea):has(#resOn:not(.hide)){width:min(540px,92vw)}#result:not(.stage):not(.sea) .row #resOn{flex:1 1 auto;padding-top:5px;padding-bottom:5px}
   body.touch #runInfo:not(:empty):has(~ #runGoals:not(:empty)){display:none}#result:not(.stage):not(.sea) .row{position:sticky;bottom:-14px;margin:8px -22px -14px;padding:8px 22px 10px;background:#181e1a;gap:6px}#result:not(.stage):not(.sea) .row .btn{min-height:36px;padding:0 12px;font-size:13px}
   #result h3{font-size:48px}#result.sea .row{bottom:-14px;margin:8px -22px -14px;padding:8px 22px 10px;flex-wrap:nowrap}#result.sea .row .btn{padding:0 11px;font-size:13px;white-space:nowrap;flex:0 0 auto}#result.sea #resCup{flex:1 0 auto}#result.sea #resCup span,#result.sea kbd{display:none}
   #result.stage .row{position:sticky;bottom:-14px;margin:8px -22px -14px;padding:8px 22px 10px;background:rgba(24,30,26,.94);flex-wrap:nowrap}#result.stage .row .btn{padding:0 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#result.stage .row .btn:not(#resNext){flex:0 0 auto}#result.stage kbd,#result.stage #resMedal{display:none}   /* the way on, without scrolling for it */
@@ -1203,7 +1205,7 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
   <div id="mini" class="glass"><canvas id="miniC" width="340" height="340"></canvas></div>
   <div id="toast" class="glass hide"></div>
   <div id="result" class="glass hide"><div class="rk" id="resKind">Finished</div><h3 id="resTime">0:00.00</h3><div id="resSub" class="muted"></div><div id="resMedal"></div><div id="resGoals"></div><div id="resParts"></div><div id="resCoach"></div><div id="resDaily"></div><div id="resGroup"></div><div id="resBoard"></div>
-    <div class="row"><button class="btn go hide" id="resNext"></button><button class="btn go hide" id="resCup"></button><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn hide" id="resRace">Race this trail</button><button class="btn" id="resReplay">Watch replay <kbd>V</kbd></button><button class="btn hide" id="resDailyCal">Calendar</button><button class="btn" id="resClose">Close</button></div></div>
+    <div class="row"><button class="btn go hide" id="resNext"></button><button class="btn go hide" id="resCup"></button><button class="btn go hide" id="resOn"></button><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn hide" id="resRace">Race this trail</button><button class="btn" id="resReplay">Watch replay <kbd>V</kbd></button><button class="btn hide" id="resDailyCal">Calendar</button><button class="btn" id="resClose">Close</button></div></div>
   <div id="count" class="hide"></div>
   <div id="peaks" aria-hidden="true"></div>
   <div id="tags"><div id="findZone"></div></div>

@@ -6,7 +6,7 @@ import { MAKES } from './padmenu.js';
 // [id, the usual key, what it does]. A replay, the garage and the map go by the same ones: F takes a photo there, R films
 export const ACTIONS = [
   ['pedal', 'KeyW', 'Pedal'], ['brake', 'KeyS', 'Brake'], ['left', 'KeyA', 'Steer left'], ['right', 'KeyD', 'Steer right'], ['hop', 'Space', 'Hop'], ['trick', 'KeyJ', 'Pump and tricks'],
-  ['sprint', 'ShiftLeft', 'Sprint'], ['tuck', 'KeyF', 'Tuck · photo in a replay'], ['again', 'KeyZ', 'Once more'], ['restart', 'KeyR', 'Restart run · film a replay'], ['lift', 'KeyE', 'Ride the lift'],
+  ['sprint', 'ShiftLeft', 'Sprint'], ['tuck', 'KeyF', 'Tuck · photo in a replay'], ['again', 'KeyZ', 'Once more'], ['restart', 'KeyR', 'Restart run · film a replay'], ['onward', 'KeyO', 'Next trail, after a run'], ['lift', 'KeyE', 'Ride the lift'],
   ['cam', 'KeyC', 'Camera'], ['replay', 'KeyV', 'Replay'], ['trails', 'KeyT', 'Trails and lifts'], ['map', 'KeyM', 'Trail map'], ['riders', 'KeyP', 'Riders'], ['me', 'KeyB', 'Rider progress'],
   ['hand', 'KeyG', 'Hand up'], ['mark', 'KeyX', 'Mark a jump'], ['ball', 'KeyQ', 'Snowball'], ['mute', 'KeyN', 'Microphone'],
 ];

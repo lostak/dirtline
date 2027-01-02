@@ -1,4 +1,5 @@
 // Loads and decodes map tiles off the main thread so the game never stutters while the world streams in.
+import { paintLarches } from './larch.js';
 import { paintAutumn, turningShare } from './autumn.js';
 import { greenAt, greenUp } from './greenup.js';
 import { findTrees, groundTint, canopyGrid, coverGrid, markCrowns, CROWNS, canopy as treeAt, outOfGloom } from './decode.js';
@@ -198,7 +199,8 @@ self.onmessage = async (e) => {
       tint = groundTint(px, N, N, Math.max(2, N >> 7));
       if (m.fall && m.at) {
         const [z, x, y] = m.at, box = [pxToLat(y * 256, z), pxToLat(y * 256 + 256, z), pxToLon(x * 256, z), pxToLon(x * 256 + 256, z)], mpp = 40075016.7 * Math.cos(box[0] * Math.PI / 180) / 2 ** z / N;
-        paintAutumn(px, N, m.fall, turningShare(m.fall, box, land || under || null, woodsPale, leaf || null), mpp, x * N, y * N, treeAt);
+        const turns = turningShare(m.fall, box, land || under || null, woodsPale, leaf || null);
+        paintAutumn(px, N, m.fall, turns, mpp, x * N, y * N, treeAt); paintLarches(px, N, box, land || under || null, turns, mpp, x * N, y * N, treeAt);
       }
       // (after all that read the photo for woods: green grass would pass for trees)
       if (m.at && !m.fun) { const k = greenAt(lat, pxToLon((m.at[1] + 0.5) * 256, m.at[0])); if (k) { greenUp(px, k); greenUp(cover, k, 3); greenUp(tint, k, 3); } }
