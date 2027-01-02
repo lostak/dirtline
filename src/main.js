@@ -573,7 +573,18 @@ function featuredHtml() {
   let i = 0; return `<div class="events">${dailyCard()}${cupHtml(weekOf(dayKey()))}${seasonHtml(seasonOf(), placeName)}</div><div class="areas" role="group" aria-label="Part of the world"><button data-area="" class="${area ? '' : 'on'}" aria-pressed="${!area}">All ${FEATURED.length}</button>${PARTS.map((a) => `<button data-area="${a.id}" class="${area === a.id ? 'on' : ''}" aria-pressed="${area === a.id}">${esc(a.name)}</button>`).join('')}</div>`
     + shownParts().map((a) => `<h4 class="area">${esc(a.name)}<small>${a.spots.length}</small></h4>${a.spots.map((p) => card(p, i++)).join('')}`).join('');
 }
+// a ride you did for real, from its file (src/realui.js, loaded when it is asked for)
+let realMod = null, real = null;
+const needReal = () => (realMod ||= import('./realui.js').then((M) => (real = new M.RealRides({ spots: FEATURED, toast: (t, ms) => (mode === 'ride' ? toast(t, ms) : toastPick(t)), fmtTime, fmtLen, fmtAlt, dif: difIcon, best: bestOf, fresh: () => { if (tab === 'rides') renderList(); }, go: (p) => { if (mode === 'ride') exitRide(); startRide(p); } }))).catch((e) => { realMod = null; throw e; }));
+const openReal = (files) => { if (files && files.length) needReal().then((R) => R.open(files)).catch(() => toast('That could not be opened. Try it again.')); };
+{
+  const inp = $('realFile'); if (isTouch) inp.removeAttribute('accept');   // (phones grey out files of a kind they do not know)
+  inp.onchange = () => { const f = [...inp.files]; inp.value = ''; openReal(f); };
+  const holds = (e) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files'); addEventListener('dragover', (e) => { if (holds(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  addEventListener('drop', (e) => { if (holds(e)) { e.preventDefault(); openReal(e.dataTransfer.files); } });
+}
 function renderList() {
+  if (tab === 'rides') { if (real) $('list').innerHTML = real.html(); else { $('list').innerHTML = ''; needReal().then(() => { if (tab === 'rides') renderList(); }, () => toast('That could not be loaded. Try it again.')); } return; }
   const l = currentList();
   $('list').innerHTML = tab === 'featured' ? featuredHtml() : l.length ? l.slice(0, 120).map(card).join('') : `<p class="muted" style="padding:12px">${tab === 'nearby' ? 'Zoom in on a mountain range to list the ski areas in view.' : 'Nothing found.'}</p>`;
 }
@@ -587,7 +598,8 @@ $('list').addEventListener('click', (e) => {
   if (e.target.closest('#dailyCal')) { openDaily(); return; }
   if (e.target.closest('#cupGo')) { rideCup(); return; } const sg = e.target.closest('[data-season]'); if (sg) { seasonGo(sg.dataset.season); return; }
   if (e.target.closest('#cupTab')) { openDaily(); const c = $('dailyBody').querySelector('.cup'); if (c) c.scrollIntoView({ block: 'start' }); return; }
-  const b = e.target.closest('.card'); if (!b) return;
+  if (e.target.closest('#realOpen')) { $('realFile').click(); return; } if (e.target.closest('#realForget')) { real.forget(); return; }
+  const b = e.target.closest('.card'); if (!b) return; if (b.dataset.ride) { real.ride(b.dataset.ride); return; }
   const p = currentList()[Number(b.dataset.i)];
   if (p && p.kind === 'fun') startRide(p);   // (there is nothing to see of it on the globe)
   else if (p && globe) globe.show(p);
@@ -861,7 +873,7 @@ async function startRide(p) {
   sw.check(4000);   // once the ride has settled: are the game's files still current?
   if (start.route) prepareRun(start.route, !!p.challenge || !!ride.seasonGo);
   if (!settings.tutDone) startTutorial();
-  together.start(p);
+  together.start(p); showReal(!at);
   ride.prevY = null;
   award(progress.place(cellOf(p.lat, p.lon)));
 }
@@ -983,7 +995,7 @@ function trailLog(kind = 'mtb') {
 }
 function renderProgress() {
   const el = $('trailProg');
-  if (!ride || trailTab === 'lift' || trailTab === 'path') { el.classList.add('hide'); return; }
+  if (!ride || trailTab === 'lift' || trailTab === 'path' || trailTab === 'real') { el.classList.add('hide'); return; }
   const { total, done } = trailLog(trailTab);
   el.classList.toggle('hide', !total);
   if (!total) return;
@@ -991,10 +1003,26 @@ function renderProgress() {
   el.innerHTML = `<div class="tpbar"><i style="width:${(100 * done / total).toFixed(1)}%"></i></div><span>${done === total ? `All ${total} ${noun} ridden here` : `${done} of ${total} ${noun} ridden here`}</span>`;
 }
 const heldBy = (r, best = null) => { const h = together.holder(crewKey(r), best && best.time); return h ? `<span class="pk held${h.you ? ' me' : ''}" title="Fastest among your friends">${h.you ? 'YOU' : esc(h.name).toUpperCase()} ${fmtTime(h.secs)}</span>` : ''; };   // which of your friends is fastest on it
+// the tab with your real ride: there when you came with one
+function showReal(open = false) {
+  const b = $('realTab'), on = !!(ride && ride.place.real); b.classList.toggle('hide', !on); if (!on) { if (trailTab === 'real') document.querySelector('#trailTabs button').click(); return; }
+  if (open) { b.click(); if (openPanel !== 'trails') togglePanel('trails'); }
+}
+function renderReal(el) {
+  const at = ride; if (!real) { needReal().then(() => { if (ride === at) renderTrails(); }, () => {}); return; }
+  if (!ride.listed.length && !ride.routes.length) { el.innerHTML = '<p class="muted" style="padding:10px">Loading trails from OpenStreetMap…</p>'; return; }
+  const f = real.found(ride); el.innerHTML = f ? `<p class="muted realsay">${esc(real.say(f))}</p>${real.rows(f)}` : '<p class="muted" style="padding:10px">That ride is no longer on this device.</p>';
+}
+function raceReal(b) {
+  const f = real.found(ride), high = (x, z) => world.ground(x, z), go = (r, run) => { if (run) ride.nextRival = real.rival(r, run, high); teleportToRoute(r); }; if (!f) return; togglePanel('trails');
+  if (b.dataset.real != null) { const x = f.on[Number(b.dataset.real)]; go(x.route, x.best); return; }
+  const i = Number(b.dataset.off), x = real.build(f, i, maker.o.at(), ride.frame); if (x.why) { toast(wordsIn(x.why, settings.units === 'imperial'), 5000); return; }
+  sketches.add(x.t); account.sync(false); layDrawn(x.t.code, (r) => go(r, real.timed(f, i, r)));
+}
 function renderTrails() {
   if (!ride || openPanel !== 'trails') return;
   const el = $('trailList');
-  renderProgress();
+  renderProgress(); $('trails').classList.toggle('real', trailTab === 'real'); if (trailTab === 'real') { renderReal(el); return; }
   if (trailTab === 'lift') {
     const lifts = (ride.lifts || []).filter((l) => l.rideable);
     el.innerHTML = lifts.length ? lifts.map((l, i) => `<button class="trow" data-lift="${i}"><span class="dif lift"></span><span class="nm">${esc(l.name)}</span><span class="mt">${fmtLen(l.len)}</span></button>`).join('') : '<p class="muted" style="padding:10px">No bike-friendly lifts mapped here.</p>';
@@ -1014,7 +1042,7 @@ function renderTrails() {
   }).join('') : trailQ ? `<p class="muted" style="padding:10px">No trail here matches “${esc(trailQ)}”.</p>` : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within ${inUnits(5000, 'km', settings.units === 'imperial')}. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`);
 }
 $('trailList').addEventListener('click', (e) => {
-  const b = e.target.closest('.trow'); if (!b || !ride) return;
+  const b = e.target.closest('.trow'); if (!b || !ride) return; if (b.dataset.real != null || b.dataset.off != null) { raceReal(b); return; }
   if (b.dataset.lift != null) { const l = ride.lifts.filter((x) => x.rideable)[Number(b.dataset.lift)]; togglePanel('trails'); goToLift(l); return; }
   const from = b.dataset.offer && ride.offers.find((o) => o.t.id === b.dataset.offer); if (from) { togglePanel('trails'); layDrawn(from.t.code, (r) => rideTrail(r)); return; }
   const r = ride.listed[Number(b.dataset.r)];
@@ -1139,7 +1167,7 @@ function prepareRun(r, countdown) {
   $('result').classList.add('hide');
   $('runBox').classList.remove('hide');
   $('runTime').textContent = '0:00.00';
-  const held = together.holder(crewKey(r), run.best || null), info = (rec) => `${run.daily ? `<b class="dly">DAILY #${dailyNumber(run.daily)}${run.late ? ' · PRACTICE' : ''}</b> ` : run.cup ? `<b class="dly">CUP ${run.cup.i + 1} OF ${CUP.STAGES}</b> ` : run.season ? `<b class="dly">${run.season.run === 'q' ? 'QUALIFYING' : 'FINAL'}</b> ` : ''}${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${stages.at(r) ? ` · stage ${stages.e.i + 1} of ${stages.e.stages.length}` : run.race && !grp ? ` · race of ${run.race.length + 1}` : run.rival ? run.season ? '' : ` · beat ${run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${held && !held.you && !run.rival && !run.race ? ` · ${esc(held.name)} ${fmtTime(held.secs)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
+  const held = together.holder(crewKey(r), run.best || null), info = (rec) => `${run.daily ? `<b class="dly">DAILY #${dailyNumber(run.daily)}${run.late ? ' · PRACTICE' : ''}</b> ` : run.cup ? `<b class="dly">CUP ${run.cup.i + 1} OF ${CUP.STAGES}</b> ` : run.season ? `<b class="dly">${run.season.run === 'q' ? 'QUALIFYING' : 'FINAL'}</b> ` : ''}${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${stages.at(r) ? ` · stage ${stages.e.i + 1} of ${stages.e.stages.length}` : run.race && !grp ? ` · race of ${run.race.length + 1}` : run.rival ? run.season ? '' : ` · beat ${run.rival.real ? 'your real self ' : run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${held && !held.you && !run.rival && !run.race ? ` · ${esc(held.name)} ${fmtTime(held.secs)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
   $('runInfo').innerHTML = info(null);
   if (run.judge) { $('runInfo').innerHTML = `${SHOW.NAME} · ${run.judge.jumps.length} jumps, a trick off each · gold is ${SHOW_MEDALS.gold}`; $('runMedals').innerHTML = ''; $('runTime').textContent = '0.0'; } else renderRunMedals(run);
   run.goalTold = 0; chaseGoals(run);
@@ -1274,9 +1302,9 @@ function finishRun(res) {
     const beat = run.rival && !run.season ? run.t < run.rival.time : null;
     if (run.route.kind === 'mtb' && !stages.on) { const ref = lieOn(run.route).ref, p = learn(+settings.pace || 0, run.t, ref); if (p) { settings.pace = String(p); saveSettings(); } }   // (how you ride: for a fair start on trails you don't know)
     const first = r.best && !r.prev, log = first ? trailLog(run.route.kind) : null;
-    $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : run.daily ? (r.best ? 'Daily trail · new best' : 'Daily trail') : first ? 'New trail ridden' : r.best ? 'New best' : 'Finished';
+    $('resKind').textContent = beat !== null && run.rival.real ? (beat ? 'You beat your real self' : 'Your real self was faster') : beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : run.daily ? (r.best ? 'Daily trail · new best' : 'Daily trail') : first ? 'New trail ridden' : r.best ? 'New best' : 'Finished';
     $('resTime').textContent = fmtTime(run.t); $('resAgain').innerHTML = keyedHTML('Ride it again <kbd>R</kbd>'); $('resChallenge').classList.remove('hide');
-    $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival && !run.season ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}${log && log.total ? `<br>${log.done} of ${log.total} ${run.route.kind === 'run' ? 'ski runs' : 'trails'} ridden here` : ''}`;
+    $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival && !run.season ? ` · ${run.rival.real ? 'your real' : 'their'} time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}${log && log.total ? `<br>${log.done} of ${log.total} ${run.route.kind === 'run' ? 'ski runs' : 'trails'} ridden here` : ''}`;
     $('result').classList.remove('hide');
     recorder.mark(recState());
     ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice(), clip: recorder.clip(run.recFrom, recorder.t), company: company.clip(run.recFrom, recorder.t), daily: run.daily || null, cup: run.cup, season: run.season };

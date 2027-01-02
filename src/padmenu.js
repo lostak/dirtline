@@ -46,6 +46,7 @@ export class PadMenu {
     if ((p.LB || p.RB) && this.h.now()) { const M = MENU.MAIN.filter((k) => this.h.has(k)), i = M.indexOf(this.h.now()); this.h.panel(M[(i + (p.RB ? 1 : M.length - 1)) % M.length]); this.at = null; this.last = null; this.light(); return true; }
     // something has opened over what there was: on into it
     const hm = this.card ? this.h.card() : this.h.home(); if (hm !== this.hm && hm) { const first = this.hm === undefined; if (first || !this.mark || this.light(true)) this.hm = hm; }
+    if (this.mark && !this.mark.isConnected) { const e = this.lit(); if (e) this.to(e); }   // (its list was drawn afresh)
     const map = this.h.map(); if (map) this.roam(map, gp, p, dt);
     if (w) { if (!this.way || this.way[0] !== w[0] || this.way[1] !== w[1]) { this.go(w); this.next = now + MENU.FIRST; } else if (now >= this.next) { this.go(w); this.next = now + MENU.AGAIN; } } this.way = w;
     if (p.A) { const e = this.lit(); if (!e) this.light(); else if (/^(text|search|)$/.test(e.type ?? '-') && /INPUT|TEXTAREA/.test(e.tagName)) e.focus(); else { this.last = { ...rect(e), g: this.group(e) }; e.click(); } }

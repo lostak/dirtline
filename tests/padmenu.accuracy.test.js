@@ -40,6 +40,9 @@ test('a menu has the sticks and buttons to itself, and what closed it is not a h
   r.set(BTN.RT); r.set(BTN.B); assert.equal(r.run(64), true); assert.deepEqual(r.take(), ['back']); r.set(BTN.B, 0); assert.equal(r.run(32), false, 'riding, with the pedal down');
   r.set(BTN.RT, 0); r.st.card = true; r.set(BTN.MENU); r.run(32); assert.deepEqual(r.take(), []); assert.equal(r.m.active, true, 'the result has the buttons'); r.set(BTN.MENU, 0); r.run(32); r.set(BTN.MENU); r.run(32); r.set(BTN.MENU, 0); r.run(32); assert.equal(r.m.active, false); r.set(BTN.MENU); r.run(32); r.st.card = false; r.run(32); assert.equal(r.m.active, false, 'the card is gone');
 });
+test('a list that is drawn afresh has its light back with the next picture, without a press', () => {
+  const r = rig({ open: true }); r.run(32); const lit = []; r.m.to = (e) => { lit.push(e); r.m.mark = e; }; const row = { isConnected: true }; r.m.lit = () => row; r.m.mark = { isConnected: false, classList: { remove() {} } }; r.run(16); assert.deepEqual(lit, [row]); r.run(64); assert.equal(lit.length, 1); assert.deepEqual(r.take(), []);
+});
 test('in a replay: pause, photo, film, skip, and back', () => { const r = rig({ replay: true }); for (const [b, k] of [[BTN.A, 'hop'], [BTN.X, 'tuck'], [BTN.MENU, 'restart'], [BTN.B, 'back'], [BTN.RIGHT, 'seek 1'], [BTN.LEFT, 'seek -1']]) { r.set(b); r.run(48); r.set(b, 0); r.run(48); assert.deepEqual(r.take(), [k]); } });
 
 test('looking round: where the stick points, either way round and right behind you; let go, and the trail is ahead again within a second', () => {

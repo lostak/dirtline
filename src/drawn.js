@@ -79,8 +79,8 @@ export const SAYS = {
 
 // ---- the code ----
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', BACK = new Map([...B64].map((c, i) => [c, i]));
-const toText = (b) => { let s = ''; for (let i = 0; i < b.length; i += 3) { const v = b[i] << 16 | (b[i + 1] || 0) << 8 | (b[i + 2] || 0); s += B64[v >> 18] + B64[v >> 12 & 63] + (i + 1 < b.length ? B64[v >> 6 & 63] : '') + (i + 2 < b.length ? B64[v & 63] : ''); } return s; };
-const toBytes = (s) => { const out = []; for (let i = 0; i < s.length; i += 4) { const q = [0, 1, 2, 3].map((k) => (i + k < s.length ? BACK.get(s[i + k]) : 0)), n = Math.min(4, s.length - i); if (n === 1 || q.some((v) => v === undefined)) return null; const v = q[0] << 18 | q[1] << 12 | q[2] << 6 | q[3]; out.push(v >> 16); if (n > 2) out.push(v >> 8 & 255); if (n > 3) out.push(v & 255); } return out; };
+export const toText = (b) => { let s = ''; for (let i = 0; i < b.length; i += 3) { const v = b[i] << 16 | (b[i + 1] || 0) << 8 | (b[i + 2] || 0); s += B64[v >> 18] + B64[v >> 12 & 63] + (i + 1 < b.length ? B64[v >> 6 & 63] : '') + (i + 2 < b.length ? B64[v & 63] : ''); } return s; };
+export const toBytes = (s) => { const out = []; for (let i = 0; i < s.length; i += 4) { const q = [0, 1, 2, 3].map((k) => (i + k < s.length ? BACK.get(s[i + k]) : 0)), n = Math.min(4, s.length - i); if (n === 1 || q.some((v) => v === undefined)) return null; const v = q[0] << 18 | q[1] << 12 | q[2] << 6 | q[3]; out.push(v >> 16); if (n > 2) out.push(v >> 8 & 255); if (n > 3) out.push(v & 255); } return out; };
 // a name as it may be shown: no signs that do something, and not longer than there is room for
 export const nameOf = (s) => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').replace(/[\p{C}<>&"`]/gu, '').replace(/ +/g, ' ').trim().slice(0, DRAWN.NAME).trim() || 'My trail';
 // { name, style: 0..3, grade: 0..3, pts: [{ lat, lon }] from the top, pieces: what you put on it, if that is its style } -> text for a link

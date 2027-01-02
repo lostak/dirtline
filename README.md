@@ -165,6 +165,14 @@ line of another mountain. One qualifying run picks the 16 for the final out of 2
 and watch the rest come down. Points go to the same 24 rivals all season, who each have their strengths, and a podium at the end opens the next class. All of it
 is worked out on your device and saved with your progress (`src/season.js`, checked in `tests/season.accuracy.test.js` and `tests/browser/season.smoke.mjs`).
 
+## Race your real self
+
+**Your rides** (beside the globe) opens the file of a ride you did for real: GPX, TCX or FIT, from Strava, a watch or a bike computer, chosen or dropped on
+the page. The game goes to that mountain and lists the trails you rode, with your real time on each (the time you stood is taken off), and your own ride is
+there to race. A way down that is on no map can be built as a trail. The file never leaves the device: its ways down are kept in the browser, twelve
+rides at most. What is read and how the times are found: `src/realride.js`, on the screen `src/realui.js`, checked in `tests/realride.accuracy.test.js`
+and `tests/browser/real.smoke.mjs`.
+
 ## Draw your own trail
 
 **Draw a trail** (on the trail map, and over the Trails list) turns a line drawn down any mountain with a finger or the mouse
