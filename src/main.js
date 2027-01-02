@@ -112,6 +112,7 @@ import { WAKE, easeTo, shelter, shown } from './slipstream.js';
 import { RUB, rub, rubbed } from './elbow.js';
 import { Line } from './trace.js';
 import { Plan, Field, FIELD, canRace, drawField, fieldRows, howMany, inOrder, lineOn, nth, whoReal, withReal, REAL } from './field.js';
+import { Overground, ofClip, ofGhost } from './overground.js';
 import { LINE_PX } from './slender.js';
 import { lightSward } from './sward.js';
 import { Strew } from './strew.js';
@@ -1019,7 +1020,7 @@ function renderReal(el) {
 async function useReal(b) {
   const now = ride, high = (x, z) => world.ground(x, z), x = real.found(ride).on[Number(b.dataset.send ?? b.dataset.see)], v = b.dataset.send != null ? real.sent(x, high) : real.rival(x.route, x.best, high), lr = ride.lastRun; await world.groundLine(v.ghost).catch(() => {}); if (ride !== now || replay) return;
   if (b.dataset.send != null) { sendChallenge(v); return; } if (openPanel === 'trails') togglePanel('trails');
-  try { showRun(x.route, { ghost: v.ghost, secs: v.time, who: { name: v.name, ...readLook(lookCode(kitIds())) } }, lr && lr.route === x.route && lr.clip && lr.clip.length > 1 ? lr : null); } catch { toast('That ride can\'t be shown here.'); }
+  try { showRun(x.route, { ghost: v.ghost, secs: v.time, flat: true, who: { name: v.name, ...readLook(lookCode(kitIds())) } }, lr && lr.route === x.route && lr.clip && lr.clip.length > 1 ? lr : null); } catch { toast('That ride can\'t be shown here.'); }
 }
 function raceReal(b) {
   const f = real.found(ride), high = (x, z) => world.ground(x, z), go = (r, run) => { if (run) { ride.nextRival = real.rival(r, run, high); world.groundLine(ride.nextRival.ghost).catch(() => {}); } teleportToRoute(r); }; if (!f) return; togglePanel('trails');
@@ -1168,7 +1169,7 @@ function prepareRun(r, countdown) {
   run.ownLine = run.ghostData = (mine || {}).ghost || null; run.ghostLook = (mine || {}).look || '';
   if (ride.place.challenge && (ride.place.trail === r.id || ride.place.trail === r.name)) { run.rival = ride.place.challenge; }
   if (ride.nextRival && ride.nextRival.route === r) { run.rival = ride.nextRival; ride.nextRival = null; }
-  if (run.season) { const b = run.season.beat; run.rival = b ? { ghost: ghostOn(r, b.time, b.id), time: b.time, name: b.name } : null; if (b) world.groundLine(run.rival.ghost).catch(() => {}); run.ghostData = null; }
+  if (run.season) { const b = run.season.beat; run.rival = b ? { ghost: ghostOn(r, b.time, b.id), time: b.time, name: b.name, flat: true } : null; if (b) world.groundLine(run.rival.ghost).catch(() => {}); run.ghostData = null; }
   run.splits = new Splits(r); run.against = againstOf(run, mine); showSplit(null); if (countdown && !run.against) setTimeout(() => { if (ride && ride.run === run) run.against ||= goldOf(run); }, 1200);   // (in the quiet of the countdown)
   dressGhost(run.rival ? lookCode(run.rival.look || run.rival.ghost.look) : run.ghostLook);
   judgeRun(run, r); ride.run = run;
@@ -1388,11 +1389,14 @@ async function watchRun(r, row, b, own = false) {
   } catch { toast(`${row.rider}'s run can't be watched: its line wasn't kept.`); } finally { b.disabled = false; }
 }
 // somebody's line in the replay, beside your own run of that trail if there is one (mine)
-function showRun(r, { ghost: g, secs, who }, mine) {
+// (flat: its heights are only the ground's, and it has to go over what is built on the trail: src/overground.js)
+const landOf = () => { const w = world; return { high: (x, z) => w.height(x, z), here: (x, z) => w.terrain.has(x, z) }; };
+function showRun(r, { ghost: g, secs, who, flat = false }, mine) {
   const o = beside({ ghost: g, time: secs, who }, mine, (x, z) => world.height(x, z)); if (!o) throw new Error('no line');
   const M = mine && metres(r), A = mine && readLine(M, g, WATCH.EVERY, WATCH.FIRST), B = A && readLine(M, mine.ghost, 0.1, 0.1), ahead = (d, name, is) => `${name} ${is} ${Math.abs(d).toFixed(1)} s ${d >= 0 ? 'ahead' : 'behind'}`;
-  openReplay({ watch: true, ...o, run: { route: r, get time() { return mine && replay && !replay.who ? mine.time : secs; } }, label: mine ? `${who.name} ${fmtTime(secs)} · you ${fmtTime(mine.time)}` : `${who.name} · ${fmtTime(secs)}`,
+  openReplay({ watch: true, ...o, kind: flat ? 'Your real ride' : '', run: { route: r, get time() { return mine && replay && !replay.who ? mine.time : secs; } }, label: mine ? `${who.name} ${fmtTime(secs)} · you ${fmtTime(mine.time)}` : `${who.name} · ${fmtTime(secs)}`,
     gap: B ? (t, theirs) => { const d = apartAt(A, B, t, COACH.GRID); return d == null ? '' : theirs ? ahead(d, who.name, 'is') : ahead(-d, 'You', 'are'); } : null });
+  if (flat && replay) { replay.over = new Overground(ofClip(o.company[0].clip), landOf()); }
   if (replay && replay.waits) toast('Loading the trail…', WATCH.WAIT);
 }
 // ---------- trails somebody drew (src/drawn.js, src/maker.js) ----------
@@ -1911,7 +1915,7 @@ function openReplay(ofRun) {
   needFilm(); document.querySelectorAll('#touch .on').forEach((b) => b.classList.remove('on')); $('knob').style.transform = '';
   for (const id of ['result', 'hud', 'touch', 'tut', 'count']) $(id).classList.add('hide');
   ghostModel.visible = false; tracks.lift(); lineAhead.hide();
-  $('rpKind').textContent = seen ? 'Leaderboard run' : run ? 'Run replay' : 'Instant replay';
+  $('rpKind').textContent = seen ? seen.kind || 'Leaderboard run' : run ? 'Run replay' : 'Instant replay';
   $('rpLabel').textContent = seen ? seen.label : run ? `${run.route.name || 'Trail'} · ${fmtTime(run.time)}` : `${ride.place.name} · last ${Math.max(1, Math.round(clip.duration))} s`;
   replay.marks = marksOf({ marks: [...clip.marks, ...replay.company.flatMap((c) => c.marks.filter((m) => m.t >= 0 && m.t <= clip.duration + 0.1))] }); replay.going = null; replayAt();
   $('rpWho').innerHTML = replay.company.length && !replay.solo ? [{ id: '', name: 'You', color: settings.jersey }, ...replay.company.map((c) => ({ id: c.id, name: c.who.name, color: c.who.jersey }))].map((w) => `<button data-who="${esc(w.id)}" title="${w.id ? `Follow ${esc(w.name)}` : 'Follow yourself'}"><i style="background:${COLORS.jersey[w.color] || '#1f6feb'}"></i>${esc(w.name)}</button>`).join('') : '';
@@ -1941,7 +1945,7 @@ function replayToggle() { if (replay) { replay.player.toggle(); renderReplay(); 
 function replaySeek(t) { if (!replay) return; replay.player.seek(t); replayAt(); renderReplay(); }
 // where you and everyone with you were at the replay's moment. on: whom it follows, with their clip and the time in it: you, unless you chose one of them and they were there
 function replayAt() {
-  const r = replay, t = r.player.t; r.f = r.clip.sample(t); r.past = [];
+  const r = replay, t = r.player.t; if (r.over) r.over.near(t, 5); r.f = r.clip.sample(t); r.past = [];
   for (const c of r.company) { const f = c.at(t); if (f) r.past.push({ id: c.id, who: c.who, f, clip: c.clip, t: t - c.off, me: c.id === r.who, away: Math.hypot(f.x - r.f.x, f.z - r.f.z) }); }
   r.on = r.past.find((p) => p.me) || { id: null, f: r.f, clip: r.clip, t, who: null };
 }
@@ -1981,7 +1985,7 @@ const replayMarkNow = (r) => markAt({ marks: r.on && r.on.id ? r.company.find((c
 function renderReplay() {
   const r = replay; if (!r) return;
   const P = r.player, b = $('rpPlay');
-  if (r.seen && r.seen.gap) { const text = r.seen.gap(P.t, !!r.who) || 'Leaderboard run'; if ($('rpKind').textContent !== text) $('rpKind').textContent = text; }
+  if (r.seen && r.seen.gap) { const text = r.seen.gap(P.t, !!r.who) || r.seen.kind || 'Leaderboard run'; if ($('rpKind').textContent !== text) $('rpKind').textContent = text; }
   b.classList.toggle('playing', P.playing); b.setAttribute('aria-label', P.playing ? 'Pause' : 'Play');
   if (!r.scrub) $('rpSeek').value = P.t;
   $('rpTime').textContent = `${fmtClock(P.t)} / ${fmtClock(P.duration)}`;
@@ -2605,7 +2609,7 @@ function riderFrame(dt, now, still = false) {
   // ghost
   const rides = still ? null : riding();
   if (still) { /* waits with you */ } else if (rides) {
-    const { line, every, t } = rides, g = ghostAt(line, t, every);
+    const { line, every, t } = rides; if (rides.of.rival && rides.of.rival.flat) { const R = rides.of.rival; (R.over ||= new Overground(ofGhost(R.ghost, every), landOf())).near(t); } const g = ghostAt(line, t, every);
     ghostModel.visible = !!g && !g.done;
     if (g) {   // it rides its line: nose up and down with it, leaning into the turns, pedalling where that took pedalling (src/legs.js)
       const m = ghostMotion(line, t, every, ghostAt), u = ghostModel.userData; if (u.run !== rides.of) { u.run = rides.of; u.legs = new Legs(); u.eye = new Pedalling(); u.posture = new Posture(); u.wheel = 0; }
@@ -3438,7 +3442,7 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   const [lat, lon] = qs.get('at').split(',').map(Number);
   const f = findFeatured(qs.get('s') || '') || findFun(qs.get('s') || '');
   const g = qs.get('g') ? decodeGhost(qs.get('g')) : null;
-  const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0, look: readLook(qs.get('gl')), name: ((n) => (qs.get('gr') === '1' ? `${n || 'A rider'}'s real ride` : n))(NAME_RE.test(qs.get('gw') || '') ? cleanName(qs.get('gw'), 'A rider') : '') } : null;
+  const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0, look: readLook(qs.get('gl')), name: ((n) => (qs.get('gr') === '1' ? `${n || 'A rider'}'s real ride` : n))(NAME_RE.test(qs.get('gw') || '') ? cleanName(qs.get('gw'), 'A rider') : ''), flat: qs.get('gr') === '1' } : null;
   const stand = standOf(tabs('dirtline:stand'), location.search); tabs('dirtline:stand', null);   // (the page opened anew for its graphics: where you were)
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(stand ? { at: stand.at } : {}), ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, cup: /^\d{4}-\d\d-\d\d$/.test(qs.get('w') || '') ? qs.get('w') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined }).then(() => { if (stand && stand.lower && ride && mode === 'ride') toast(`Graphics are on ${stand.lower === 'low' ? 'Low' : 'Medium'} now, because they stopped twice. You can change that in Settings.`, 7000); });
   else showPicker();
