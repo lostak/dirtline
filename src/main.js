@@ -1139,8 +1139,8 @@ function riding() {
 }
 function setRace(run, grp, countdown) {
   field.clear(); run.race = null; showPlace(null); $('runBox').classList.remove('racing'); const r = run.route, g = grp && together.crew && together.crew.group, st = countdown && stages.at(r) ? stages : null, f = grp ? g && g.key === grp.key && g.field : st ? st.field : countdown && (settings.race === '1' || settings.race === '3') && !run.daily && !run.cup && !run.rival ? { n: howMany(r, 1, settings.race === '3'), ...lieOn(r), seed: Math.random().toString(36).slice(2, 12) } : null;
-  if (!f || !canRace(r) || !(f.ref > 5)) return;
-  run.race = drawField({ ...f, best: grp || (st && st.crewed) ? 0 : run.best, kits: CROWD.KITS.length, stage: st ? st.e.i : null }); field.meet(r, run.race, fallsAs(f.lie || lieOn(r).lie, r.len)); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
+  if (!f || !canRace(r) || !(f.ref > 5)) { world.signs.pack(null); return; }
+  run.race = drawField({ ...f, best: grp || (st && st.crewed) ? 0 : run.best, kits: CROWD.KITS.length, stage: st ? st.e.i : null }); field.meet(r, run.race, fallsAs(f.lie || lieOn(r).lie, r.len)); world.signs.pack(run.race.length >= FIELD.MASS.FROM ? r : null); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
 }
 // a fair start (src/fair.js): your gate drops as much later as you are quicker. How much is known once everybody has said how they ride
 function fairGate() {
