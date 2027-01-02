@@ -36,7 +36,11 @@ const MASS = 95;          // rider + bike, kg
 const WHEELBASE = 1.18;
 const HOLD = 0.6;           // of its weight, times the grip: how hard a rider holds the bike who would roll backwards
 export const WHEEL_R = 0.37;
-export const TUNING = { assist: 1, autoLevel: 1 };
+export const TUNING = { assist: 1, autoLevel: 1, hand: 1 };
+// How you like your bars (Settings, Steering): how fast they come round to where you push, and how much of a small push on a pad or a stick they take.
+// Held all the way they turn as far whichever you choose, so every corner can be ridden with each of them
+export const HANDS = { calm: [0.6, 1.5], mid: [1, 1], quick: [1.6, 0.72] };
+export const handed = (steer, kind) => { const e = (HANDS[kind] || HANDS.mid)[1]; return e === 1 ? steer : Math.sign(steer) * Math.abs(steer) ** e; };
 // Out of speed on a climb, a take-off ramp say, you push the bike up it at a walk: V m/s, reached at so many m/s² per m/s short of it.
 export const WALK = { V: 1.2, PUSH: 5 };
 // Trail assist: how fast it turns you onto the trail's way (1/s of the angle), how soon it takes hold and lets go (1/s), and between
@@ -233,7 +237,7 @@ function groundStep(world, b, inp, dt, ev) {
   b.aLong = (u - u0) / dt + G * f.y;                       // tyre force only (not gravity): brake dive, pedal squat
 
   // --- steering (kinematic bicycle, limited by tyre grip) ---
-  b.steer += (inp.steer - b.steer) * Math.min(1, dt * 7 * K.quick);
+  b.steer += (inp.steer - b.steer) * Math.min(1, dt * 7 * K.quick * TUNING.hand);
   const spd = Math.abs(u);
   const maxDelta = K.turn * (0.6 - 0.48 * clamp(spd / 15, 0, 1)) * (1 - (1 - MANUAL.STEER) * front);
   let yawRate = (u * Math.tan(b.steer * maxDelta)) / WHEELBASE;   // right-positive

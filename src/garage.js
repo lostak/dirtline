@@ -14,6 +14,7 @@ import { ink, PRINT, CUT } from './cloth.js';
 import { YOU, PARTS, person, withPart } from './person.js';
 import { bikeCards } from './bikes.js';
 import { say } from './controls.js';
+import { mine } from './ownkeys.js';
 import { indoors } from './skylight.js';
 import { POSES, HEADING, OPEN_YAW, poseById, poseXform, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from './photomode.js';
 import { GEAR, GEAR_KINDS, ACH, gearItem, PRESET_N } from './progress.js';
@@ -599,9 +600,9 @@ export class Garage {
       if (e.code === 'Escape') { if (this.shotUrl) this.closeShot(); else if (this.photo) this.exitPhoto(); else this.close(); return; }
       if (this.photo) return;
       if (e.code === 'PageDown' || e.code === 'PageUp') { e.preventDefault(); this.step(e.code === 'PageDown' ? 1 : -1); return; }
-      if (WALK_KEYS.has(e.code)) { this.keys.add(e.code); this.glide = null; e.preventDefault(); }
+      const code = mine.game(e.code); if (WALK_KEYS.has(code)) { this.keys.add(code); this.glide = null; e.preventDefault(); }
     }, true);
-    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('keyup', (e) => this.keys.delete(mine.game(e.code)));
     addEventListener('blur', () => this.keys.clear());
     addEventListener('resize', () => { if (this.isOpen()) this.resize(); });
     this.root.querySelector('#gPhoto')?.addEventListener('click', () => this.enterPhoto());

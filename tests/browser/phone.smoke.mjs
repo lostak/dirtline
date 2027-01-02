@@ -257,8 +257,8 @@ async function checkPanel(page, view, ins, id, desk, how) {
   ok(!fit.over || fit.scrolls, view, `#${id} panel`, 'content is taller than the panel and does not scroll');
   const here = await reach(page, view, '#' + id);
   // list rows (trails, achievements, riders) depend on where you stand: compared by count of the rest
-  // (steering by tilt: a desktop has nothing to turn, so that one row is a phone's own)
-  const fixed = (l) => l.filter((c) => !/^button\.(trow|sw|rx)\b/.test(c.name) && !/data-set="tilt"/.test(c.sel || '')).map((c) => c.name);
+  // (steering by tilt: a desktop has nothing to turn, so that one row is a phone's own; and so is which thumb the pad is under, as which key does what is a keyboard's: tests/browser/keys.smoke.mjs tries both)
+  const fixed = (l) => l.filter((c) => !/^button\.(trow|sw|rx)\b/.test(c.name) && !/data-set="(tilt|hand)"/.test(c.sel || '') && c.name !== '#keysOwn').map((c) => c.name);
   if (desk) ok(same(fixed(here), fixed(desk)), view, `#${id} controls`, `desktop ${JSON.stringify(fixed(desk))} vs ${JSON.stringify(fixed(here))}`);
   await page.evaluate((id) => { const b = document.querySelector(`#${id} .body`); if (b) b.scrollTop = 0; }, id);
   await press(page, `#${id} [data-close]`, how);
@@ -304,7 +304,7 @@ try {
   const src = await readFile(ROOT + 'src/main.js', 'utf8');
   const KEY = /^(Key[A-Z]|Digit\d|Arrow\w+|Space|Shift\w*|Control\w*|Alt\w*|Escape|Enter|Tab|Backspace|F\d+)$/;
   const hot = new Set();
-  for (const m of src.matchAll(/(?:e\.code === |keys\.has\(|\bk\()'(\w+)'/g)) if (KEY.test(m[1])) hot.add(m[1]);
+  for (const m of src.matchAll(/(?:\bcode === |keys\.has\(|\bk\()'(\w+)'/g)) if (KEY.test(m[1])) hot.add(m[1]);
   for (const k of hot) ok(TOUCH_FOR[k] || ALLOW[k], 'hotkeys', k, 'desktop hotkey with no touch control and no ALLOW reason');
   ok(hot.size >= 20, 'hotkeys', 'parse', `found only ${hot.size} hotkeys in src/main.js: ${[...hot]}`);
 

@@ -251,7 +251,7 @@ test('the filter: off it hands on the very same thing; on it cleans names and li
 test('on a portal: no weather service, no microphones (nor help about them), the portal\'s "no chat" heard', async () => {
   const p = PORTALS.crazygames; assert.equal(p.weather, false); assert.equal(p.voice, false);
   for (const touch of [true, false]) { assert.ok(helpRows(touch).some((r) => /microphone/i.test(r.join()))); assert.ok(!helpRows(touch, true, { voice: false }).some((r) => /microphone|voice/i.test(r.join()))); }
-  const keys = helpRows(false, true, { voice: false }).flat().join(' '); assert.ok(/\[F\] tuck/.test(keys) && !/Ctrl/.test(keys));
+  const keys = helpRows(false, true, { voice: false }).flat().join(' '); assert.ok(/\[\{F\}\] tuck/.test(keys) && !/Ctrl/.test(keys));
   const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8'); assert.match(main, /function askWeather\([^\n]*\n\s*if \(PORTAL && !PORTAL\.weather\) return;/);
   assert.match(main, /tuck: k\('KeyF'\) \|\| touch\.tuck/, 'F tucks, Ctrl nowhere: Ctrl + W would close the tab');
   assert.equal(main.split('fetchWeather(').length, 2, 'the weather is asked for in one place only');

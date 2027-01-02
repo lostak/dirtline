@@ -20,7 +20,9 @@ import { FIND } from './finder.js';
 import { GHOST, lookCode, readLook, ghostKit, ghostName } from './ghostlook.js';
 import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } from './online.js';
 import { route, submitFor, allowMenu } from './keys.js';
-import { say as saidHere, tip, TIPS, dress as sayPage, helpHTML } from './controls.js';
+import { say as saidHere, tip, TIPS, dress as sayPage, helpHTML, keyedHTML } from './controls.js';
+import { mine } from './ownkeys.js';
+import { KeyPanel } from './keypanel.js';
 import { TrailMap } from './trailmap.js';
 import { STYLES, Sketchbook, codeOf as lineCode, decodeTrail, hereOf, isDrawn, wayOf } from './drawn.js';
 import { PIECES, halfOf, refit } from './pieces.js';
@@ -37,7 +39,7 @@ import { SEESAW, sawAhead } from './seesaw.js';
 import { logAhead } from './logs.js';
 import { wallAhead } from './wallride.js';
 import { flown } from './drops.js';
-import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, sagOf, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
+import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, HANDS, handed, sagOf, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
 import { MANUAL } from './manual.js';
 import { buildRider, disposeRider, recut, warmRider, setFirstPerson, poseRider, jointsOf, poseFallen, setRiderLights } from './model.js';
 import { Fall, trackAt, heart } from './fall.js';
@@ -188,7 +190,6 @@ document.body.classList.toggle('touch', isTouch); watchShown();
 // every tip, title and help line the way this device works (src/controls.js)
 const tell = (id) => saidHere(id, isTouch);
 const showHelp = (pad = !isTouch) => { $('keyRows').innerHTML = helpHTML(isTouch, pad, PORTAL ? { voice: PORTAL.voice } : {}); };
-sayPage(document, isTouch); showHelp();
 keepTaps(document);   // a tap right after a drag, or with the other thumb while you steer, still presses the button
 
 // ---------- settings ----------
@@ -199,7 +200,7 @@ if (PORTAL) { await portalUp.catch(() => false); portalSdk.mirror(localStorage);
 const DEV = { touch: isTouch, memory: navigator.deviceMemory, cores: navigator.hardwareConcurrency, screenMin: Math.min(screen.width, screen.height), renderer: '' };
 // a first ride on this device: a kit of their own, kept for next time
 if (!localStorage.getItem('dirtline:settings')) localStorage.setItem('dirtline:settings', JSON.stringify(starterKit()));
-const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: 'auto', assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', season: 'live', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy', you: '', race: '0', field: '1', line: '1', crewSky: '1', tilt: '0' },
+const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: 'auto', assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', season: 'live', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy', you: '', race: '0', field: '1', line: '1', crewSky: '1', tilt: '0', steer: 'mid', hand: 'left' },
   migrateQuality(JSON.parse(localStorage.getItem('dirtline:settings') || '{}'), DEV));
 if (!settings.rider || !NAME_RE.test(settings.rider)) settings.rider = riderName();
 // on a portal you ride under your account's name there, as it is today (it can be changed there at any time); a guest under a made-up one
@@ -212,7 +213,14 @@ if (PORTAL) settings.imagery = PORTAL.imagery;
 const bakedIdx = IMAGERY[settings.imagery] && IMAGERY[settings.imagery].baked ? fetchJson(IMAGERY[settings.imagery].baked, 15000).catch(() => null) : null;
 const board = new Board({ enabled: () => settings.online === '1', name: () => settings.rider });
 const saveSettings = () => localStorage.setItem('dirtline:settings', JSON.stringify(settings));
-const applyTuning = () => { TUNING.assist = settings.assist === '1' ? 1 : 0; TUNING.autoLevel = settings.autoLevel === '1' ? 1 : 0; };
+mine.set(settings.keys); sayPage(document, isTouch); showHelp();
+// keys of your own, and their names as your keyboard has them: whatever names one is said again when that changes
+const keysSaid = () => { sayPage(document, isTouch); showHelp(); keyPanel.draw(); };
+const keyPanel = new KeyPanel($('keyPick'), mine, () => { keys.clear(); settings.keys = mine.save(); saveSettings(); keysSaid(); });
+const learnKey = (e) => { if (!e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && mine.learn(e.code, e.key)) keysSaid(); };
+$(isTouch ? 'handRow' : 'keysRow').classList.remove('hide');
+if (!isTouch) { $('keysOwn').onclick = () => { const on = $('keyPick').classList.toggle('hide'); $('keysOwn').textContent = on ? 'Change' : 'Done'; keyPanel.draw(); }; }
+const applyTuning = () => { TUNING.assist = settings.assist === '1' ? 1 : 0; TUNING.autoLevel = settings.autoLevel === '1' ? 1 : 0; TUNING.hand = (HANDS[settings.steer] || HANDS.mid)[0]; document.body.classList.toggle('righty', isTouch && settings.hand === 'right'); };
 applyTuning();
 
 // ---------- light ----------
@@ -373,44 +381,45 @@ addEventListener('keydown', (e) => {
   if (r.act === 'submit') { submitFor(e.target); return; }
   if (r.act === 'close' && r.field) { e.target.blur(); if (replay) replayBack(); else if (tmap.isOpen) toggleMap(); else if (openPanel) togglePanel(openPanel); else if (dailyIsOpen()) closeDaily(); return; }
   if (r.act === 'text') return;
-  keys.add(e.code); if (e.code === 'KeyJ' && !e.repeat) tapped = true;
+  const code = mine.game(e.code); learnKey(e);   // (the usual key that yours stands for: src/ownkeys.js)
+  keys.add(code); if (code === 'KeyJ' && !e.repeat) tapped = true;
   if (r.act === 'held') return;
-  if (mode !== 'ride') { if (e.code === 'Escape' && dailyIsOpen()) closeDaily(); return; }
+  if (mode !== 'ride') { if (code === 'Escape' && dailyIsOpen()) closeDaily(); return; }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   sound.wake(soundWanted());
   if (replay) {
     // in a replay: Space pause, arrows skip 2 s (Shift: one frame), C camera, F photo, R film, V / Esc back to riding
-    if (e.code === 'ArrowLeft') replaySeek(replay.player.t - (e.shiftKey ? 1 / 30 : 2));
-    if (e.code === 'ArrowRight') replaySeek(replay.player.t + (e.shiftKey ? 1 / 30 : 2));
+    if (code === 'ArrowLeft') replaySeek(replay.player.t - (e.shiftKey ? 1 / 30 : 2));
+    if (code === 'ArrowRight') replaySeek(replay.player.t + (e.shiftKey ? 1 / 30 : 2));
     if (e.repeat) return;
-    if (e.code === 'Escape') replayBack();
+    if (code === 'Escape') replayBack();
     if (replay && replay.shotOpen) return;
-    if (e.code === 'Space') replayToggle();
-    if (e.code === 'KeyC') setReplayCam(CAMS[(CAMS.indexOf(replay.cam) + 1) % CAMS.length]);
-    if (e.code === 'KeyF') takePhoto();
-    if (e.code === 'KeyR') openFilm();
-    if (e.code === 'KeyV') closeReplay();
+    if (code === 'Space') replayToggle();
+    if (code === 'KeyC') setReplayCam(CAMS[(CAMS.indexOf(replay.cam) + 1) % CAMS.length]);
+    if (code === 'KeyF') takePhoto();
+    if (code === 'KeyR') openFilm();
+    if (code === 'KeyV') closeReplay();
     return;
   }
   if (e.repeat) return;
-  if (e.code === 'KeyV') openReplay(!$('result').classList.contains('hide'));
-  if (e.code === 'KeyM') toggleMap();
-  if (e.code === 'KeyN' && together.voice.on) together.voice.setMuted(!together.voice.muted);
-  if (e.code === 'KeyT') togglePanel('trails');
-  if (e.code === 'KeyB') { togglePanel('prof'); if (openPanel === 'prof') profile.render(); }
-  if (/^Digit[1-6]$/.test(e.code) && together.on) together.say(Number(e.code.slice(5)) - 1);   // quick chat
-  if (e.code === 'KeyP' && together.on) { togglePanel('crew'); if (openPanel === 'crew') together.renderPanel(); }
-  if (e.code === 'KeyC') cycleCam();
-  if (e.code === 'KeyX' && together.on) together.pointOut();   // look at that: the next jump, marked for the others
-  if (e.code === 'KeyG') together.signal('🙌');   // a hand up: a high five, for whoever rides up beside you
-  if (e.code === 'F3') { e.preventDefault(); settings.fps = settings.fps === '1' ? '0' : '1'; saveSettings(); renderSettings(); }
-  if (e.code === 'KeyQ' && !e.repeat) throwBall();
-  if (e.code === 'KeyE' && !e.repeat) promptKey();
-  if (e.code === 'KeyZ') goAgain();
-  if (e.code === 'KeyR') restartRun();
-  if (e.code === 'Escape') { if (tmap.isOpen) toggleMap(); else if (openPanel) togglePanel(openPanel); else exitRide(); }
+  if (code === 'KeyV') openReplay(!$('result').classList.contains('hide'));
+  if (code === 'KeyM') toggleMap();
+  if (code === 'KeyN' && together.voice.on) together.voice.setMuted(!together.voice.muted);
+  if (code === 'KeyT') togglePanel('trails');
+  if (code === 'KeyB') { togglePanel('prof'); if (openPanel === 'prof') profile.render(); }
+  if (/^Digit[1-6]$/.test(code) && together.on) together.say(Number(code.slice(5)) - 1);   // quick chat
+  if (code === 'KeyP' && together.on) { togglePanel('crew'); if (openPanel === 'crew') together.renderPanel(); }
+  if (code === 'KeyC') cycleCam();
+  if (code === 'KeyX' && together.on) together.pointOut();   // look at that: the next jump, marked for the others
+  if (code === 'KeyG') together.signal('🙌');   // a hand up: a high five, for whoever rides up beside you
+  if (code === 'F3') { e.preventDefault(); settings.fps = settings.fps === '1' ? '0' : '1'; saveSettings(); renderSettings(); }
+  if (code === 'KeyQ' && !e.repeat) throwBall();
+  if (code === 'KeyE' && !e.repeat) promptKey();
+  if (code === 'KeyZ') goAgain();
+  if (code === 'KeyR') restartRun();
+  if (code === 'Escape') { if (tmap.isOpen) toggleMap(); else if (openPanel) togglePanel(openPanel); else exitRide(); }
 });
-addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('keyup', (e) => keys.delete(mine.game(e.code)));
 addEventListener('blur', () => keys.clear());
 let tapped = false;   // the trick key went down since the last frame: a tap can be over before anyone looks
 function readInput() {
@@ -431,7 +440,7 @@ function readInput() {
   if (gp) padActions(gp);
   const m = mergeInput(kb, gp);
   const air = bike && !bike.grounded;
-  inp.steer = clamp(m.steer, -1, 1);
+  inp.steer = handed(clamp(m.steer, -1, 1), settings.steer);
   inp.pedal = air ? 0 : clamp(m.pedal, 0, 1);
   inp.brake = air ? 0 : clamp(m.brake, 0, 1);
   inp.lean = air || man ? clamp(m.fwd, -1, 1) : 0;
@@ -1242,7 +1251,7 @@ function finishRun(res) {
     if (run.route.kind === 'mtb' && !stages.on) { const ref = lieOn(run.route).ref, p = learn(+settings.pace || 0, run.t, ref); if (p) { settings.pace = String(p); saveSettings(); } }   // (how you ride: for a fair start on trails you don't know)
     const first = r.best && !r.prev, log = first ? trailLog(run.route.kind) : null;
     $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : run.daily ? (r.best ? 'Daily trail · new best' : 'Daily trail') : first ? 'New trail ridden' : r.best ? 'New best' : 'Finished';
-    $('resTime').textContent = fmtTime(run.t); $('resAgain').innerHTML = 'Ride it again <kbd>R</kbd>'; $('resChallenge').classList.remove('hide');
+    $('resTime').textContent = fmtTime(run.t); $('resAgain').innerHTML = keyedHTML('Ride it again <kbd>R</kbd>'); $('resChallenge').classList.remove('hide');
     $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival && !run.season ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}${log && log.total ? `<br>${log.done} of ${log.total} ${run.route.kind === 'run' ? 'ski runs' : 'trails'} ridden here` : ''}`;
     $('result').classList.remove('hide');
     recorder.mark(recState());
@@ -1706,13 +1715,14 @@ function drawMini() {
 
 // ---------- tutorial ----------
 let tut = null;
+if (!isTouch) mine.ask().then((n) => { if (n) keysSaid(); });   // (the names of the keys on this keyboard)
 function startTutorial() { tut = new Tutorial(isTouch); showTut(); }
 function showTut() {
   document.querySelectorAll('.tut-hi').forEach((b) => b.classList.remove('tut-hi'));
   if (!tut || tut.done) { $('tut').classList.add('hide'); if (tut && tut.done) { settings.tutDone = '1'; saveSettings(); } return; }
   $('tut').classList.remove('hide');
   $('tutN').textContent = `${tut.progress.at + 1}/${tut.progress.of}`;
-  $('tutT').innerHTML = tut.text;
+  $('tutT').innerHTML = keyedHTML(tut.text);
   if (isTouch) for (const k of tut.step.pads) ({ stick: $('stick'), hop: $('bHop'), brake: $('bBrake') })[k]?.classList.add('tut-hi');
 }
 function tutEvent(ev) { if (tut && tut.event(ev)) { sound.chime(true); showTut(); } }
@@ -2575,7 +2585,7 @@ let tipAt = 0;
 function trickTip(ev) {
   const now = performance.now(), told = +settings.tricktips || 0; if (ev.airtime < 0.8 || told >= 8 || now - tipAt < 60000 || (tut && !tut.done) || ride.run || describeLanding(ev).some((w) => w !== 'Gap' && w !== 'Drop' && w !== 'Hip')) return;
   const t = BOOK.find((b) => ['whips', 'barspins', 'nohanders', 'tailwhips', 'supermans'].includes(b.stat) && !progress.stats[b.stat]); if (!t) return;
-  tipAt = now; settings.tricktips = String(told + 1); saveSettings(); toast(`${t.name}: ${(isTouch ? t.touch : t.key).replace(/<[^>]+>/g, '')}`, 5000);
+  tipAt = now; settings.tricktips = String(told + 1); saveSettings(); toast(`${t.name}: ${keyedHTML(isTouch ? t.touch : t.key).replace(/<\/?(kbd|b)>/g, '')}`, 5000);
 }
 // the first few gap jumps and drops you come to: a word while there is still time to pedal
 // the see-saws turn under whoever is on them (src/seesaw.js): you step by step with the bike, the others where they are seen; in a replay under who rode then
@@ -3359,4 +3369,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(stand ? { at: stand.at } : {}), ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, cup: /^\d{4}-\d\d-\d\d$/.test(qs.get('w') || '') ? qs.get('w') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined }).then(() => { if (stand && stand.lower && ride && mode === 'ride') toast(`Graphics are on ${stand.lower === 'low' ? 'Low' : 'Medium'} now, because they stopped twice. You can change that in Settings.`, 7000); });
   else showPicker();
 } else showPicker();
-window.__dirtline = { onEvent, openSeason, restartRun, setLight, get skyLife() { return skyLife; }, routeKey, rideTrail, get sides() { return sides; }, get film() { return film; }, set filmShort(v) { filmShort = v; }, openFilm, clock, get drill() { return drill; }, get coached() { return coached; }, storm, get storming() { return storming; }, climb, pumps, laps, chase, pumpUp, toPump, bags, bagUp, landLight, get rubbing() { return rubV; }, get dual() { return dual; }, get dash() { return dash; }, get relay() { return relay; }, planning, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { inp, onEvent, openSeason, restartRun, setLight, get skyLife() { return skyLife; }, routeKey, rideTrail, get sides() { return sides; }, get film() { return film; }, set filmShort(v) { filmShort = v; }, openFilm, clock, get drill() { return drill; }, get coached() { return coached; }, storm, get storming() { return storming; }, climb, pumps, laps, chase, pumpUp, toPump, bags, bagUp, landLight, get rubbing() { return rubV; }, get dual() { return dual; }, get dash() { return dash; }, get relay() { return relay; }, planning, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
