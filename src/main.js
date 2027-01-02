@@ -309,7 +309,7 @@ function feel(ev) {
 }
 const records = new Records(), sketches = new Sketchbook();
 // records follow a trail's name, so they survive switching between map sources (ids differ)
-const routeKey = (r) => (r.name && !isDrawn(r.id) ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
+const routeKey = (r) => (r.name && !isDrawn(r.id) && !r.via && !r.nameless ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
 const spray = new Dust(S.scene, 200), dust = new Dust(S.scene, 160, spray); spray.setKind(WATER); spray.points.name = 'spray'; spray.points.visible = false;
 const air = new Dust(S.scene, 90); air.setKind(STEAM); air.points.name = 'breath'; air.points.visible = false;   // breath in the cold (src/breath.js)
 const chin = new THREE.Vector3(), breath = (m, yaw, speed, dt) => steam(air, m.userData, () => m.userData.head.getWorldPosition(chin), yaw, speed, dt, WET[3]);
@@ -701,7 +701,7 @@ async function startRide(p) {
     else area = parseArea(ways(), frame);
     layArea(area);
   };
-  const layArea = (area) => { mildNames(area); world.setArea(area); ride.routes = mergeRoutes(area.trails); ride.lifts = area.lifts; };
+  const layArea = (area) => { mildNames(area); world.setArea(area); ride.routes = mergeRoutes(area.trails, 4, area.lifts); ride.lifts = area.lifts; };
   const t0 = performance.now();
   await new Promise((resolve) => {
     const tick = () => {

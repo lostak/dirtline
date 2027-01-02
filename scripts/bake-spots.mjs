@@ -17,13 +17,14 @@ export function slim(json) {
   const r6 = (v) => Math.round(v * 1e6) / 1e6;
   const tags = (t) => { const o = {}; for (const k in t || {}) if (KEEP.test(k)) o[k] = t[k]; return o; };
   const geom = (g) => g && g.map((p) => ({ lat: r6(p.lat), lon: r6(p.lon) }));
+  const here = new Set((json.elements || []).filter((el) => el.type === 'way' && el.tags && el.tags.highway).map((el) => el.id));   // (a tour's other ways are in other valleys)
   return {
     elements: (json.elements || []).map((el) => {
       const o = { type: el.type, id: el.id, tags: tags(el.tags) };
       if (el.geometry) o.geometry = geom(el.geometry);
-      if (el.members) o.members = el.members.filter((m) => m.type === 'way').map((m) => ({ type: 'way', ref: m.ref, geometry: geom(m.geometry) }));
+      if (el.members) o.ways = el.members.filter((m) => m.type === 'way' && here.has(m.ref)).map((m) => m.ref);
       return o;
-    }),
+    }).filter((o) => o.type !== 'relation' || !o.ways || o.ways.length),
   };
 }
 

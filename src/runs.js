@@ -3,41 +3,55 @@ import { pointAt, polyLen, progressAlong } from './trails.js';
 import { isDrawn } from './drawnid.js';
 
 // Join OSM ways that share a name and kind and meet end to end into whole trails.
-export function mergeRoutes(trails, tol = 4) {
-  const groups = new Map();
+export function mergeRoutes(trails, tol = 4, lifts = []) {
+  const groups = new Map(), bare = [];
   for (const t of trails) {
+    if (!t.name && t.kind === 'mtb' && !(t.tags && t.tags.highway === 'track')) bare.push(t);
     if (!t.name || t.kind === 'track') continue;
-    const k = isDrawn(t.id) ? t.id : `${t.kind}|${t.name.toLowerCase()}`;   // (two people may give their own trails one name)
+    const k = isDrawn(t.id) ? t.id : `${t.kind}|${t.name.toLowerCase()}${t.via ? '|via' : ''}`;   // (two people may give their own trails one name)
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(t);
   }
-  const close = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) < tol;
-  const routes = [];
-  for (const list of groups.values()) {
-    const left = list.slice();
-    while (left.length) {
-      const first = left.shift();
-      let pts = first.pts.slice(), parts = [first];
-      let grew = true;
-      while (grew) {
-        grew = false;
-        for (let i = 0; i < left.length; i++) {
-          const t = left[i], s = t.pts[0], e = t.pts[t.pts.length - 1], S = pts[0], E = pts[pts.length - 1];
-          if (close(E, s)) pts = pts.concat(t.pts.slice(1));
-          else if (close(E, e)) pts = pts.concat(t.pts.slice(0, -1).reverse());
-          else if (close(S, e)) pts = t.pts.slice(0, -1).concat(pts);
-          else if (close(S, s)) pts = t.pts.slice(1).reverse().concat(pts);
-          else continue;
-          parts.push(t); left.splice(i, 1); grew = true; break;
-        }
+  const routes = [], taken = new Map(), low = (r) => r.name.toLowerCase();
+  const count = (r) => { const k = low(r), n = (taken.get(k) || 0) + 1; taken.set(k, n); return n; };
+  for (const list of groups.values()) if (!list[0].via) for (const r of chains(list, tol)) { routes.push(r); taken.set(low(r), 1); }
+  // named by the bike route they are part of: one route may come in pieces, with roads between them. The longest has the name, the next "... 2"
+  for (const list of groups.values()) if (list[0].via) for (const r of chains(list, tol).sort((a, b) => b.len - a.len || byId(a, b))) { r.via = true; if (r.len > SHORT) { const n = count(r); if (n > 1) r.name += ` ${n}`; } routes.push(r); }
+  // and those nobody gave a name: whole ones, from end to end, called after the lift they start or end at
+  for (const r of chains(bare.sort(byId), tol, true).filter((r) => r.len >= NAMELESS.LEN).sort(byId)) { const l = liftNear(r, lifts); r.nameless = true; r.name = l ? `${l} trail` : 'Trail'; r.name += ` ${count(r)}`; routes.push(r); }
+  return routes;
+}
+// Trails the map has without a name. LEN: m, shorter ones are links; LIFT: m from one of their ends to a lift's, to go by its name; TURN: of several that go on, the straightest, and none that turns back (cosine)
+export const NAMELESS = { LEN: 300, LIFT: 500, TURN: -0.5 };
+const SHORT = 120, num = (id) => Number(String(id).split('/').pop()) || 0, byId = (a, b) => num(a.id) - num(b.id) || (String(a.id) < String(b.id) ? -1 : 1);
+function liftNear(r, lifts) {
+  let best = null, bd = NAMELESS.LIFT; for (const l of lifts) { if (!l.rideable || !l.name || l.pts.length < 2 || PLAIN_LIFT.test(l.name)) continue; for (const p of [l.pts[0], l.pts[l.pts.length - 1]]) for (const q of [r.pts[0], r.pts[r.pts.length - 1]]) { const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < bd) { bd = d; best = l.name; } } }
+  return best;
+}
+const PLAIN_LIFT = /^(chairlift|gondola|cable car|chair\/gondola|funicular|lift)$/i;   // (what a lift without a name is called: src/trails.js liftLabel)
+// Ways that meet end to end, as whole lines. straight: where several go on from an end, the one that goes straight on
+function chains(list, tol, straight = false) {
+  const close = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) < tol, routes = [], left = list.slice();
+  // (how a line goes on from p, having come from o, along q: 1 straight on, -1 back)
+  const on = (o, p, q) => { const ax = p.x - o.x, az = p.z - o.z, bx = q.x - p.x, bz = q.z - p.z; return (ax * bx + az * bz) / ((Math.hypot(ax, az) || 1) * (Math.hypot(bx, bz) || 1)); };
+  while (left.length) {
+    const first = left.shift(); let pts = first.pts.slice(), grew = true; const parts = [first];
+    while (grew) {
+      grew = false; let pick = null;
+      for (let i = 0; i < left.length; i++) {
+        const q = left[i].pts, s = q[0], e = q[q.length - 1], S = pts[0], E = pts[pts.length - 1], way = close(E, s) ? 0 : close(E, e) ? 1 : close(S, e) ? 2 : close(S, s) ? 3 : -1; if (way < 0) continue;
+        if (!straight) { pick = { i, way }; break; }
+        const k = way < 2 ? on(pts[pts.length - 2], E, way ? q[q.length - 2] : q[1]) : on(pts[1], S, way === 2 ? q[q.length - 2] : q[1]); if (k >= NAMELESS.TURN && (!pick || k > pick.k)) pick = { i, way, k };
       }
-      const diff = Math.max(...parts.map((p) => p.diff));
-      routes.push({ id: parts.map((p) => p.id).sort()[0], name: first.name, kind: first.kind, diff, gravity: parts.some((p) => p.gravity), pts, len: polyLen(pts), width: first.width, parts: parts.length });
+      if (!pick) break; const t = left[pick.i], fwd = t.pts, back = () => fwd.slice().reverse();
+      pts = pick.way === 0 ? pts.concat(fwd.slice(1)) : pick.way === 1 ? pts.concat(back().slice(1)) : pick.way === 2 ? fwd.slice(0, -1).concat(pts) : back().slice(0, -1).concat(pts);
+      parts.push(t); left.splice(pick.i, 1); grew = true;
     }
+    const diff = Math.max(...parts.map((p) => p.diff));
+    routes.push({ id: parts.map((p) => p.id).sort()[0], name: first.name, kind: first.kind, diff, gravity: parts.some((p) => p.gravity), pts, len: polyLen(pts), width: first.width, parts: parts.length });
   }
   return routes;
 }
-
 // The routes worth listing: bike trails first, then ski runs, then long paths.
 // hasAt (optional) says whether terrain is loaded at a point; routes measured before their terrain
 // arrived keep statsOk = false and can be measured again later with routeStats.

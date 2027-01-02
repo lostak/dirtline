@@ -38,7 +38,8 @@ export function isGravity(tags = {}, name = '') {
   return /\b(bike ?park|flow|jump|dh|downhill|freeride|berm)/i.test(name);
 }
 
-// Overpass query for everything a ride area needs, around a point.
+// Overpass query for everything a ride area needs, around a point. Ways with their shape; of the bike routes which ways they run over ("out tags"
+// leaves that out: until Jan 2 2027 no trail anywhere got the name of its route, and the parks of the Alps were networks nobody could pick a trail of).
 export function areaQuery(lat, lon, radius) {
   const a = `(around:${radius},${lat.toFixed(5)},${lon.toFixed(5)})`;
   return `[out:json][timeout:40];(
@@ -49,21 +50,27 @@ export function areaQuery(lat, lon, radius) {
     way["highway"~"^(path|track|bridleway)$"]["mtb"~"^(yes|designated)$"]${a};
     way["highway"="path"]${a};
     way["highway"="track"]["tracktype"!~"grade1"]${a};
-    relation["route"="mtb"]${a};
     way["piste:type"="downhill"]${a};
     way["aerialway"]${a};
-  );out geom tags qt 25000;`;
+  );out geom tags qt 25000;
+  relation["route"="mtb"]${a};out body qt 400;`;
 }
 
+// Which bike route a way without a name of its own goes by, where several run over it: a park's downhill piste before an enduro before a tour, and
+// the shorter one (fewer ways) before one across half a country
+const SORT = { downhill: 0, freeride: 0, dirt_jump: 0, enduro: 1 }, waysOf = (el) => el.ways || (el.members || []).filter((m) => m.type === 'way').map((m) => m.ref);
+export function routesOf(elements) {
+  const of = new Map(); for (const el of elements) {
+    if (el.type !== 'relation' || !el.tags || el.tags.route !== 'mtb') continue; const ways = waysOf(el), q = [SORT[el.tags['mtb:type']] ?? 2, el.tags.name ? 0 : 1, ways.length, Number(el.id) || 0];
+    for (const w of ways) { const o = of.get(w); if (!o || (q[0] - o.q[0] || q[1] - o.q[1] || q[2] - o.q[2] || q[3] - o.q[3]) < 0) of.set(w, { q, tags: el.tags }); }
+  }
+  return of;
+}
 // Parse Overpass elements into { trails, lifts } in local coords. frame.toLocal(lat, lon) -> {x, z}.
 export function parseArea(elements, frame) {
-  const routeOf = new Map();  // way id -> mtb route relation tags
-  for (const el of elements) {
-    if (el.type !== 'relation' || !el.tags || el.tags.route !== 'mtb') continue;
-    for (const m of el.members || []) if (m.type === 'way') routeOf.set(m.ref, el.tags);
-  }
+  const routeOf = routesOf(elements);   // way id -> the tags of the bike route over it
   const trails = [], lifts = [], spans = [], seen = new Set();   // spans: bridges told of apart from the way they are on (src/osmtiles.js)
-  const addWay = (id, tags, geom, route) => {
+  const addWay = (id, tags, geom, over) => {
     if (!geom || geom.length < 2 || seen.has(id)) return;
     seen.add(id);
     const pts = geom.map((g) => frame.toLocal(g.lat, g.lon));
@@ -73,16 +80,19 @@ export function parseArea(elements, frame) {
       return;
     }
     const run = tags['piste:type'] === 'downhill' && !tags.highway;
+    // (a way with a name of its own keeps it and stays what it was, with its times and its boards; a forest road under a tour stays a road)
+    const route = over && !run && tags.highway !== 'track' && !tags.name && !tags['piste:name'] && !tags.ref && !/^(no|dismount)$/.test(tags.bicycle || '') ? over.tags : null;
     const mtbTagged = !!(route || tags['mtb:scale'] || tags['mtb:scale:imba'] || tags['mtb:scale:dh'] || /^(yes|designated)$/.test(tags.mtb || '') || /^(designated|customers)$/.test(tags.bicycle || '') || tags['mtb:type']);
     if (!run && /^(no|dismount)$/.test(tags.bicycle || '') && !mtbTagged) return;
     const kind = run ? 'run' : mtbTagged ? 'mtb' : tags.highway === 'track' ? 'track' : 'path';
-    const name = tags.name || tags['piste:name'] || (route && route.name) || tags.ref || '';
+    const name = tags.name || tags['piste:name'] || (route && (route.name || route.ref)) || tags.ref || '';
     let diff = difficulty(tags);
     if (diff < 0 && route) diff = difficulty(route);
     const closedLoop = pts.length > 3 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].z - pts[pts.length - 1].z) < 2;
     if (run && closedLoop) return;   // run areas (polygons) aren't lines to ride
     trails.push({
-      id: `way/${id}`, name, kind, diff, gravity: kind === 'mtb' && isGravity(tags, tags['dirtline:drawn'] ? '' : name),
+      id: `way/${id}`, name, kind, diff, gravity: kind === 'mtb' && (isGravity(tags, tags['dirtline:drawn'] ? '' : name) || !!route && isGravity(route)), ...(route ? { via: true } : {}),   // (via: its name is its route's)
+     
       width: kind === 'track' ? 3 : run ? 6 : tags.highway === 'cycleway' ? 2.2 : tags['dirtline:jumps'] && tags['mtb:type'] ? 2 : 1.3,
       oneway: tags.oneway === 'yes' || tags['mtb:oneway'] === 'yes' || tags['piste:type'] === 'downhill',
       pts, len: polyLen(pts), tags, ...(tags['dirtline:jumps'] ? { build: tags['dirtline:jumps'].split(' ').map(Number) } : {}), ...(tags['dirtline:pieces'] != null ? { own: piecesFrom(tags['dirtline:pieces']) } : {}),   // a made-up trail says what is built on it (src/funmaps.js, src/pieces.js)
@@ -92,7 +102,7 @@ export function parseArea(elements, frame) {
     if (el.type === 'span' && el.geometry && el.geometry.length > 1) { const pts = el.geometry.map((g) => frame.toLocal(g.lat, g.lon)); spans.push({ id: `span/${el.id}`, kind: el.tags.highway === 'track' ? 'track' : 'path', tags: el.tags, pts, len: polyLen(pts), width: el.tags.highway === 'track' ? 3 : 1.3 }); }
     else if (el.type === 'way') addWay(el.id, el.tags || {}, el.geometry, routeOf.get(el.id));
     else if (el.type === 'relation' && el.tags && el.tags.route === 'mtb') {
-      for (const m of el.members || []) if (m.type === 'way' && m.geometry) addWay(m.ref, { highway: 'path' }, m.geometry, el.tags);
+      for (const m of el.members || []) if (m.type === 'way' && m.geometry) addWay(m.ref, { highway: 'path' }, m.geometry, { tags: el.tags });
     }
   }
   for (const t of bendAll(trails)) t.len = polyLen(t.pts);
