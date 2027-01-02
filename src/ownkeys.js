@@ -2,6 +2,7 @@
 // means pump or trick); this stands at the door and says which of them you meant. Whatever tells you to press a key is said with yours (src/controls.js).
 // A key is a place on the keyboard, not a letter: the W of an English one is where a French one has its Z, so that is what a rider in France reads.
 import { takenBy } from './keys.js';
+import { MAKES } from './padmenu.js';
 // [id, the usual key, what it does]. A replay, the garage and the map go by the same ones: F takes a photo there, R films
 export const ACTIONS = [
   ['pedal', 'KeyW', 'Pedal'], ['brake', 'KeyS', 'Brake'], ['left', 'KeyA', 'Steer left'], ['right', 'KeyD', 'Steer right'], ['hop', 'Space', 'Hop'], ['trick', 'KeyJ', 'Pump and tricks'],
@@ -22,9 +23,12 @@ const PLAIN = { Space: 'Space', ShiftLeft: 'Left Shift', Comma: ',', Period: '.'
 const plain = (c) => PLAIN[c] || c.replace(/^Key|^Digit/, '').replace(/^Numpad/, 'Num ');
 const PRINTS = /^(Key|Comma|Period|Semicolon|Backslash|IntlBackslash|Bracket|Minus|Equal)/, LATIN = /^[!-~à-öø-ÿ]$/;   // (a Greek or Russian board has the Latin letters on it as well)
 
+// with a controller in your hands: what does the same there ('' where a menu does)
+const ON_PAD = { KeyW: 'RT', KeyS: 'LT', KeyA: '←', KeyD: '→', Space: 'A', KeyJ: 'X', ShiftLeft: 'RB', KeyF: 'LB', KeyC: 'Y', KeyV: 'VIEW', KeyT: 'MENU', KeyE: 'D-pad ↑', KeyZ: 'D-pad ↓', KeyG: 'D-pad ←', KeyR: 'D-pad →', KeyX: 'L stick', KeyQ: 'R stick' };
+
 export class OwnKeys {
   // saved: { id: code } of the ones that are not the usual
-  constructor(saved = {}) { this.layout = new Map(); this.set(saved); }
+  constructor(saved = {}) { this.pad = ''; this.layout = new Map(); this.set(saved); }
   set(saved) {
     this.own = new Map(); const held = new Set();
     for (const [id, usual] of USUAL) { const c = saved && saved[id]; if (typeof c === 'string' && c !== usual && !whyNot(c) && !held.has(c)) { this.own.set(id, c); held.add(c); } }
@@ -47,7 +51,9 @@ export class OwnKeys {
   reset() { this.own.clear(); this.index(); }
   // what the keyboard prints there. usual: a name as the game's texts have it ('J', 'Left Shift'): yours for it
   name(code) { const p = PRINTS.test(code) && this.layout.get(code); return p || plain(code); }
-  label(usual) { const c = usual === 'Space' ? usual : usual === 'Left Shift' || usual === 'Shift' ? 'ShiftLeft' : /^[A-Z]$/.test(usual) ? 'Key' + usual : ''; const id = ID.get(c); return id ? this.name(this.of(id)) : usual; }
+  // (pad: the make of the controller that is in use, '' without one: src/padmenu.js MAKES)
+  button(name) { return (MAKES[this.pad] || MAKES.xbox)[name] || name; }
+  label(usual) { if (usual.startsWith('pad ')) return this.button(usual.slice(4)); const c = usual === 'Space' ? usual : usual === 'Left Shift' || usual === 'Shift' ? 'ShiftLeft' : /^[A-Z]$/.test(usual) ? 'Key' + usual : ''; const id = ID.get(c); if (id && this.pad) return ON_PAD[c] ? this.button(ON_PAD[c]) : ''; return id ? this.name(this.of(id)) : usual; }
   // the layout: from the browser where it tells (Chrome, Edge), and from each key as it is pressed. -> true when a name changed
   learn(code, key) {
     if (!PRINTS.test(code) || typeof key !== 'string' || !LATIN.test(key)) return false; const k = key === 'ß' ? key : key.toUpperCase(); if (this.name(code) === k) return false;

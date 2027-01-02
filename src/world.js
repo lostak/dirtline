@@ -1362,6 +1362,14 @@ export class World {
     if (this.rocks) this.rocks.update(x, z, (px, pz) => this.trailY(px, pz, this.terrain.built(px, pz)), (px, pz) => this.stoneAt(px, pz));
     this.updateHole(); this.began = undefined;
   }
+  // a rider's line (x, y, z, yaw, over and over) is made of the ground it runs over; where that is not loaded yet, its heights are fetched and put right in it
+  async groundLine(g) {
+    const T = this.terrain, S = new Terrain(this.frame, Z), far = [], want = new Map(), at = (i) => [T.px0 + g[i] * T.pxPerM, T.yOf(g[i + 2])];
+    for (let i = 0; i < g.length; i += 4) { const [px, py] = at(i); let all = true; for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const tx = Math.floor((px + a) / 256), ty = Math.floor((py + b) / 256); if (!T.hasTile(tx, ty)) { all = false; want.set(tileKey(Z, tx, ty), [tx, ty]); } } if (!all) far.push(i); }
+    if (!far.length) return g; const near = S.pix.bind(S); S.pix = (x, y) => { const h = T.pix(x, y); if (h === null) return near(x, y); S.lastK = -1; S.lastT = T.lastT; return h; };
+    await Promise.all([...want.values()].map(async ([tx, ty]) => { for (let n = 0; n < 3 && !this.disposed; n++) { const q = await this.loader.request({ kind: 'height', z: Z, tx, ty, url: tileUrl(TERRAIN_URL, Z, tx, ty), priority: 3 }); if (q.ok) { S.setTile(tx, ty, q.heights); return; } } }));
+    for (const i of far) { const h = S.atPx(...at(i)); if (h != null) g[i + 1] = h; } return g;
+  }
   requestHeights(t, check = false) {
     t.state = 'loading'; t.checked = check;
     this.loader.request({ kind: 'height', keep: true, check, z: Z, tx: t.tx, ty: t.ty, url: tileUrl(TERRAIN_URL, Z, t.tx, t.ty), priority: t.ring * 10, urgent: t.ring <= 1, prio: () => t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t })

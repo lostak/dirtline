@@ -29,7 +29,13 @@ The portal build starts new players on Airtime Island.
 | Trails, map, riders, camera | T, M, P, C (Esc: back to the globe) | buttons top right |
 | Replay and photo | V (in a replay: Space, ← →, C, F, R to film it) | replay button top right |
 
-A game controller works too, and with *Rumble* on *Trail* you feel the ground through it: roots thump, loose ground buzzes, boards hum, a locked wheel
+**A game controller does everything**: the D-pad up takes the lift or whatever else is offered, down is once more, left puts a hand up, and held to the right it starts the run
+again. Menu (Options, +) opens the trails, and LB and RB go on to the map, the riders, your progress and the settings. In any menu the D-pad or the left stick goes from button to
+button, A presses the one that is lit and B goes back; on the trail map and the globe the right stick moves the map, the triggers zoom and X takes the spot in the middle. Riding, the
+right stick looks round you, and behind you when it is pulled back (dragging the view does the same with a mouse or a finger). Every tip and title then names the buttons of
+the controller you hold, Xbox, PlayStation or Nintendo (`src/padmenu.js`, checked in `tests/padmenu.accuracy.test.js` and `tests/browser/couch.smoke.mjs`).
+
+With *Rumble* on *Trail* you feel the ground through it: roots thump, loose ground buzzes, boards hum, a locked wheel
 chatters in the brake trigger (where the controller has a motor there), and in the air it goes quiet. A phone ticks at the hard roots. *Landings* keeps to landings
 and crashes (`src/pad.js`, checked in `tests/pad.test.js` and `tests/browser/pad.smoke.mjs`).
 
@@ -158,6 +164,14 @@ checked in `tests/cup.accuracy.test.js` and `tests/browser/cup.smoke.mjs`).
 line of another mountain. One qualifying run picks the 16 for the final out of 25; the slowest qualifier starts first, so after your run you sit in the hot seat
 and watch the rest come down. Points go to the same 24 rivals all season, who each have their strengths, and a podium at the end opens the next class. All of it
 is worked out on your device and saved with your progress (`src/season.js`, checked in `tests/season.accuracy.test.js` and `tests/browser/season.smoke.mjs`).
+
+## Race your real self
+
+**Your rides** (beside the globe) opens the file of a ride you did for real: GPX, TCX or FIT, from Strava, a watch or a bike computer, chosen or dropped on
+the page. The game goes to that mountain and lists the trails you rode, with your real time on each (the time you stood is taken off), and your own ride is
+there to race. A way down that is on no map can be built as a trail. The file never leaves the device: its ways down are kept in the browser, twelve
+rides at most. What is read and how the times are found: `src/realride.js`, on the screen `src/realui.js`, checked in `tests/realride.accuracy.test.js`
+and `tests/browser/real.smoke.mjs`.
 
 ## Draw your own trail
 

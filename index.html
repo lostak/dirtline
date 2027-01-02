@@ -47,6 +47,7 @@
 <link rel="modulepreload" href="src/kin.js">
 <link rel="modulepreload" href="src/grime.js">
 <link rel="modulepreload" href="src/field.js">
+<link rel="modulepreload" href="src/overground.js">
 <link rel="modulepreload" href="src/fields.js">
 <link rel="modulepreload" href="src/signs.js">
 <link rel="modulepreload" href="src/gate.js">
@@ -103,6 +104,7 @@
 <link rel="modulepreload" href="src/controls.js">
 <link rel="modulepreload" href="src/ownkeys.js">
 <link rel="modulepreload" href="src/keypanel.js">
+<link rel="modulepreload" href="src/padmenu.js">
 <link rel="modulepreload" href="src/trailmap.js">
 <link rel="modulepreload" href="src/hop.js">
 <link rel="modulepreload" href="src/lod.js">
@@ -527,7 +529,7 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 #pop.bad h3{color:#ff6b5b}
 #pop.best h3{color:var(--acc2)}
 #prompt,#again{position:absolute;left:50%;bottom:calc(120px + var(--sab));transform:translateX(-50%);display:flex;gap:10px;align-items:center;padding:8px 8px 8px 16px;width:max-content;max-width:calc(100vw - 24px - var(--sal) - var(--sar))}
-#promptGo,#againGo,#againText{white-space:nowrap}body.touch .btn kbd{display:none}
+#promptGo,#againGo,#againText{white-space:nowrap}body.touch .btn kbd{display:none}body.touch.padded .btn kbd{display:inline}kbd[hidden]{display:none!important}.padlit{outline:3px solid #fff!important;outline-offset:2px;box-shadow:0 0 0 7px rgba(255,122,47,.75)!important;position:relative;z-index:2}#padAim{position:fixed;z-index:60;width:34px;height:34px;margin:-17px;pointer-events:none;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.5)}#padAim:before,#padAim:after{content:"";position:absolute;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.4)}#padAim:before{left:14px;top:-9px;width:2px;height:48px}#padAim:after{top:14px;left:-9px;height:2px;width:48px}
 #mini{position:absolute;right:calc(18px + var(--sar));bottom:calc(18px + var(--sab));width:170px;height:170px;border-radius:50%;overflow:hidden;padding:0}
 #tmap{position:fixed;inset:0;z-index:9;background:#0d1713}
 #tmap canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
@@ -544,6 +546,10 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 #tmPick .tmgo{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}#tmSpot{grid-column:1/-1}#tmWatch:not(.hide)+#tmSpot{grid-column:auto}#tmPick .btn{white-space:nowrap;padding-left:8px;padding-right:8px}
 #tmMake{display:none;position:absolute;right:calc(12px + var(--sar));bottom:calc(12px + var(--sab));width:min(340px,calc(100vw - 24px));padding:12px 16px;gap:8px}#tmap.drawing #tmMake{display:grid}#tmap.drawing canvas{cursor:crosshair}
 #tmap.drawing .tmhead,#tmap.drawing .tmkey,#tmap.drawing #tmPick{display:none}#tmDraw,#trailDraw{white-space:nowrap;margin-left:auto}#trailDraw{margin-right:10px}
+.realtop{padding:6px 12px 14px;display:grid;gap:8px;justify-items:start}.realtop b{font:700 22px "Barlow Condensed","Arial Narrow",sans-serif}.realtop p{margin:0;line-height:1.45}#realForget{margin:10px 12px}
+.trow .pk.drw{color:#fff;border-color:transparent}#trails .tabs{flex-wrap:wrap}#rail .tabs{gap:2px;padding:0 12px 10px;overflow-x:auto;scrollbar-width:none}#rail .tabs button{padding:7px 10px;flex:none}#trails .tabs button,#rail .tabs button{white-space:nowrap}
+.rrow{display:flex;align-items:center;gap:4px}.rrow .trow{flex:1;min-width:0}.rrow .icon-btn{flex:none}#trails.real .trow{height:56px}#trails.real .trow .nm{white-space:normal;line-height:1.08;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+#trails.real .rmode,#trails.real #raceSay,#trails.real .tfilter{display:none}.realsay{padding:4px 10px 8px;margin:0;line-height:1.45}
 #tmWith{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(46px + var(--sab));display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;max-width:calc(100vw - 24px);width:max-content;font-size:14px;line-height:1.3}#tmWith.hide,#tmap:has(#tmPick:not(.hide)):not(.drawing) #tmWith{display:none}#tmWith .btn{white-space:nowrap}@media (min-width:641px){#tmWith{left:auto;right:calc(12px + var(--sar));bottom:calc(12px + var(--sab));transform:none}}#tmap.drawing #tmWith{bottom:auto;top:calc(12px + var(--sat))}
 #tmMake .mkhead{display:flex;align-items:center;justify-content:space-between;font:800 22px "Barlow Condensed","Arial Narrow",sans-serif;text-transform:uppercase}
 #mkNums{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center;font-size:14px}#mkNums:empty{display:none}#mkNums b{font-size:18px}#mkNums span{display:inline-flex;align-items:center;gap:6px}
@@ -1144,9 +1150,10 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
     <button class="on" data-tab="featured">Featured</button>
     <button data-tab="fun">Fun maps</button>
     <button data-tab="nearby">In view</button>
+    <button data-tab="rides">Your rides</button>
     <button data-tab="results" class="hide">Results</button>
   </div>
-  <div id="list"></div>
+  <div id="list"></div><input type="file" id="realFile" class="hide" multiple accept=".gpx,.tcx,.fit,.gz" aria-label="A ride file">
   <div id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · Ski areas via <a href="https://openskimap.org" target="_blank" rel="noopener">OpenSkiMap</a> · Terrain: Mapzen / AWS Open Data, USGS 3DEP · <span class="noportal">Imagery: Esri, Sentinel-2 cloudless (EOX)</span><span class="onlyportal" id="creditOpen">Imagery: national orthophotos; contains modified Copernicus Sentinel data</span>. Not for navigation.</div>
 </aside>
 <div id="pickHint" class="glass" data-say="pick"></div>
@@ -1243,6 +1250,7 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
   </div>
 </div>
 
+<div id="padAim" class="hide" aria-hidden="true"></div>
 <div id="tmap" class="hide">
   <canvas id="tmapC"></canvas>
   <div class="tmhead glass"><div><b>Trail map</b><span class="muted" data-say="trailMap"></span><span class="tmpast" data-say="trailMapPast"></span></div><button class="btn sm" id="tmDraw">Draw a trail</button><button class="icon-btn" id="tmClose" aria-label="Close map">✕</button></div>
@@ -1258,7 +1266,7 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
 
 <aside id="trails" class="panel glass hide">
   <header><h2>Trails &amp; lifts</h2><button class="btn sm" id="trailDraw">Draw a trail</button><button class="icon-btn" data-close aria-label="Close">✕</button></header>
-  <div class="tabs" id="trailTabs"><button class="on" data-k="mtb">Bike trails</button><button data-k="run">Ski runs</button><button data-k="path">Paths</button><button data-k="lift">Lifts</button></div>
+  <div class="tabs" id="trailTabs"><button class="on" data-k="mtb">Bike trails</button><button data-k="run">Ski runs</button><button data-k="path">Paths</button><button data-k="lift">Lifts</button><button data-k="real" id="realTab" class="hide">Your ride</button></div>
   <div class="rmode" id="raceMode" role="group" aria-label="How to ride a trail"><button data-v="0">Time trial</button><button data-v="1">Race</button><button data-v="3">Mass start</button><button data-v="2">Enduro</button></div>
   <p id="raceSay" class="muted"></p>
   <div class="tfilter"><input id="trailQ" placeholder="Filter by name" autocomplete="off" spellcheck="false" enterkeyhint="search"><div class="seg" id="trailSort"><button data-v="near" class="on">Near</button><button data-v="drop">Drop</button><button data-v="diff">Easy first</button><button data-v="new" title="Trails you have not ridden yet, nearest first">To ride</button></div></div>

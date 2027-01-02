@@ -1,11 +1,11 @@
 // First-ride tutorial: each step finishes when the rider actually does the thing. Pure logic.
 const STEPS = [
-  { id: 'pedal', pads: ['stick'], key: 'Hold <kbd>W</kbd> to pedal. Gravity does most of the work downhill.', touch: 'Push the pad <b>up</b> to pedal.' },
+  { id: 'pedal', pads: ['stick'], key: 'Hold <kbd>W</kbd> to pedal. Gravity does most of the work downhill.', touch: 'Push the pad <b>up</b> to pedal.', pad: 'Hold <b>{pad RT}</b> to pedal. Gravity does most of the work downhill.' },
   { id: 'steer', pads: ['stick'], key: 'Steer with <kbd>A</kbd> and <kbd>D</kbd>. Carve a big turn.', touch: 'Steer with the pad, <b>left and right</b>. Carve a big turn.' },
-  { id: 'brake', pads: ['stick', 'brake'], key: 'Get some speed, then hold <kbd>S</kbd> to brake.', touch: 'Get some speed, then hold <b>BRAKE</b> (or pull the pad down).' },
+  { id: 'brake', pads: ['stick', 'brake'], key: 'Get some speed, then hold <kbd>S</kbd> to brake.', touch: 'Get some speed, then hold <b>BRAKE</b> (or pull the pad down).', pad: 'Get some speed, then hold <b>{pad LT}</b> to brake.' },
   { id: 'hop', pads: ['hop'], key: 'Hold <kbd>Space</kbd> to load the suspension, let go to hop.', touch: 'Hold <b>HOP</b> to load, let go to pop.' },
   { id: 'air', pads: ['hop'], key: 'Find a jump or roller and hop off the lip. Use <kbd>W</kbd>/<kbd>S</kbd> in the air to match the landing.', touch: 'Hop off a jump lip. In the air, push the pad up or down to match the landing.' },
-  { id: 'trails', pads: [], key: 'Press <kbd>T</kbd> to pick a trail or ride a lift. Have fun.', touch: 'Tap the <b>mountain</b> button to pick a trail or ride a lift.' },
+  { id: 'trails', pads: [], key: 'Press <kbd>T</kbd> to pick a trail or ride a lift. Have fun.', touch: 'Tap the <b>mountain</b> button to pick a trail or ride a lift.', pad: 'Press <b>{pad MENU}</b> to pick a trail or ride a lift. The left stick goes from one to the next.' },
 ];
 
 export class Tutorial {

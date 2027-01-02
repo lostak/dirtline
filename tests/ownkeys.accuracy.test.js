@@ -12,7 +12,7 @@ const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')
 const AZERTY = { KeyQ: 'a', KeyW: 'z', KeyA: 'q', KeyZ: 'w', KeyM: ',', Semicolon: 'm' };
 
 test('the list holds every key the ride listens to, and each once', () => {
-  const main = src('main.js'), at = main.slice(main.indexOf("addEventListener('keydown', (e) => {\n  const r = route(e);"), main.indexOf('const gp = pad.poll()')) + main.slice(main.indexOf('const kb = { steer'), main.indexOf('const kb = { steer') + 500);
+  const main = src('main.js'), at = main.slice(main.indexOf("addEventListener('keydown', (e) => {\n  const r = route(e);"), main.indexOf('const pp = pad.poll()')) + main.slice(main.indexOf('const kb = { steer'), main.indexOf('const kb = { steer') + 500);
   const heard = new Set([...at.matchAll(/'(Key[A-Z]|Space|ShiftLeft)'/g)].map((m) => m[1])), listed = ACTIONS.map((a) => a[1]);
   assert.deepEqual([...heard].sort(), [...listed].sort()); assert.equal(new Set(listed).size, listed.length); assert.equal(new Set(ACTIONS.map((a) => a[0])).size, ACTIONS.length);
   for (const [, code] of ACTIONS) assert.equal(whyNot(code), null, code);

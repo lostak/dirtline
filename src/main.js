@@ -20,7 +20,7 @@ import { FIND } from './finder.js';
 import { GHOST, lookCode, readLook, ghostKit, ghostName } from './ghostlook.js';
 import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } from './online.js';
 import { route, submitFor, allowMenu } from './keys.js';
-import { say as saidHere, tip, TIPS, dress as sayPage, helpHTML, keyedHTML } from './controls.js';
+import { say as saidHere, tip, TIPS, dress as sayPage, helpHTML, keyedHTML, worded } from './controls.js';
 import { mine } from './ownkeys.js';
 import { KeyPanel } from './keypanel.js';
 import { TrailMap } from './trailmap.js';
@@ -51,7 +51,7 @@ import { Airborne } from './airpose.js';
 import { Legs, Pedalling, FootDown, Dab, ghostMotion } from './legs.js';
 import { clockText } from './gate.js';
 import { Splits, lineSplits, sections, sectionsHtml, splitWords, SPLIT } from './splits.js';
-import { pace as paceOf, mergeRoutes, listRoutes, routeStats, startRoute, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, refTime, routeOf, lieOf, fallsAs, MEDALS } from './runs.js';
+import { pace as paceOf, mergeRoutes, listRoutes, routeStats, startRoute, Run, Records, fmtTime, ghostAt, linkGhost, decodeGhost, medalTimes, medalFor, refTime, routeOf, lieOf, fallsAs, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { byArea, homeArea } from './areas.js';
@@ -70,6 +70,7 @@ import { STORM, Storm, placeKey, stormy, thundery, thunderOf } from './storm.js'
 import { TiltSteer, TILT } from './tilt.js';
 import { TRICKS, BOOK, describeLanding, trickWords, trickPoints, worthTelling } from './tricks.js';
 import { STYLE_KEYS, packStyle } from './style.js';
+import { PadMenu, MENU } from './padmenu.js';
 import { Pad, merge as mergeInput, rumbleFor, phoneBuzz, trailFeel } from './pad.js';
 import { Tutorial } from './tutorial.js';
 import { Behind, ResScaler, startScale, keptScale, FrameStats, ceilOf } from './perf.js';
@@ -111,6 +112,7 @@ import { WAKE, easeTo, shelter, shown } from './slipstream.js';
 import { RUB, rub, rubbed } from './elbow.js';
 import { Line } from './trace.js';
 import { Plan, Field, FIELD, canRace, drawField, fieldRows, howMany, inOrder, lineOn, nth, whoReal, withReal, REAL } from './field.js';
+import { Overground, ofClip, ofGhost } from './overground.js';
 import { LINE_PX } from './slender.js';
 import { lightSward } from './sward.js';
 import { Strew } from './strew.js';
@@ -169,6 +171,7 @@ function gameLink(params) {
   const q = params instanceof URLSearchParams ? params : null;
   const pairs = q ? [...q] : Object.entries(params);
   if (PORTAL) { const l = portalSdk.inviteLink(Object.fromEntries(pairs)); if (l) return l; }
+  const g = q && q.get('g'); if (g) { const rest = new URLSearchParams(pairs.filter(([k]) => k !== 'g')); return `${location.origin}${location.pathname}?${rest}#g=${encodeURIComponent(g)}`; }   // (a run is long: behind the # it is not sent to the server, and servers refuse addresses that are too long)
   const search = q ? `${q}` : pairs.map(([k, v]) => `${k}=${k === 'at' ? v : encodeURIComponent(v)}`).join('&');
   return `${location.origin}${location.pathname}?${search}`;
 }
@@ -215,7 +218,7 @@ const board = new Board({ enabled: () => settings.online === '1', name: () => se
 const saveSettings = () => localStorage.setItem('dirtline:settings', JSON.stringify(settings));
 mine.set(settings.keys); sayPage(document, isTouch); showHelp();
 // keys of your own, and their names as your keyboard has them: whatever names one is said again when that changes
-const keysSaid = () => { sayPage(document, isTouch); showHelp(); keyPanel.draw(); };
+const keysSaid = () => { sayPage(document, isTouch); showHelp(); keyPanel.draw(); if (tut && !tut.done) showTut(); };
 const keyPanel = new KeyPanel($('keyPick'), mine, () => { keys.clear(); settings.keys = mine.save(); saveSettings(); keysSaid(); });
 const learnKey = (e) => { if (!e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && mine.learn(e.code, e.key)) keysSaid(); };
 $(isTouch ? 'handRow' : 'keysRow').classList.remove('hide');
@@ -313,8 +316,9 @@ loader.parallel = isTouch ? 4 : 6;
 const sound = new Sound().bindPage();
 // game controllers: polled every frame; rumble and phone buzz on landings, crashes and bottom-outs
 const pad = new Pad();
-addEventListener('gamepadconnected', () => { toast('Controller connected', 1800); showHelp(true); sound.wake(soundWanted()); });
-addEventListener('gamepaddisconnected', () => { if (!pad.current()) { toast('Controller disconnected', 1800); showHelp(); } });
+let pads = true;   // (one that was there before the page has no event for it until a button is pressed)
+addEventListener('gamepadconnected', () => { pads = true; toast('Controller connected', 1800); showHelp(true); sound.wake(soundWanted()); });
+addEventListener('gamepaddisconnected', () => { if (!pad.current()) { pads = false; toast('Controller disconnected', 1800); showHelp(); } });
 function feel(ev) {
   sound.event(ev);
   if (settings.rumble === '0') return;
@@ -430,7 +434,7 @@ function readInput() {
   if (isTouch && (touch.x || touch.y)) { steer = touch.x; fwd = -touch.y; }
   if (tilt.kind !== '0') steer = clamp(steer + tilt.read(!!bike && !bike.grounded), -1, 1);
   // PUMP held and pulling back, or the front wheel up already: that is your weight on the bike, not the brake or the pedals (src/manual.js)
-  const gp = pad.poll(), trick = k('KeyJ') || touch.trick || tapped, man = !!bike && bike.grounded && (bike.up > 0 || !!bike.man || (bike.speed > MANUAL.SLOW && (trick || (gp && gp.trick)) && Math.min(fwd, gp ? gp.fwd : 0) < -MANUAL.PULL));
+  const pp = pad.poll(), gp = padded ? null : pp, trick = k('KeyJ') || touch.trick || tapped, man = !!bike && bike.grounded && (bike.up > 0 || !!bike.man || (bike.speed > MANUAL.SLOW && (trick || (gp && gp.trick)) && Math.min(fwd, gp ? gp.fwd : 0) < -MANUAL.PULL));
   tapped = false;
   // keyboard / touch and a controller together: the biggest push on each axis wins
   const kb = { steer, fwd, pedal: man ? 0 : Math.max(0, fwd), brake: Math.max(0, man ? 0 : -fwd, touch.brake ? 1 : 0),
@@ -447,6 +451,28 @@ function readInput() {
   inp.hop = m.hop; inp.trick = m.trick; inp.sprint = m.sprint; inp.tuck = m.tuck;
   return inp;
 }
+// everything else a controller does: lifts, runs, panels, maps (src/padmenu.js). What the game does on a key is asked for with that key
+let padded = false; const padKey = (id) => window.dispatchEvent(new KeyboardEvent('keydown', { code: mine.of(id), bubbles: true })), padUp = (id) => window.dispatchEvent(new KeyboardEvent('keyup', { code: mine.of(id), bubbles: true }));
+const isUp = (id) => !$(id).classList.contains('hide');
+const padMenu = new PadMenu({
+  open: () => mode !== 'ride' || paused() || garage.isOpen() || isUp('film') || isUp('shot') || !!together.watch, riding: () => mode === 'ride' && !!bike && !replay, replay: () => !!replay,
+  key: (id) => { padKey(id); padUp(id); }, back: () => { for (const t of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(t, { code: 'Escape', key: 'Escape', bubbles: true })); },
+  has: (k) => (k === 'map' ? true : k === 'crew' ? together.on : true), now: () => (tmap.isOpen ? 'map' : openPanel && MENU.MAIN.includes(openPanel) ? openPanel : null),
+  panel: (k) => { if (tmap.isOpen) toggleMap(); if (k === 'map') { if (openPanel) togglePanel(openPanel); toggleMap(); return; } const b = $({ trails: 'bTrails', crew: 'bCrew', prof: 'bProf', settings: 'bSettings' }[k]); if (openPanel !== k) b.click(); },
+  home: () => (isUp('shot') ? $('shot') : isUp('film') ? $('film') : isUp('riderPage') ? $('riderPage') : garage.isOpen() ? $('garage') : tmap.isOpen ? (isUp('tmPick') ? $('tmPick') : $('tmap')) : openPanel ? $(openPanel) : mode === 'pick' ? document.querySelector('.maplibregl-popup') || $('list') : mode === 'loading' ? $('loading') : $('watchBar')),
+  card: () => (isUp('result') ? $('result') : null), seek: (d) => { if (replay && !replay.shotOpen) replaySeek(replay.player.t + d * 2); },
+  look: (x, y, dt) => { if (bike && camMode !== 2) liftLook.aim(x, y, dt, camMode === 1 ? 1 : -1); },
+  map: () => {
+    if (tmap.isOpen) { const r = tmap.cv.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; return { x, y, pan: (dx, dy) => { tmap.cx += dx / tmap.scale; tmap.cz += dy / tmap.scale; tmap.draw(); }, zoom: (k) => { tmap.zoomAt(x, y, k); tmap.draw(); }, tap: () => tmap.tap(x, y) }; }
+    const m = mode === 'pick' && !openPanel && !garage.isOpen() && globe && globe.map; if (!m) return null; const c = m.getCanvas(), r = c.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    return { x, y, pan: (dx, dy) => m.panBy([dx, dy], { animate: false }), zoom: (k) => m.zoomTo(m.getZoom() + Math.log2(k), { animate: false }), tap: () => { for (const t of ['mousedown', 'mouseup', 'click']) c.dispatchEvent(new MouseEvent(t, { clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, detail: 1 })); } };
+  },
+  aim: ({ x, y }) => { const e = $('padAim'); e.style.left = `${x}px`; e.style.top = `${y}px`; e.classList.remove('hide'); clearTimeout(aimT); aimT = setTimeout(() => e.classList.add('hide'), 4000); },
+  used: (make) => { if (mine.pad === make) return; mine.pad = make; document.body.classList.add('padded'); keysSaid(); },
+});
+let aimT = 0;
+// a key, the mouse or a finger again: back to their names
+for (const t of ['keydown', 'pointerdown']) addEventListener(t, (e) => { if (!e.isTrusted || !mine.pad) return; mine.pad = ''; document.body.classList.remove('padded'); padMenu.to(null); keysSaid(); }, true);
 // a controller's press-once buttons: Y camera, View replay (like C and V)
 function padActions(gp) {
   if (!gp.camPress && !gp.replayPress) return;
@@ -487,9 +513,9 @@ if (isTouch) { $('tiltRow').classList.toggle('hide', !tilt.can); if (settings.ti
   hold($('bHop'), 'hop'); hold($('bTrick'), 'trick'); hold($('bBrake'), 'brake'); hold($('bTuck'), 'tuck');
   // with PUMP held, pulling the pad back is a manual; in the air the pad says which trick
   for (const n of ['pointerdown', 'pointerup', 'pointercancel', 'pointerleave']) $('bTrick').addEventListener(n, () => { const up = !!bike && !bike.grounded; $('padLow').textContent = !touch.trick ? 'BRAKE' : up ? 'NO HANDS' : 'MANUAL'; $('padHigh').textContent = touch.trick && up ? 'SUPERMAN' : 'PEDAL'; });
-  // on a lift, a drag on the view looks round (src/lifts.js LookRound)
+  // a drag on the view looks round, on a lift or riding (src/lifts.js LookRound)
   let at = null; const drop = (e) => { if (at && e.pointerId === at.id) { at = null; liftLook.held = false; } };
-  $('c').addEventListener('pointerdown', (e) => { if (at || !ride || !(ride.lift || (together.watch && together.liftView)) || replay) return; at = { id: e.pointerId, x: e.clientX, y: e.clientY }; liftLook.held = true; });
+  $('c').addEventListener('pointerdown', (e) => { if (at || !ride || !bike || (!ride.lift && together.watch && !together.liftView) || camMode === 2 || replay) return; at = { id: e.pointerId, x: e.clientX, y: e.clientY }; liftLook.held = true; });
   addEventListener('pointermove', (e) => { if (!at || e.pointerId !== at.id) return; liftLook.drag(e.clientX - at.x, e.clientY - at.y); at.x = e.clientX; at.y = e.clientY; });
   addEventListener('pointerup', drop); addEventListener('pointercancel', drop);
   document.addEventListener('contextmenu', (e) => { const sel = getSelection(); if (!allowMenu(e.target, sel && !sel.isCollapsed && e.target.contains(sel.anchorNode) ? String(sel) : '', mode === 'ride')) e.preventDefault(); });
@@ -549,7 +575,18 @@ function featuredHtml() {
   let i = 0; return `<div class="events">${dailyCard()}${cupHtml(weekOf(dayKey()))}${seasonHtml(seasonOf(), placeName)}</div><div class="areas" role="group" aria-label="Part of the world"><button data-area="" class="${area ? '' : 'on'}" aria-pressed="${!area}">All ${FEATURED.length}</button>${PARTS.map((a) => `<button data-area="${a.id}" class="${area === a.id ? 'on' : ''}" aria-pressed="${area === a.id}">${esc(a.name)}</button>`).join('')}</div>`
     + shownParts().map((a) => `<h4 class="area">${esc(a.name)}<small>${a.spots.length}</small></h4>${a.spots.map((p) => card(p, i++)).join('')}`).join('');
 }
+// a ride you did for real, from its file (src/realui.js, loaded when it is asked for)
+let realMod = null, real = null;
+const needReal = () => (realMod ||= import('./realui.js').then((M) => (real = new M.RealRides({ spots: FEATURED, toast: (t, ms) => (mode === 'ride' ? toast(t, ms) : toastPick(t)), fmtTime, fmtLen, fmtAlt, dif: difIcon, best: bestOf, fresh: () => { if (tab === 'rides') renderList(); }, go: (p) => { if (mode === 'ride') exitRide(); startRide(p); } }))).catch((e) => { realMod = null; throw e; }));
+const openReal = (files) => { if (files && files.length) needReal().then((R) => R.open(files)).catch(() => toast('That could not be opened. Try it again.')); };
+{
+  const inp = $('realFile'); if (isTouch) inp.removeAttribute('accept');   // (phones grey out files of a kind they do not know)
+  inp.onchange = () => { const f = [...inp.files]; inp.value = ''; openReal(f); };
+  const holds = (e) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files'); addEventListener('dragover', (e) => { if (holds(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  addEventListener('drop', (e) => { if (holds(e)) { e.preventDefault(); openReal(e.dataTransfer.files); } });
+}
 function renderList() {
+  if (tab === 'rides') { if (real) $('list').innerHTML = real.html(); else { $('list').innerHTML = ''; needReal().then(() => { if (tab === 'rides') renderList(); }, () => toast('That could not be loaded. Try it again.')); } return; }
   const l = currentList();
   $('list').innerHTML = tab === 'featured' ? featuredHtml() : l.length ? l.slice(0, 120).map(card).join('') : `<p class="muted" style="padding:12px">${tab === 'nearby' ? 'Zoom in on a mountain range to list the ski areas in view.' : 'Nothing found.'}</p>`;
 }
@@ -563,7 +600,8 @@ $('list').addEventListener('click', (e) => {
   if (e.target.closest('#dailyCal')) { openDaily(); return; }
   if (e.target.closest('#cupGo')) { rideCup(); return; } const sg = e.target.closest('[data-season]'); if (sg) { seasonGo(sg.dataset.season); return; }
   if (e.target.closest('#cupTab')) { openDaily(); const c = $('dailyBody').querySelector('.cup'); if (c) c.scrollIntoView({ block: 'start' }); return; }
-  const b = e.target.closest('.card'); if (!b) return;
+  if (e.target.closest('#realOpen')) { $('realFile').click(); return; } if (e.target.closest('#realForget')) { real.forget(); return; }
+  const b = e.target.closest('.card'); if (!b) return; if (b.dataset.ride) { real.ride(b.dataset.ride); return; }
   const p = currentList()[Number(b.dataset.i)];
   if (p && p.kind === 'fun') startRide(p);   // (there is nothing to see of it on the globe)
   else if (p && globe) globe.show(p);
@@ -571,6 +609,7 @@ $('list').addEventListener('click', (e) => {
 document.querySelectorAll('#rail .tabs button').forEach((b) => b.addEventListener('click', () => {
   tab = b.dataset.tab;
   document.querySelectorAll('#rail .tabs button').forEach((x) => x.classList.toggle('on', x === b));
+  b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   renderList();
 }));
 $('search').addEventListener('submit', async (e) => {
@@ -837,7 +876,7 @@ async function startRide(p) {
   sw.check(4000);   // once the ride has settled: are the game's files still current?
   if (start.route) prepareRun(start.route, !!p.challenge || !!ride.seasonGo);
   if (!settings.tutDone) startTutorial();
-  together.start(p);
+  together.start(p); showReal(!at);
   ride.prevY = null;
   award(progress.place(cellOf(p.lat, p.lon)));
 }
@@ -959,7 +998,7 @@ function trailLog(kind = 'mtb') {
 }
 function renderProgress() {
   const el = $('trailProg');
-  if (!ride || trailTab === 'lift' || trailTab === 'path') { el.classList.add('hide'); return; }
+  if (!ride || trailTab === 'lift' || trailTab === 'path' || trailTab === 'real') { el.classList.add('hide'); return; }
   const { total, done } = trailLog(trailTab);
   el.classList.toggle('hide', !total);
   if (!total) return;
@@ -967,10 +1006,32 @@ function renderProgress() {
   el.innerHTML = `<div class="tpbar"><i style="width:${(100 * done / total).toFixed(1)}%"></i></div><span>${done === total ? `All ${total} ${noun} ridden here` : `${done} of ${total} ${noun} ridden here`}</span>`;
 }
 const heldBy = (r, best = null) => { const h = together.holder(crewKey(r), best && best.time); return h ? `<span class="pk held${h.you ? ' me' : ''}" title="Fastest among your friends">${h.you ? 'YOU' : esc(h.name).toUpperCase()} ${fmtTime(h.secs)}</span>` : ''; };   // which of your friends is fastest on it
+// the tab with your real ride: there when you came with one
+function showReal(open = false) {
+  const b = $('realTab'), on = !!(ride && ride.place.real); b.classList.toggle('hide', !on); if (!on) { if (trailTab === 'real') document.querySelector('#trailTabs button').click(); return; }
+  if (open) { b.click(); if (openPanel !== 'trails') togglePanel('trails'); }
+}
+function renderReal(el) {
+  const at = ride; if (!real) { needReal().then(() => { if (ride === at) renderTrails(); }, () => {}); return; }
+  if (!ride.listed.length && !ride.routes.length) { el.innerHTML = '<p class="muted" style="padding:10px">Loading trails from OpenStreetMap…</p>'; return; }
+  const f = real.found(ride); el.innerHTML = f ? `<p class="muted realsay">${esc(real.say(f))}</p>${real.rows(f)}` : '<p class="muted" style="padding:10px">That ride is no longer on this device.</p>';
+}
+// your real ride on one of them for a friend, or in the replay
+async function useReal(b) {
+  const now = ride, high = (x, z) => world.ground(x, z), x = real.found(ride).on[Number(b.dataset.send ?? b.dataset.see)], v = b.dataset.send != null ? real.sent(x, high) : real.rival(x.route, x.best, high), lr = ride.lastRun; await world.groundLine(v.ghost).catch(() => {}); if (ride !== now || replay) return;
+  if (b.dataset.send != null) { sendChallenge(v); return; } if (openPanel === 'trails') togglePanel('trails');
+  try { showRun(x.route, { ghost: v.ghost, secs: v.time, flat: true, who: { name: v.name, ...readLook(lookCode(kitIds())) } }, lr && lr.route === x.route && lr.clip && lr.clip.length > 1 ? lr : null); } catch { toast('That ride can\'t be shown here.'); }
+}
+function raceReal(b) {
+  const f = real.found(ride), high = (x, z) => world.ground(x, z), go = (r, run) => { if (run) { ride.nextRival = real.rival(r, run, high); world.groundLine(ride.nextRival.ghost).catch(() => {}); } teleportToRoute(r); }; if (!f) return; togglePanel('trails');
+  if (b.dataset.real != null) { const x = f.on[Number(b.dataset.real)]; go(x.route, x.best); return; }
+  const i = Number(b.dataset.off), x = real.build(f, i, maker.o.at(), ride.frame); if (x.why) { toast(wordsIn(x.why, settings.units === 'imperial'), 5000); return; }
+  sketches.add(x.t); account.sync(false); layDrawn(x.t.code, (r) => go(r, real.timed(f, i, r)));
+}
 function renderTrails() {
   if (!ride || openPanel !== 'trails') return;
   const el = $('trailList');
-  renderProgress();
+  renderProgress(); $('trails').classList.toggle('real', trailTab === 'real'); if (trailTab === 'real') { renderReal(el); return; }
   if (trailTab === 'lift') {
     const lifts = (ride.lifts || []).filter((l) => l.rideable);
     el.innerHTML = lifts.length ? lifts.map((l, i) => `<button class="trow" data-lift="${i}"><span class="dif lift"></span><span class="nm">${esc(l.name)}</span><span class="mt">${fmtLen(l.len)}</span></button>`).join('') : '<p class="muted" style="padding:10px">No bike-friendly lifts mapped here.</p>';
@@ -990,7 +1051,8 @@ function renderTrails() {
   }).join('') : trailQ ? `<p class="muted" style="padding:10px">No trail here matches “${esc(trailQ)}”.</p>` : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within ${inUnits(5000, 'km', settings.units === 'imperial')}. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`);
 }
 $('trailList').addEventListener('click', (e) => {
-  const b = e.target.closest('.trow'); if (!b || !ride) return;
+  const other = e.target.closest('[data-send],[data-see]'); if (other && ride) { useReal(other); return; }
+  const b = e.target.closest('.trow'); if (!b || !ride) return; if (b.dataset.real != null || b.dataset.off != null) { raceReal(b); return; }
   if (b.dataset.lift != null) { const l = ride.lifts.filter((x) => x.rideable)[Number(b.dataset.lift)]; togglePanel('trails'); goToLift(l); return; }
   const from = b.dataset.offer && ride.offers.find((o) => o.t.id === b.dataset.offer); if (from) { togglePanel('trails'); layDrawn(from.t.code, (r) => rideTrail(r)); return; }
   const r = ride.listed[Number(b.dataset.r)];
@@ -1107,7 +1169,7 @@ function prepareRun(r, countdown) {
   run.ownLine = run.ghostData = (mine || {}).ghost || null; run.ghostLook = (mine || {}).look || '';
   if (ride.place.challenge && (ride.place.trail === r.id || ride.place.trail === r.name)) { run.rival = ride.place.challenge; }
   if (ride.nextRival && ride.nextRival.route === r) { run.rival = ride.nextRival; ride.nextRival = null; }
-  if (run.season) { const b = run.season.beat; run.rival = b ? { ghost: ghostOn(r, b.time, b.id), time: b.time, name: b.name } : null; run.ghostData = null; }
+  if (run.season) { const b = run.season.beat; run.rival = b ? { ghost: ghostOn(r, b.time, b.id), time: b.time, name: b.name, flat: true } : null; if (b) world.groundLine(run.rival.ghost).catch(() => {}); run.ghostData = null; }
   run.splits = new Splits(r); run.against = againstOf(run, mine); showSplit(null); if (countdown && !run.against) setTimeout(() => { if (ride && ride.run === run) run.against ||= goldOf(run); }, 1200);   // (in the quiet of the countdown)
   dressGhost(run.rival ? lookCode(run.rival.look || run.rival.ghost.look) : run.ghostLook);
   judgeRun(run, r); ride.run = run;
@@ -1115,7 +1177,7 @@ function prepareRun(r, countdown) {
   $('result').classList.add('hide');
   $('runBox').classList.remove('hide');
   $('runTime').textContent = '0:00.00';
-  const held = together.holder(crewKey(r), run.best || null), info = (rec) => `${run.daily ? `<b class="dly">DAILY #${dailyNumber(run.daily)}${run.late ? ' · PRACTICE' : ''}</b> ` : run.cup ? `<b class="dly">CUP ${run.cup.i + 1} OF ${CUP.STAGES}</b> ` : run.season ? `<b class="dly">${run.season.run === 'q' ? 'QUALIFYING' : 'FINAL'}</b> ` : ''}${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${stages.at(r) ? ` · stage ${stages.e.i + 1} of ${stages.e.stages.length}` : run.race && !grp ? ` · race of ${run.race.length + 1}` : run.rival ? run.season ? '' : ` · beat ${run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${held && !held.you && !run.rival && !run.race ? ` · ${esc(held.name)} ${fmtTime(held.secs)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
+  const held = together.holder(crewKey(r), run.best || null), info = (rec) => `${run.daily ? `<b class="dly">DAILY #${dailyNumber(run.daily)}${run.late ? ' · PRACTICE' : ''}</b> ` : run.cup ? `<b class="dly">CUP ${run.cup.i + 1} OF ${CUP.STAGES}</b> ` : run.season ? `<b class="dly">${run.season.run === 'q' ? 'QUALIFYING' : 'FINAL'}</b> ` : ''}${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${stages.at(r) ? ` · stage ${stages.e.i + 1} of ${stages.e.stages.length}` : run.race && !grp ? ` · race of ${run.race.length + 1}` : run.rival ? run.season ? '' : ` · beat ${run.rival.real ? 'your real self ' : run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${held && !held.you && !run.rival && !run.race ? ` · ${esc(held.name)} ${fmtTime(held.secs)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
   $('runInfo').innerHTML = info(null);
   if (run.judge) { $('runInfo').innerHTML = `${SHOW.NAME} · ${run.judge.jumps.length} jumps, a trick off each · gold is ${SHOW_MEDALS.gold}`; $('runMedals').innerHTML = ''; $('runTime').textContent = '0.0'; } else renderRunMedals(run);
   run.goalTold = 0; chaseGoals(run);
@@ -1250,9 +1312,9 @@ function finishRun(res) {
     const beat = run.rival && !run.season ? run.t < run.rival.time : null;
     if (run.route.kind === 'mtb' && !stages.on) { const ref = lieOn(run.route).ref, p = learn(+settings.pace || 0, run.t, ref); if (p) { settings.pace = String(p); saveSettings(); } }   // (how you ride: for a fair start on trails you don't know)
     const first = r.best && !r.prev, log = first ? trailLog(run.route.kind) : null;
-    $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : run.daily ? (r.best ? 'Daily trail · new best' : 'Daily trail') : first ? 'New trail ridden' : r.best ? 'New best' : 'Finished';
+    $('resKind').textContent = beat !== null && run.rival.real ? (beat ? 'You beat your real self' : 'Your real self was faster') : beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : run.daily ? (r.best ? 'Daily trail · new best' : 'Daily trail') : first ? 'New trail ridden' : r.best ? 'New best' : 'Finished';
     $('resTime').textContent = fmtTime(run.t); $('resAgain').innerHTML = keyedHTML('Ride it again <kbd>R</kbd>'); $('resChallenge').classList.remove('hide');
-    $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival && !run.season ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}${log && log.total ? `<br>${log.done} of ${log.total} ${run.route.kind === 'run' ? 'ski runs' : 'trails'} ridden here` : ''}`;
+    $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival && !run.season ? ` · ${run.rival.real ? 'your real' : 'their'} time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}${log && log.total ? `<br>${log.done} of ${log.total} ${run.route.kind === 'run' ? 'ski runs' : 'trails'} ridden here` : ''}`;
     $('result').classList.remove('hide');
     recorder.mark(recState());
     ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice(), clip: recorder.clip(run.recFrom, recorder.t), company: company.clip(run.recFrom, recorder.t), daily: run.daily || null, cup: run.cup, season: run.season };
@@ -1323,12 +1385,19 @@ async function watchRun(r, row, b, own = false) {
   try {
     const g = await board.ghost(row.id, ride.frame); if (!ride || ride.token !== token || replay) return; const lr = ride.lastRun, mine = own && lr && lr.route === r && lr.clip && lr.clip.length > 1 ? lr : null;
     const free = GEAR.jersey.filter((o) => o.free && o.id !== settings.jersey), code = [...row.rider].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7), who = { name: row.rider, ...((g && g.look) || { jersey: free[code % free.length].id, helmet: GEAR.helmet.filter((o) => o.free)[code % 2].id, bike: 'trail' }) };
-    const o = beside({ ghost: g, time: row.secs, who }, mine, (x, z) => world.height(x, z)); if (!o) throw new Error('no line');
-    const M = mine && metres(r), A = mine && readLine(M, g, WATCH.EVERY, WATCH.FIRST), B = A && readLine(M, mine.ghost, 0.1, 0.1), ahead = (d, name, is) => `${name} ${is} ${Math.abs(d).toFixed(1)} s ${d >= 0 ? 'ahead' : 'behind'}`;
-    openReplay({ watch: true, ...o, run: { route: r, get time() { return mine && replay && !replay.who ? mine.time : row.secs; } }, label: mine ? `${row.rider} ${fmtTime(row.secs)} · you ${fmtTime(mine.time)}` : `${row.rider} · ${fmtTime(row.secs)}`,
-      gap: B ? (t, theirs) => { const d = apartAt(A, B, t, COACH.GRID); return d == null ? '' : theirs ? ahead(d, row.rider, 'is') : ahead(-d, 'You', 'are'); } : null });
-    if (replay && replay.waits) toast('Loading the trail…', WATCH.WAIT);
+    showRun(r, { ghost: g, secs: row.secs, who }, mine);
   } catch { toast(`${row.rider}'s run can't be watched: its line wasn't kept.`); } finally { b.disabled = false; }
+}
+// somebody's line in the replay, beside your own run of that trail if there is one (mine)
+// (flat: its heights are only the ground's, and it has to go over what is built on the trail: src/overground.js)
+const landOf = () => { const w = world; return { high: (x, z) => w.height(x, z), here: (x, z) => w.terrain.has(x, z) }; };
+function showRun(r, { ghost: g, secs, who, flat = false }, mine) {
+  const o = beside({ ghost: g, time: secs, who }, mine, (x, z) => world.height(x, z)); if (!o) throw new Error('no line');
+  const M = mine && metres(r), A = mine && readLine(M, g, WATCH.EVERY, WATCH.FIRST), B = A && readLine(M, mine.ghost, 0.1, 0.1), ahead = (d, name, is) => `${name} ${is} ${Math.abs(d).toFixed(1)} s ${d >= 0 ? 'ahead' : 'behind'}`;
+  openReplay({ watch: true, ...o, kind: flat ? 'Your real ride' : '', run: { route: r, get time() { return mine && replay && !replay.who ? mine.time : secs; } }, label: mine ? `${who.name} ${fmtTime(secs)} · you ${fmtTime(mine.time)}` : `${who.name} · ${fmtTime(secs)}`,
+    gap: B ? (t, theirs) => { const d = apartAt(A, B, t, COACH.GRID); return d == null ? '' : theirs ? ahead(d, who.name, 'is') : ahead(-d, 'You', 'are'); } : null });
+  if (flat && replay) { replay.over = new Overground(ofClip(o.company[0].clip), landOf()); }
+  if (replay && replay.waits) toast('Loading the trail…', WATCH.WAIT);
 }
 // ---------- trails somebody drew (src/drawn.js, src/maker.js) ----------
 const codeOf = (r) => { const t = r && ride && isDrawn(r.id) && ride.drawn.find((o) => `way/${o.id}` === r.id); return t ? t.code : ''; };
@@ -1365,7 +1434,7 @@ function drawnCard(r) {
 }
 function challengeLink(lr) {
   const p = ride.place;
-  const q = new URLSearchParams({ at: `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`, n: p.name, t: codeOf(lr.route) ? lr.route.id : lr.route.name || lr.route.id, gt: lr.time.toFixed(2), g: encodeGhost(lr.ghost), gl: lookCode(kitIds()), ...(NAME_RE.test(settings.rider) && { gw: settings.rider }) });
+  const q = new URLSearchParams({ at: `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`, n: p.name, t: codeOf(lr.route) ? lr.route.id : lr.route.name || lr.route.id, gt: lr.time.toFixed(2), g: linkGhost(lr.ghost), gl: lookCode(kitIds()), ...(NAME_RE.test(settings.rider) && { gw: settings.rider }), ...(lr.real && { gr: '1' }) });
   if (p.id) q.set('s', p.id);
   if (codeOf(lr.route)) q.set('dl', codeOf(lr.route));
   return gameLink(q);
@@ -1373,9 +1442,12 @@ function challengeLink(lr) {
 $('resChallenge').onclick = async () => {
   if (!ride || !ride.lastRun) return;
   if (ride.lastRun.daily) { shareDaily(ride.lastRun.daily); return; } if (ride.lastRun.cup) { shareCup(ride.lastRun.cup.week); return; }
-  const url = challengeLink(ride.lastRun), text = `Beat my ${fmtTime(ride.lastRun.time)} on ${ride.lastRun.route.name} at ${ride.place.name} in Dirtline`;
-  try { if (navigator.share) await navigator.share({ title: 'Dirtline challenge', text, url }); else { await navigator.clipboard.writeText(`${text}: ${url}`); toast('Challenge link copied'); } } catch { /* cancelled */ }
+  sendChallenge(ride.lastRun);
 };
+async function sendChallenge(lr) {
+  const url = challengeLink(lr), text = `Beat my ${lr.real ? 'real ' : ''}${fmtTime(lr.time)} on ${lr.route.name} at ${ride.place.name} in Dirtline`;
+  try { if (navigator.share) await navigator.share({ title: 'Dirtline challenge', text, url }); else { await navigator.clipboard.writeText(`${text}: ${url}`); toast('Challenge link copied'); } } catch { /* cancelled */ }
+}
 // ---------- the weekly cup (src/cup.js): one mountain, three stages, the lowest sum of your best times ----------
 // which stage of this week's this trail is, where you came for the cup: { week, i }, or null
 function cupRun(r) { const p = ride.place, i = p.cup && ride.cup && cupOpen(p.cup, dayKey()) ? ride.cup.findIndex((s) => routeKey(s) === routeKey(r)) : -1; return i >= 0 ? { week: p.cup, i } : null; }
@@ -1722,7 +1794,7 @@ function showTut() {
   if (!tut || tut.done) { $('tut').classList.add('hide'); if (tut && tut.done) { settings.tutDone = '1'; saveSettings(); } return; }
   $('tut').classList.remove('hide');
   $('tutN').textContent = `${tut.progress.at + 1}/${tut.progress.of}`;
-  $('tutT').innerHTML = keyedHTML(tut.text);
+  $('tutT').innerHTML = worded(tut.step, isTouch);
   if (isTouch) for (const k of tut.step.pads) ({ stick: $('stick'), hop: $('bHop'), brake: $('bBrake') })[k]?.classList.add('tut-hi');
 }
 function tutEvent(ev) { if (tut && tut.event(ev)) { sound.chime(true); showTut(); } }
@@ -1753,8 +1825,8 @@ function updateCamera(dt) {
     S.camera.position.copy(head).add(new THREE.Vector3(-f.x * lens.back, lens.up, -f.z * lens.back));
     S.camera.rotation.order = 'YXZ';
     const hv = helm.update(dt, b.pitch * 0.8 - lens.down - (pose.suspF + pose.suspR) * 0.6, -b.lean * 0.5);
-    if (ride.lift) liftLook.tick(dt);
-    S.camera.rotation.set(hv.pitch + (ride.lift ? liftLook.pitch : 0), b.yaw - pose.look * 0.8 - (ride.lift ? liftLook.yaw : 0), hv.roll);
+    liftLook.tick(dt, !ride.lift);
+    S.camera.rotation.set(hv.pitch + liftLook.pitch, b.yaw - pose.look * 0.8 - liftLook.yaw, hv.roll);
     if (S.camera.fov !== lens.fov) { S.camera.fov = lens.fov; S.camera.updateProjectionMatrix(); }
     return;
   }
@@ -1796,6 +1868,11 @@ function updateCamera(dt) {
   const sx = shake * (Math.sin(now * 7.1) * 0.6 + Math.sin(now * 11.3 + 1.3) * 0.4), sy = shake * (Math.sin(now * 8.9 + 0.7) * 0.6 + Math.sin(now * 12.7) * 0.4) + Math.min(0.02, Math.abs(b.suspVF || 0) * 0.002);
   S.camera.position.set(v.eye.x + sx, v.eye.y + sy, v.eye.z);
   _lk.set(v.look.x + sx, v.look.y + sy, v.look.z);
+  // looking round as you ride: the camera and what it looks at swing round you, over the ground
+  liftLook.tick(dt, true); if (!w && (liftLook.yaw || liftLook.pitch)) {
+    const c = Math.cos(liftLook.yaw), n = Math.sin(liftLook.yaw), round = (o) => { const x = o.x - b.p.x, z = o.z - b.p.z; o.x = b.p.x + x * c + z * n; o.z = b.p.z + z * c - x * n; }; round(S.camera.position); round(_lk);
+    const g = world.ground(S.camera.position.x, S.camera.position.z); S.camera.position.y = Math.max(S.camera.position.y + liftLook.pitch * 4.5, (Number.isFinite(g) ? g : b.p.y) + 0.8);
+  }
   S.camera.lookAt(_lk);
   if (v.roll) S.camera.rotateZ(v.roll);
   // a wider view as speed builds
@@ -1838,7 +1915,7 @@ function openReplay(ofRun) {
   needFilm(); document.querySelectorAll('#touch .on').forEach((b) => b.classList.remove('on')); $('knob').style.transform = '';
   for (const id of ['result', 'hud', 'touch', 'tut', 'count']) $(id).classList.add('hide');
   ghostModel.visible = false; tracks.lift(); lineAhead.hide();
-  $('rpKind').textContent = seen ? 'Leaderboard run' : run ? 'Run replay' : 'Instant replay';
+  $('rpKind').textContent = seen ? seen.kind || 'Leaderboard run' : run ? 'Run replay' : 'Instant replay';
   $('rpLabel').textContent = seen ? seen.label : run ? `${run.route.name || 'Trail'} · ${fmtTime(run.time)}` : `${ride.place.name} · last ${Math.max(1, Math.round(clip.duration))} s`;
   replay.marks = marksOf({ marks: [...clip.marks, ...replay.company.flatMap((c) => c.marks.filter((m) => m.t >= 0 && m.t <= clip.duration + 0.1))] }); replay.going = null; replayAt();
   $('rpWho').innerHTML = replay.company.length && !replay.solo ? [{ id: '', name: 'You', color: settings.jersey }, ...replay.company.map((c) => ({ id: c.id, name: c.who.name, color: c.who.jersey }))].map((w) => `<button data-who="${esc(w.id)}" title="${w.id ? `Follow ${esc(w.name)}` : 'Follow yourself'}"><i style="background:${COLORS.jersey[w.color] || '#1f6feb'}"></i>${esc(w.name)}</button>`).join('') : '';
@@ -1868,7 +1945,7 @@ function replayToggle() { if (replay) { replay.player.toggle(); renderReplay(); 
 function replaySeek(t) { if (!replay) return; replay.player.seek(t); replayAt(); renderReplay(); }
 // where you and everyone with you were at the replay's moment. on: whom it follows, with their clip and the time in it: you, unless you chose one of them and they were there
 function replayAt() {
-  const r = replay, t = r.player.t; r.f = r.clip.sample(t); r.past = [];
+  const r = replay, t = r.player.t; if (r.over) r.over.near(t, 5); r.f = r.clip.sample(t); r.past = [];
   for (const c of r.company) { const f = c.at(t); if (f) r.past.push({ id: c.id, who: c.who, f, clip: c.clip, t: t - c.off, me: c.id === r.who, away: Math.hypot(f.x - r.f.x, f.z - r.f.z) }); }
   r.on = r.past.find((p) => p.me) || { id: null, f: r.f, clip: r.clip, t, who: null };
 }
@@ -1908,7 +1985,7 @@ const replayMarkNow = (r) => markAt({ marks: r.on && r.on.id ? r.company.find((c
 function renderReplay() {
   const r = replay; if (!r) return;
   const P = r.player, b = $('rpPlay');
-  if (r.seen && r.seen.gap) { const text = r.seen.gap(P.t, !!r.who) || 'Leaderboard run'; if ($('rpKind').textContent !== text) $('rpKind').textContent = text; }
+  if (r.seen && r.seen.gap) { const text = r.seen.gap(P.t, !!r.who) || r.seen.kind || 'Leaderboard run'; if ($('rpKind').textContent !== text) $('rpKind').textContent = text; }
   b.classList.toggle('playing', P.playing); b.setAttribute('aria-label', P.playing ? 'Pause' : 'Play');
   if (!r.scrub) $('rpSeek').value = P.t;
   $('rpTime').textContent = `${fmtClock(P.t)} / ${fmtClock(P.duration)}`;
@@ -2249,7 +2326,8 @@ $('c').addEventListener('webglcontextrestored', async () => {
 });
 function frame() {
   requestAnimationFrame(frame);
-  const now = performance.now(); if (film ? !film.enc.ready : !pace.go(now, P.limit) || !behind.go(now, paused() && ride && !replay && !swap && !photoFrame && !(ride.lift && ride.lift.on && ride.lift.on.friend))) return; const ms = now - lastFrame; lastFrame = now;
+  const now = performance.now(); padded = padMenu.tick(pads ? pad.current() : null, now);   // (every time, also where a picture is left out)
+  if (film ? !film.enc.ready : !pace.go(now, P.limit) || !behind.go(now, paused() && ride && !replay && !swap && !photoFrame && !(ride.lift && ride.lift.on && ride.lift.on.friend))) return; const ms = now - lastFrame; lastFrame = now;
   const dt = film ? filmStep() : Math.min(0.05, ms / 1000);   // (a film's pictures are a fixed step apart)
   // a portal hears when the game is being played (riding, nothing over it) and when it's loading
   if (PORTAL) { portalSdk.loading = mode === 'loading'; portalSdk.playing = mode === 'ride' && !!bike && rideDrawn && !paused() && !garage.isOpen() && !replay && !adPause && !document.hidden && $('result').classList.contains('hide'); }
@@ -2531,7 +2609,7 @@ function riderFrame(dt, now, still = false) {
   // ghost
   const rides = still ? null : riding();
   if (still) { /* waits with you */ } else if (rides) {
-    const { line, every, t } = rides, g = ghostAt(line, t, every);
+    const { line, every, t } = rides; if (rides.of.rival && rides.of.rival.flat) { const R = rides.of.rival; (R.over ||= new Overground(ofGhost(R.ghost, every), landOf())).near(t); } const g = ghostAt(line, t, every);
     ghostModel.visible = !!g && !g.done;
     if (g) {   // it rides its line: nose up and down with it, leaning into the turns, pedalling where that took pedalling (src/legs.js)
       const m = ghostMotion(line, t, every, ghostAt), u = ghostModel.userData; if (u.run !== rides.of) { u.run = rides.of; u.legs = new Legs(); u.eye = new Pedalling(); u.posture = new Posture(); u.wheel = 0; }
@@ -2585,7 +2663,7 @@ let tipAt = 0;
 function trickTip(ev) {
   const now = performance.now(), told = +settings.tricktips || 0; if (ev.airtime < 0.8 || told >= 8 || now - tipAt < 60000 || (tut && !tut.done) || ride.run || describeLanding(ev).some((w) => w !== 'Gap' && w !== 'Drop' && w !== 'Hip')) return;
   const t = BOOK.find((b) => ['whips', 'barspins', 'nohanders', 'tailwhips', 'supermans'].includes(b.stat) && !progress.stats[b.stat]); if (!t) return;
-  tipAt = now; settings.tricktips = String(told + 1); saveSettings(); toast(`${t.name}: ${keyedHTML(isTouch ? t.touch : t.key).replace(/<\/?(kbd|b)>/g, '')}`, 5000);
+  tipAt = now; settings.tricktips = String(told + 1); saveSettings(); toast(`${t.name}: ${worded(t, isTouch).replace(/<\/?(kbd|b)>/g, '')}`, 5000);
 }
 // the first few gap jumps and drops you come to: a word while there is still time to pedal
 // the see-saws turn under whoever is on them (src/seesaw.js): you step by step with the bike, the others where they are seen; in a replay under who rode then
@@ -3354,7 +3432,7 @@ together.onGroup = () => {
 // ---------- boot ----------
 document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); });
 requestAnimationFrame(frame);
-const qs = new URLSearchParams(location.search);
+const qs = new URLSearchParams(location.search); { const g = new URLSearchParams(location.hash.slice(1)).get('g'); if (g) qs.set('g', g); }   // (a run to beat: gameLink)
 // a portal passes invite links' params through its SDK, not the page's own query
 if (PORTAL) await Promise.race([portalUp, new Promise((r) => setTimeout(r, 1500))]).then(() => { const ip = portalSdk.ready && portalSdk.sdk.game.inviteParams; if (ip) for (const [k, v] of Object.entries(ip)) if (!qs.has(k)) qs.set(k, String(v)); }).catch(() => {});
 if (!qs.get('at') && PORTAL && PORTAL.land) {
@@ -3364,7 +3442,7 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   const [lat, lon] = qs.get('at').split(',').map(Number);
   const f = findFeatured(qs.get('s') || '') || findFun(qs.get('s') || '');
   const g = qs.get('g') ? decodeGhost(qs.get('g')) : null;
-  const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0, look: readLook(qs.get('gl')), name: NAME_RE.test(qs.get('gw') || '') ? cleanName(qs.get('gw'), 'A rider') : '' } : null;
+  const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0, look: readLook(qs.get('gl')), name: ((n) => (qs.get('gr') === '1' ? `${n || 'A rider'}'s real ride` : n))(NAME_RE.test(qs.get('gw') || '') ? cleanName(qs.get('gw'), 'A rider') : ''), flat: qs.get('gr') === '1' } : null;
   const stand = standOf(tabs('dirtline:stand'), location.search); tabs('dirtline:stand', null);   // (the page opened anew for its graphics: where you were)
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(stand ? { at: stand.at } : {}), ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, cup: /^\d{4}-\d\d-\d\d$/.test(qs.get('w') || '') ? qs.get('w') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined }).then(() => { if (stand && stand.lower && ride && mode === 'ride') toast(`Graphics are on ${stand.lower === 'low' ? 'Low' : 'Medium'} now, because they stopped twice. You can change that in Settings.`, 7000); });
   else showPicker();

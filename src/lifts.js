@@ -188,11 +188,14 @@ export function carrier(kind, far = false) {
   return S;
 }
 // Looking round on the way up: drag the view and it swings round the chair; let go and after a moment it swings back.
-export const LOOK = { PER: 0.006, UP: 0.9, DOWN: -0.35, REST: 2.5, BACK: 1.6 };   // radians a pixel; how far up and down; s before it goes back; how fast then
+export const LOOK = { PER: 0.006, UP: 0.9, DOWN: -0.35, REST: 2.5, BACK: 1.6, RIDE: [0.5, 6], STICK: 0.35, TURN: 10 };   // radians a pixel; how far up and down; s before it goes back; how fast then
 export class LookRound {
   constructor() { this.yaw = 0; this.pitch = 0; this.held = false; this.rest = 0; }
   drag(dx, dy) { this.yaw = Math.atan2(Math.sin(this.yaw - dx * LOOK.PER), Math.cos(this.yaw - dx * LOOK.PER)); this.pitch = Math.max(LOOK.DOWN, Math.min(LOOK.UP, this.pitch + dy * LOOK.PER)); this.rest = LOOK.REST; }
-  tick(dt) { if (this.held) return; this.rest -= dt; if (this.rest > 0) return; const k = Math.exp(-LOOK.BACK * dt); this.yaw *= k; this.pitch *= k; }
+  // riding: back sooner, and quicker (the trail is ahead)
+  tick(dt, riding = false) { if (this.held) return; if (riding) this.rest = Math.min(this.rest, LOOK.RIDE[0]); this.rest -= dt; if (this.rest > 0) return; const k = Math.exp(-(riding ? LOOK.RIDE[1] : LOOK.BACK) * dt); this.yaw *= k; this.pitch *= k; if (Math.abs(this.yaw) + Math.abs(this.pitch) < 1e-4) this.yaw = this.pitch = 0; }
+  // a stick: where it points, you look, and back behind you when it is pulled towards you. side: 1 or -1, which way round this camera turns
+  aim(x, y, dt, side = 1) { const m = Math.hypot(x, y); if (m < LOOK.STICK) return; const to = side * Math.atan2(x, -y), d = Math.atan2(Math.sin(to - this.yaw), Math.cos(to - this.yaw)); this.yaw += d * (1 - Math.exp(-LOOK.TURN * dt)); this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw)); this.rest = 0.05; }
   reset() { this.yaw = this.pitch = this.rest = 0; }
 }
 // someone sitting on a chair (the jacket takes the instance's colour)

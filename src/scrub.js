@@ -19,7 +19,7 @@ import { SNOW, SNOW_WHITE, v3, EVER_U } from './winter.js';
 export const SCRUB = { low: { R: 170, FAR: 380, MAX: 2000 }, medium: { R: 190, FAR: 420, MAX: 3800 }, high: { R: 260, FAR: 520, MAX: 7000 } };
 export const THIN = 4, BIG = 1.6;
 export const CHUNK = 32, FADE = 25, CLOSE = 160;   // m: planted in squares of; they shrink into the ground over the last of the way
-export const SNOWED = { SIZE: 0.68, CAP: [0.3, 0.62] };   // under snow: how much of its height sticks out, and from where to where up it the snow on it begins
+export const SNOWED = { SIZE: 0.68, CAP: [0.3, 0.62], EVER: [0.12, 0.95, 0.72], FLECK: 7 };   // under snow: how much of its height sticks out, and from where to where up it the snow on it begins; on evergreen brush it lies in flecks on the sprays instead, from here to here ever more, at most so much; flecks across it
 // a shrub's outline, unit size: [across, up, how light], from the foot on one side over the top to the other, round a dark
 // heart. Leafy, so no two edges line up; a mirrored one looks like another shrub.
 const RIM = [[-0.26, 0.0, 0.5], [-0.46, 0.1, 0.72], [-0.44, 0.24, 0.78], [-0.56, 0.34, 1.0], [-0.47, 0.5, 0.98], [-0.42, 0.64, 1.2], [-0.24, 0.66, 1.1], [-0.13, 0.8, 1.32], [0.05, 0.73, 1.18], [0.2, 0.84, 1.36], [0.3, 0.66, 1.14], [0.47, 0.62, 1.2], [0.45, 0.45, 0.96], [0.57, 0.3, 0.98], [0.44, 0.18, 0.76], [0.47, 0.07, 0.66], [0.26, 0.0, 0.5]];
@@ -35,7 +35,7 @@ export function scrubMaterial(U) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.scrubR = U; sh.uniforms.uEver = EVER_U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-      attribute vec4 at, look; attribute float shade; uniform vec3 scrubR; uniform vec4 wetP; uniform float uEver; varying vec3 vScrub;`)
+      attribute vec4 at, look; attribute float shade; uniform vec3 scrubR; uniform vec4 wetP; uniform float uEver; varying vec3 vScrub; varying vec3 vFleck;`)
       .replace('#include <beginnormal_vertex>', `
         vec2 toCam = cameraPosition.xz - at.xz; float camD = max(length(toCam), 0.1); toCam /= camD; vec3 across = vec3(toCam.y, 0.0, -toCam.x);
         vec3 objectNormal = normalize(vec3(0.0, 0.9, 0.0) + across * position.x * look.a * 0.9 + vec3(toCam.x, 0.0, toCam.y) * 0.45);`)
@@ -47,11 +47,13 @@ export function scrubMaterial(U) {
         size *= 1.0 - ${(1 - SNOWED.SIZE).toFixed(2)} * wetP.w;
         vec3 transformed = at.xyz + (across * position.x * look.a + vec3(0.0, position.y, 0.0)) * size;
         vScrub = look.rgb * shade;
-        if (wetP.w > 0.0) vScrub = mix(vScrub, mix(mix(${v3(SNOW.TWIG)} * (1.0 + shade), vScrub, uEver), ${SNOW_WHITE} * (0.7 + 0.3 * min(shade, 1.0)), smoothstep(${SNOWED.CAP[0].toFixed(2)}, ${SNOWED.CAP[1].toFixed(2)}, position.y + 0.12 * sin(at.x * 7.0 + position.x * 9.0))), wetP.w);`);
+        vFleck = vec3((position.xy + vec2(fract(at.x * 0.37), fract(at.z * 0.53))) * ${SNOWED.FLECK.toFixed(1)}, wetP.w * uEver * ${SNOWED.EVER[2].toFixed(2)} * smoothstep(${SNOWED.EVER[0].toFixed(2)}, ${SNOWED.EVER[1].toFixed(2)}, position.y));
+        if (wetP.w > 0.0 && uEver < 0.5) vScrub = mix(vScrub, mix(mix(${v3(SNOW.TWIG)} * (1.0 + shade), vScrub, uEver), ${SNOW_WHITE} * (0.7 + 0.3 * min(shade, 1.0)), smoothstep(${SNOWED.CAP[0].toFixed(2)}, ${SNOWED.CAP[1].toFixed(2)}, position.y + 0.12 * sin(at.x * 7.0 + position.x * 9.0))), wetP.w);`);
     dampen(sh); lightOnce(sh, true); hazeOnce(sh);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vScrub;').replace('#include <color_fragment>', 'diffuseColor.rgb = vScrub;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vScrub; varying vec3 vFleck;').replace('#include <color_fragment>', `diffuseColor.rgb = vScrub;
+        if (vFleck.z > 0.0) { vec2 fk = vFleck.xy; float fn = 0.5 + 0.25 * (sin(fk.x * 2.9 + 1.7 * sin(fk.y * 2.1)) + sin(fk.y * 3.3 + 1.9 * sin(fk.x * 1.7))), fw = clamp(fwidth(fk.x) + fwidth(fk.y), 0.0, 1.0); diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_WHITE} * 0.86, mix(smoothstep(1.0 - vFleck.z, 1.18 - vFleck.z, fn), vFleck.z * 0.8, fw)); }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-scrub7';
+  m.customProgramCacheKey = () => 'dirtline-scrub8';
   return m;
 }
 // how the full shrub's leaves come out on the whole (linear), before its own tint

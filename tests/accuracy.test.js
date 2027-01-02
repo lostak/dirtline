@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay } from '../src/daily.js';
 import { FEATURED } from '../src/spots.js';
 import { hashStr, rng } from '../src/geo.js';
-import { fmtTime, medalFor, medalTimes, refTime, MEDAL_PACE, routeStats, mergeRoutes, Run, ghostAt, encodeGhost, decodeGhost, GRADE_STEPS } from '../src/runs.js';
+import { fmtTime, medalFor, medalTimes, refTime, MEDAL_PACE, routeStats, mergeRoutes, Run, ghostAt, encodeGhost, linkGhost, decodeGhost, GRADE_STEPS } from '../src/runs.js';
 import { planFeatures, featureProfile, featureHeight, bermHeight, circleThrough, pointAt, progressAlong, polyLen, FeatureIndex } from '../src/trails.js';
 import { Progress, levelOf, levelXp } from '../src/progress.js';
 
@@ -152,6 +152,13 @@ test('ghost samples stay 0.1 s apart at any frame rate, so a ghost replays at yo
     const g = ghostAt(run.ghost, 10);
     near(g.z, -50, 0.75, `${fps} fps: ghost at 10 s`);   // within one sample (0.1 s · 5 m/s) + a frame
   }
+});
+
+test('the run in a challenge link: to 0.1 m as before, in a good third less, whatever it does; and no nonsense gets in', () => {
+  let x = 800, y = 1400, z = -3000, v = 6, yaw = 0.4; const g = []; for (let i = 0; i < 5000; i++) { yaw += Math.sin(i / 37) * 0.02 + Math.cos(i / 11) * 0.01; v += Math.sin(i / 53) * 0.06; x -= Math.sin(yaw) * v * 0.1; z -= Math.cos(yaw) * v * 0.1; y -= 0.08 + Math.max(0, Math.sin(i / 20)) * 0.1; g.push(x, y, z, yaw); }
+  const s = linkGhost(g), d = decodeGhost(s), old = decodeGhost(encodeGhost(g)); assert.equal(d.length / 4, 2500); for (let i = 0; i < 2500; i++) for (let a = 0; a < 3; a++) near(d[i * 4 + a], g[i * 8 + a], 0.051); for (let i = 0; i < 2500; i += 50) near(Math.sin(d[i * 4 + 3] - old[i * 4 + 3]), 0, 0.03);
+  assert.ok(s.length < encodeGhost(g).length * 0.66, `${s.length} ${encodeGhost(g).length}`); assert.match(s, /^2~[\w-]+$/);
+  assert.equal(linkGhost([]), ''); for (const bad of ['2~', '2~!!!', '2~____', '2~' + '_'.repeat(4000)]) assert.ok(decodeGhost(bad) === null || decodeGhost(bad).every(Number.isFinite), bad.slice(0, 9)); const cut = decodeGhost(s.slice(0, 1000)); assert.ok(cut.length > 400 && Math.abs(cut[400] - d[400]) < 1e-9, 'a link that was cut short: what there is of it');
 });
 
 test('challenge ghost URL round trip keeps positions to 0.1 m', () => {

@@ -132,7 +132,10 @@ test('snow lies in drifts: soft ones, gone before they are finer than a dot, and
 test('shrubs are snowed in: white on top with twigs under it, near and far, and as they were without snow', async () => {
   const { scrubMaterial, SNOWED: S } = await import('../src/scrub.js'), { CAPPED } = await import('../src/understory.js');
   const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; scrubMaterial({ value: new THREE.Vector3() }).onBeforeCompile(sh);
-  assert.ok(sh.vertexShader.includes(`size *= 1.0 - ${(1 - S.SIZE).toFixed(2)} * wetP.w`) && sh.vertexShader.includes('if (wetP.w > 0.0) vScrub')); assert.ok(sh.uniforms.wetP === WET_U);
+  assert.ok(sh.vertexShader.includes(`size *= 1.0 - ${(1 - S.SIZE).toFixed(2)} * wetP.w`) && sh.vertexShader.includes('if (wetP.w > 0.0 && uEver < 0.5) vScrub'));
+  // evergreen brush keeps its leaves: flecks on its sprays, never a white cap, and no shrub is white all over
+  assert.ok(sh.fragmentShader.includes('if (vFleck.z > 0.0)') && S.EVER[2] < 0.8 && S.EVER[0] < S.EVER[1]); assert.ok(SNOW.BRUSH.OPEN > 0.4 && SNOW_GROUND.includes('brushOn'));
+  assert.ok(sh.uniforms.wetP === WET_U);
   assert.ok(S.CAP[0] > 0.1 && S.CAP[1] < 0.84 && S.SIZE > 0.5 && S.SIZE < 1, 'both show: twigs at the foot, snow at the top (a shrub is 0.84 high)');
   assert.ok(CAPPED.CAP[0] < CAPPED.CAP[1] && CAPPED.HOLD[0] < CAPPED.HOLD[1] && CAPPED.HOLD[1] < 0.35 + 0.8);
   assert.ok(SNOW.TWIG.every((v, i) => v < SNOW.WHITE[i] * 0.25), 'twigs stand out against the snow');

@@ -4,7 +4,7 @@ import { measure, wordsIn } from './measure.js';
 import { ACH, GEAR, GEAR_KINDS } from './progress.js';
 import { bikeCards } from './bikes.js';
 import { BOOK } from './tricks.js';
-import { keyedHTML } from './controls.js';
+import { worded } from './controls.js';
 import { dailyStreak, dayKey } from './daily.js';
 import { say } from './controls.js';
 
@@ -59,7 +59,7 @@ export class Profile {
         return `${head}<div class="ach${done ? ' done' : ''}"><span class="medal">${done ? '★' : ''}</span><span class="nm">${esc(a.name)}<br><small>${esc(this.words(a))}</small>${done ? '' : `<span class="abar"><i style="width:${(100 * v / a.goal).toFixed(1)}%"></i></span><small class="muted">${this.fmt(v, a.fmt)} / ${this.fmt(a.goal, a.fmt)}</small>`}</span>${gear.length ? `<span class="rw" title="Unlocks ${esc(GEAR_KINDS[gear[0].kind])}: ${esc(gear[0].name)}"><i style="background:${gear[0].color}"></i>${esc(gear[0].name)}</span>` : `<span class="rw xpv">+${a.xp}</span>`}</div>`;
       }).join('');
     } else if (this.tab === 'tricks') {
-      el.innerHTML = '<div class="sec">In the air</div>' + BOOK.map((t) => { const n = p.stats[t.stat] || 0; return `${t.secs ? '<div class="sec">On one wheel</div>' : ''}<div class="ach tk${n ? ' done' : ''}"><span class="medal">${n ? '★' : ''}</span><span class="nm">${t.name}<small>${keyedHTML(this.h.touch ? t.touch : t.key)}</small></span><span class="rw">${n ? (t.secs ? `best ${n.toFixed(1)} s` : `${Math.floor(n).toLocaleString()} landed`) : `${t.points} pts${t.secs ? ' a second' : ''}`}</span></div>`; }).join('')
+      el.innerHTML = '<div class="sec">In the air</div>' + BOOK.map((t) => { const n = p.stats[t.stat] || 0; return `${t.secs ? '<div class="sec">On one wheel</div>' : ''}<div class="ach tk${n ? ' done' : ''}"><span class="medal">${n ? '★' : ''}</span><span class="nm">${t.name}<small>${worded(t, this.h.touch)}</small></span><span class="rw">${n ? (t.secs ? `best ${n.toFixed(1)} s` : `${Math.floor(n).toLocaleString()} landed`) : `${t.points} pts${t.secs ? ' a second' : ''}`}</span></div>`; }).join('')
         + '<p class="muted hint">Different tricks in one jump are worth more together, and so are jumps and manuals in one line.</p>' + (this.h.practise ? '<button class="btn sm" data-practise title="A kicker and a soft landing on the nearest open slope">Practise on an air bag</button> <button class="btn sm" data-pump title="A loop of rollers and banked turns on the nearest flat ground: round and round without a turn of the pedals">Set up a pump track</button>' + (this.h.contest ? ' <button class="btn sm" data-contest title="Seven big jumps down the nearest open slope, and judges who score your run out of 100">Ride a slopestyle course</button>' : '') : '');
     } else if (this.tab === 'gear') {
       const r = garageRecord(p);
