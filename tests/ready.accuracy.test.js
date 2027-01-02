@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { Ready, Swap, READY, TRY, kindOf } from '../src/ready.js';
+import { Ready, Swap, READY, TRY, kindOf, asksWhy } from '../src/ready.js';
 
 // a renderer that builds a program for each material and kind of mesh, done after `takes` ms of the clock
 function fake(takes = 50) {
@@ -67,7 +67,7 @@ test('kinds: what three.js makes another program for', () => {
 
 test('the game waits for it behind the loading screen, for the target it draws to, and nothing builds for the wrong one', () => {
   const m = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), at = (s) => { const i = m.indexOf(s); assert.ok(i > 0, s); return i; };
-  assert.ok(at('await ready.all([...S.passes(pic.post ? post.rt : null') < at("$('loading').classList.add('hide'); $('map')")); assert.ok(at('ready.look(S.scene, S.camera, pic.post ? post.rt : null, vital)') < at('post.render(S.scene')); assert.ok(!/renderer\.compile\(/.test(m));
+  assert.ok(at('await ready.all([...S.passes(pic.post ? post.rt : null') < at("$('loading').classList.add('hide'); $('map')")); assert.ok(at('const to = pic.post ? post.rt : null; ready.look(S.scene, S.camera, to, vital); ready.ahead(S.farScene, S.farCam, to);') < at('post.render(S.scene')); assert.ok(!/renderer\.compile\(/.test(m));
   assert.match(readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'), /export function groundMaterial[\s\S]{0,300}userData\.vital = true/);
 });
 
@@ -93,4 +93,18 @@ test('nothing is tried out before its program is built, and a device that never 
 });
 test('another picture from now on: what was known of the old one is not taken for it', () => {
   const { c, ready } = fake(50), s = new THREE.Scene(), a = mesh('a'); s.add(a); ready.look(s, null, null); c.t += 100; ready.look(s, null, null); assert.equal(c.made.length, 1); ready.renew(); ready.look(s, null, 'post'); assert.equal(c.made.length, 2); assert.equal(a.layers.mask, 0);
+});
+
+test('the far view: what comes into it is started before it is turned on, one at a time, and nothing of it is ever taken out', () => {
+  const { c, ready } = fake(50), far = named(new THREE.Scene(), 'far'), ring = new THREE.Group(), hills = [1, 2, 3].map((i) => mesh('hill' + i)); ring.visible = false; ring.add(...hills); far.add(ring);
+  let n = 0; for (let i = 0; i < READY.STEP * 5; i++) { ready.ahead(far, 'cam', 'post'); c.t += 16; assert.ok(c.made.length - n <= 1, 'one in a frame'); n = c.made.length; assert.ok(hills.every((o) => o.layers.mask === 1)); }
+  assert.deepEqual(c.made, ['hill1', 'hill2', 'hill3'].map((k) => [k, 'post', 'far']), 'all of them, for where they are drawn'); assert.ok(hills.every((o) => ready.built(o)), 'built by the time the far view comes on');
+  ring.visible = true; for (let i = 0; i < READY.STEP * 2; i++) ready.ahead(far, 'cam', 'post'); assert.equal(c.made.length, 3, 'and once is enough');
+  ring.add(mesh('moon'), mesh('bird')); ready.ahead(far, 'cam', 'post'); assert.equal(c.made.length, 5, 'what is seen at once is started at once');
+});
+
+test('the driver is only asked what went wrong where somebody reads it: here and in the checks, not while people ride', () => {
+  assert.equal(asksWhy({ webdriver: false }, { hostname: 'lostak.github.io' }), false); assert.equal(asksWhy({}, { hostname: 'localhost.example.com' }), false); assert.equal(asksWhy(undefined, undefined), false);
+  assert.equal(asksWhy({ webdriver: true }, { hostname: 'lostak.github.io' }), true); for (const hostname of ['localhost', '127.0.0.1', '[::1]']) assert.equal(asksWhy({}, { hostname }), true);
+  for (const f of ['scene', 'garage']) assert.match(readFileSync(new URL(`../src/${f}.js`, import.meta.url), 'utf8'), /checkShaderErrors = asksWhy\(/);
 });

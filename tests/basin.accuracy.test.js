@@ -227,3 +227,19 @@ test('a pond on a hillside: where its shore goes by the map it runs out to nothi
   assert.ok(low > 6 && dry / low > 0.9, `${dry} of ${low} corners on the downhill shore`);   // (a pixel with land on both sides still goes by the land)
   for (let k = 0; k < n; k += 3) { const P = [0, 1, 2].map((e) => [S.pos[(k + e) * 3], S.pos[(k + e) * 3 + 2]]), a = (P[1][0] - P[0][0]) * (P[2][1] - P[0][1]) - (P[2][0] - P[0][0]) * (P[1][1] - P[0][1]); assert.ok(a < 1e-3, 'face up'); }
 });
+
+const { roundShore, CURVE, ringArea, inRing } = await import('../src/water.js');
+test('a pond has no corners and no ruled shore: rounded close to the map, the same area, and never across itself', () => {
+  const box = [[0, 0], [40, 0], [40, 24], [0, 24]], r = roundShore(box), off = (x, z) => Math.min(...box.map((a, i) => { const b = box[(i + 1) % 4], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); }));
+  let turn = 0, n = r.length; for (let i = 0; i < n; i++) { const a = r[(i + n - 1) % n], p = r[i], b = r[(i + 1) % n], c = Math.atan2((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]), (p[0] - a[0]) * (b[0] - p[0]) + (p[1] - a[1]) * (b[1] - p[1])); turn = Math.max(turn, Math.abs(c)); }
+  assert.ok(turn < 0.75, `sharpest ${turn.toFixed(2)} (it was 1.57)`); assert.ok(r.every(([x, z]) => off(x, z) <= CURVE.CUT * 0.36)); assert.ok(Math.abs(ringArea(r)) > 960 * 0.9 && Math.abs(ringArea(r)) < 965); assert.ok(inRing(r, 20, 12) && !inRing(r, 1, 1), 'the corner is land');
+  const cross = (a, b, c, d) => { const o = (p, q, s) => (q[0] - p[0]) * (s[1] - p[1]) - (q[1] - p[1]) * (s[0] - p[0]); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; };
+  for (const ring of [r, roundShore([[0, 0], [30, 2], [31, 4], [6, 5], [28, 9], [2, 14]])]) for (let i = 0; i < ring.length; i++) for (let j = i + 2; j < ring.length; j++) assert.ok(!cross(ring[i], ring[(i + 1) % ring.length], ring[j], ring[(j + 1) % ring.length]), `${i} ${j}`);
+  // the other way round it is the same shore
+  const back = roundShore([...box].reverse()); assert.ok(back.every(([x, z]) => r.some((q) => Math.hypot(q[0] - x, q[1] - z) < 1e-6)));
+});
+test('a pond cut by a map tile goes on from the same spot next door; fine outlines and tiny pools are left alone', () => {
+  const half = [[0, 0], [20, 0], [20, 24], [0, 24]], r = roundShore(half, [false, true, true, false]), has = (x, z) => r.some((p) => p[0] === x && p[1] === z); assert.ok(has(20, 0) && has(20, 24) && !has(0, 0)); assert.equal(r.filter((p) => p[0] > 19.99).length, 2, 'the cut is straight');
+  const fine = Array.from({ length: CURVE.MOST + 1 }, (_, i) => [60 * Math.cos(i / (CURVE.MOST + 1) * 6.2832), 60 * Math.sin(i / (CURVE.MOST + 1) * 6.2832)]); assert.equal(roundShore(fine), fine); const tiny = [[0, 0], [1, 0], [1, 1]]; assert.deepEqual(roundShore(tiny), tiny);
+  for (const k of ['swimming_pool', 'dock', 'ocean']) assert.ok(CURVE.KEEP.has(k));
+});
