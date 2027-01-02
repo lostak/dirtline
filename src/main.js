@@ -136,6 +136,7 @@ import { Account } from './account.js';
 import { cellOf, timeAt } from './crew.js';
 import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay, dailyCondition, dailyOpen, dailyNumber, dailyShareText, dailyStreak, monthOf, fmtDay } from './daily.js';
 import { dailyPanelHtml, dailyResultHtml, streakNote } from './dailyview.js';
+import { SEASON, newSeason as freshSeason, nextUp, toBeat, leaveHut, rode, hotSeat, seatPace, seatHtml, standings, endSeason, seasonIn, seasonKey, keyCondition, roundTrack, runTable, pointsTable, startList, roundPoints, seasonHtml, seasonSay, finalRows } from './season.js';
 import { CUP, weekOf, cupNumber, cupOpen, cupLeft, cupSpot, cupCondition, cupStages, stageBoard, nextStage, sumTimes, cupTable, stagesHtml, tableHtml, leftText, cupText } from './cup.js';
 import { startSW } from './swclient.js';
 import { portalName, portalFromPage, PortalSdk, loadSdk } from './portal.js';
@@ -233,8 +234,8 @@ let sunFall = null, skyMs = Date.now();   // (skyMs: the moment whose stars are 
 const sideFall = () => (settings.crewSky !== '0' && crewHas() && ride && ride.listed && mainFall(ride.listed)) || sunFall;   // (a crew has one sky: one sun)
 const readyLight = (pick, p) => { const name = pick === 'storm' ? 'rain' : pick, L = pick === 'storm' ? stormy(S.LIGHTS.rain) : S.LIGHTS[name]; storming = pick === 'storm'; S.setLight(name, L && p ? { ...L, dir: sunOver(L.dir, p.lat, sideFall()) } : null); };
 function setLight(p, say = false) {
-  if (p) S.turnStars(p.lat, p.lon, skyMs = skySet().light === 'live' && !p.daily && !p.cup ? Date.now() : tonight(p.lon));   // the real stars over it: now, or tonight
-  if (p && (p.daily || p.cup)) { readyLight((p.daily ? dailyCondition(p.daily) : cupCondition(p.cup)).light, p); return; }
+  if (p) S.turnStars(p.lat, p.lon, skyMs = skySet().light === 'live' && !p.daily && !p.cup && !p.season ? Date.now() : tonight(p.lon));   // the real stars over it: now, or tonight
+  if (p && (p.daily || p.cup || p.season)) { readyLight((p.daily ? dailyCondition(p.daily) : p.cup ? cupCondition(p.cup) : keyCondition(p.season)).light, p); return; }
   if (skySet().light !== 'live') { readyLight(skySet().light, p); return; }
   if (!p) { storming = false; S.setLight('day'); return; }
   const now = Date.now();
@@ -528,12 +529,12 @@ function dailyCard() {
 }
 function renderList() {
   const l = currentList();
-  $('list').innerHTML = (tab === 'featured' ? dailyCard() + cupHtml(weekOf(dayKey())) : '') + (l.length ? l.slice(0, 120).map(card).join('') : `<p class="muted" style="padding:12px">${tab === 'nearby' ? 'Zoom in on a mountain range to list the ski areas in view.' : 'Nothing found.'}</p>`);
+  $('list').innerHTML = (tab === 'featured' ? dailyCard() + cupHtml(weekOf(dayKey())) + seasonHtml(seasonOf(), placeName) : '') + (l.length ? l.slice(0, 120).map(card).join('') : `<p class="muted" style="padding:12px">${tab === 'nearby' ? 'Zoom in on a mountain range to list the ski areas in view.' : 'Nothing found.'}</p>`);
 }
 $('list').addEventListener('click', (e) => {
   if (e.target.closest('#dailyGo')) { rideDaily(dayKey()); return; }
   if (e.target.closest('#dailyCal')) { openDaily(); return; }
-  if (e.target.closest('#cupGo')) { rideCup(); return; }
+  if (e.target.closest('#cupGo')) { rideCup(); return; } const sg = e.target.closest('[data-season]'); if (sg) { seasonGo(sg.dataset.season); return; }
   if (e.target.closest('#cupTab')) { openDaily(); const c = $('dailyBody').querySelector('.cup'); if (c) c.scrollIntoView({ block: 'start' }); return; }
   const b = e.target.closest('.card'); if (!b) return;
   const p = currentList()[Number(b.dataset.i)];
@@ -620,6 +621,7 @@ async function startRide(p) {
   // a daily rides only at the day's own park, from the first daily up to today; it brings the day's light
   if (p.daily && !(dailyOpen(p.daily, dayKey()) && (dailySpot(p.daily, FEATURED) || {}).id === p.id)) p.daily = undefined;
   if (p.cup && (p.daily || !(cupOpen(p.cup, dayKey()) && (cupSpot(p.cup, FEATURED) || {}).id === p.id))) p.cup = undefined;   // (and the cup at the week's mountain: src/cup.js)
+  if (p.season && (p.daily || p.cup || p.season !== seasonKey(seasonOf()))) p.season = p.seasonGo = undefined;   // (a round of the season that is over by now)
   sunFall = null; setLight(p, true); if (skySet().season === 'live') askWeather(p);
   closeDaily();
   mode = 'loading';
@@ -775,7 +777,7 @@ async function startRide(p) {
   for (const step of me) step();
   const start = pickStart(p, at);
   // the low sun on the side it shines on
-  sunFall = (start.route && fallAlong(start.route)) || fallOf((x, z) => (world.terrain.has(x, z) ? world.terrain.ground(x, z) : null), start.x, start.z); if (p.daily || p.cup || skySet().light !== 'live') setLight(p);
+  sunFall = (start.route && fallAlong(start.route)) || fallOf((x, z) => (world.terrain.has(x, z) ? world.terrain.ground(x, z) : null), start.x, start.z); if (p.daily || p.cup || p.season || skySet().light !== 'live') setLight(p);
   // build the ground around the start first; everything else streams in while you ride
   stage('Building the trail', 0.92);
   await new Promise((resolve) => {
@@ -806,7 +808,7 @@ async function startRide(p) {
   world.waited = false; world.dressBudget = 3;
   mark('riding'); world.growSky();
   sw.check(4000);   // once the ride has settled: are the game's files still current?
-  if (start.route) prepareRun(start.route, !!p.challenge);
+  if (start.route) prepareRun(start.route, !!p.challenge || !!ride.seasonGo);
   if (!settings.tutDone) startTutorial();
   together.start(p);
   ride.prevY = null;
@@ -827,6 +829,10 @@ function pickStart(p, at = null) {
   if (p.cup) {
     ride.cup = cupStages(p.cup, mapped); const e = progress.cups[p.cup], i = ride.cup ? nextStage(e && e.t) ?? 0 : -1, c = cupCondition(p.cup); route = ride.cup ? ride.cup[i] : null;
     if (route) toast(`Weekly cup #${cupNumber(p.cup)} · stage ${i + 1} of ${CUP.STAGES} · ${c.icon} ${c.name}`, 3500);
+  }
+  if (p.season) {
+    const u = nextUp(seasonOf()); route = ride.season = u && u.spot === p.id ? roundTrack(u.trail, mapped) : null; ride.seasonGo = !!route && !!p.seasonGo; delete p.seasonGo;
+    if (route) toast(`${seasonSay(seasonOf(), placeName).head} · ${ride.seasonGo ? (u.run === 'q' ? 'qualifying' : 'the final') : 'practice'} · ${u.cond.icon} ${u.cond.name}`, 3500);
   }
   if (!route && p.trail) route = ride.listed.find((r) => r.id === p.trail) || mapped.find((r) => r.name === p.trail) || null;
   if (!route) {
@@ -901,6 +907,7 @@ const MEDAL_NAME = ['', 'Bronze', 'Silver', 'Gold'];
 const medalDot = (m, title = '') => (m ? `<span class="md m${m}"${title ? ` title="${title}"` : ''}></span>` : '');
 function renderRunMedals(run) {
   const el = $('runMedals'), md = medalsOf(run.route);
+  if (run.season) { const b = run.season.beat; el.innerHTML = `<span class="sea">${run.season.run === 'q' ? `To make the final <b>${fmtTime(b.time)}</b>` : b ? `${esc(b.name)} leads <b>${fmtTime(b.time)}</b>` : 'The final: you go first'}</span>`; run.medalEls = []; run.md = md; return; }   // (one time counts now)
   if (!md) { el.innerHTML = ''; return; }
   const have = progress.medalOf(trailId(run.route));
   el.innerHTML = [3, 2, 1].map((k) => `<span class="mt m${k}${have >= k ? ' got' : ''}" data-k="${k}">${medalDot(k)}${fmtTime(md[MEDALS[k]])}</span>`).join('');
@@ -1055,13 +1062,14 @@ function prepareRun(r, countdown) {
   if (countdown && stages.on && (stages.over || !stages.at(r))) stages.quit();   // another trail, or once more down the last: that enduro is done with
   const run = new Run(r); ride.again = null; drill = null;
   run.daily = ride.dailyRoute && routeKey(ride.dailyRoute) === routeKey(r) ? ride.place.daily : null;
-  run.cup = cupRun(r);
+  run.cup = cupRun(r); run.season = countdown ? seasonRun(r) : null;
   run.late = !!run.daily && run.daily !== dayKey();   // a past daily rides as practice: no streak, no daily board
   const mine = bestOf(r);
   run.best = (mine || {}).time || 0;
   run.ownLine = run.ghostData = (mine || {}).ghost || null; run.ghostLook = (mine || {}).look || '';
   if (ride.place.challenge && (ride.place.trail === r.id || ride.place.trail === r.name)) { run.rival = ride.place.challenge; }
   if (ride.nextRival && ride.nextRival.route === r) { run.rival = ride.nextRival; ride.nextRival = null; }
+  if (run.season) { const b = run.season.beat; run.rival = b ? { ghost: ghostOn(r, b.time, b.id), time: b.time, name: b.name } : null; run.ghostData = null; }
   run.splits = new Splits(r); run.against = againstOf(run, mine); showSplit(null); if (countdown && !run.against) setTimeout(() => { if (ride && ride.run === run) run.against ||= goldOf(run); }, 1200);   // (in the quiet of the countdown)
   dressGhost(run.rival ? lookCode(run.rival.look || run.rival.ghost.look) : run.ghostLook);
   judgeRun(run, r); ride.run = run;
@@ -1069,7 +1077,7 @@ function prepareRun(r, countdown) {
   $('result').classList.add('hide');
   $('runBox').classList.remove('hide');
   $('runTime').textContent = '0:00.00';
-  const held = together.holder(crewKey(r), run.best || null), info = (rec) => `${run.daily ? `<b class="dly">DAILY #${dailyNumber(run.daily)}${run.late ? ' · PRACTICE' : ''}</b> ` : run.cup ? `<b class="dly">CUP ${run.cup.i + 1} OF ${CUP.STAGES}</b> ` : ''}${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${stages.at(r) ? ` · stage ${stages.e.i + 1} of ${stages.e.stages.length}` : run.race && !grp ? ` · race of ${run.race.length + 1}` : run.rival ? ` · beat ${run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${held && !held.you && !run.rival && !run.race ? ` · ${esc(held.name)} ${fmtTime(held.secs)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
+  const held = together.holder(crewKey(r), run.best || null), info = (rec) => `${run.daily ? `<b class="dly">DAILY #${dailyNumber(run.daily)}${run.late ? ' · PRACTICE' : ''}</b> ` : run.cup ? `<b class="dly">CUP ${run.cup.i + 1} OF ${CUP.STAGES}</b> ` : run.season ? `<b class="dly">${run.season.run === 'q' ? 'QUALIFYING' : 'FINAL'}</b> ` : ''}${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${stages.at(r) ? ` · stage ${stages.e.i + 1} of ${stages.e.stages.length}` : run.race && !grp ? ` · race of ${run.race.length + 1}` : run.rival ? run.season ? '' : ` · beat ${run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${held && !held.you && !run.rival && !run.race ? ` · ${esc(held.name)} ${fmtTime(held.secs)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
   $('runInfo').innerHTML = info(null);
   if (run.judge) { $('runInfo').innerHTML = `${SHOW.NAME} · ${run.judge.jumps.length} jumps, a trick off each · gold is ${SHOW_MEDALS.gold}`; $('runMedals').innerHTML = ''; $('runTime').textContent = '0.0'; } else renderRunMedals(run);
   // the trail record, when the leaderboard answers
@@ -1168,7 +1176,7 @@ async function askGroup(run, grp, f) {
 }
 const realOf = (run) => { const o = realRuns.get(`${ride.token}|${boardOf(run).join('|')}`); return o ? o.runs : []; };
 function setRace(run, grp, countdown, seed = null) {
-  field.clear(); run.race = null; showPlace(null); $('runBox').classList.remove('racing'); const r = run.route, g = grp && together.crew && together.crew.group, st = countdown && stages.at(r) ? stages : null, f = grp ? g && g.key === grp.key && g.field : st ? st.field : countdown && (settings.race === '1' || settings.race === '3') && !run.daily && !run.cup && !run.rival ? { n: howMany(r, 1, settings.race === '3'), ...lieOn(r), seed: seed || Math.random().toString(36).slice(2, 12), alone: true } : null;
+  field.clear(); run.race = null; showPlace(null); $('runBox').classList.remove('racing'); const r = run.route, g = grp && together.crew && together.crew.group, st = countdown && stages.at(r) ? stages : null, f = grp ? g && g.key === grp.key && g.field : st ? st.field : countdown && (settings.race === '1' || settings.race === '3') && !run.daily && !run.cup && !run.season && !run.rival ? { n: howMany(r, 1, settings.race === '3'), ...lieOn(r), seed: seed || Math.random().toString(36).slice(2, 12), alone: true } : null;
   if (!f || !canRace(r) || !(f.ref > 5)) { world.signs.pack(null); return; }
   run.race = drawField({ ...f, best: grp || (st && st.crewed) ? 0 : run.best, kits: CROWD.KITS.length, stage: st ? st.e.i : null }); if (f.alone) { run.raceSeed = f.seed; const real = realOf(run); run.race = withReal(run.race, whoReal(real.map((x) => ({ ...x, secs: x.time })), run.best || f.ref * FIELD.REF[2], REAL.MOST[run.race.length >= FIELD.MASS.FROM ? 1 : 0])); if (!seed) askReal(run); } else if (grp && f.r) { const had = realRuns.get(`${ride.token}|${f.seed}`), lines = had ? had.runs : []; run.race = withReal(run.race, f.r.map(([id, name, time]) => lines.find((x) => x.id === id) || { id, name, time })); if (!had && board.enabled()) askGroup(run, grp, f); } field.meet(r, run.race, fallsAs(f.lie || lieOn(r).lie, r.len)); world.signs.pack(run.race.length >= FIELD.MASS.FROM ? r : null); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
 }
@@ -1180,7 +1188,8 @@ function fairGate() {
 const expect = (r) => expected({ best: (bestOf(r) || {}).time || 0, ref: lieOn(r).ref, pace: +settings.pace || 0 });
 // a timed run starts as you go through the gate: the recording marks it, so the run's replay is exactly as long as its time
 function startRun(dt) {
-  const run = ride.run, s = recState(), late = Math.min(run.t, dt), then = { ...s, x: s.x - bike.v.x * late, y: s.y - bike.v.y * late, z: s.z - bike.v.z * late };
+  const run = ride.run, s = recState(), late = Math.min(run.t, dt); if (run.season) { leaveHut(seasonOf()); progress.dirty = true; if (nextUp(seasonOf()).tries < SEASON.TRIES - 1) toast(nextUp(seasonOf()).tries ? `${nextUp(seasonOf()).tries} start left after this one` : 'Your last start: this one has to do'); }
+  const then = { ...s, x: s.x - bike.v.x * late, y: s.y - bike.v.y * late, z: s.z - bike.v.z * late };
   recorder.tick(dt - late, then); recorder.mark(then); run.recFrom = recorder.t; recorder.tick(late, s);   // (you were through a part of this picture ago)
 }
 function restartRun() {
@@ -1193,15 +1202,15 @@ function finishRun(res) {
     const pk = placeOf(run.route), rk = routeKey(run.route);
     if (!records.get(pk, rk)) { const leg = records.get(ride.placeKey, rk); if (leg) records.submit(pk, rk, leg.time, leg.ghost || [], leg.look); }   // carry an old pin-keyed best over
     const r = records.submit(pk, rk, run.t, run.ghost, lookCode(kitIds()));
-    const beat = run.rival ? run.t < run.rival.time : null;
+    const beat = run.rival && !run.season ? run.t < run.rival.time : null;
     if (run.route.kind === 'mtb' && !stages.on) { const ref = lieOn(run.route).ref, p = learn(+settings.pace || 0, run.t, ref); if (p) { settings.pace = String(p); saveSettings(); } }   // (how you ride: for a fair start on trails you don't know)
     const first = r.best && !r.prev, log = first ? trailLog(run.route.kind) : null;
     $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : run.daily ? (r.best ? 'Daily trail · new best' : 'Daily trail') : first ? 'New trail ridden' : r.best ? 'New best' : 'Finished';
     $('resTime').textContent = fmtTime(run.t); $('resAgain').innerHTML = 'Ride it again <kbd>R</kbd>'; $('resChallenge').classList.remove('hide');
-    $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}${log && log.total ? `<br>${log.done} of ${log.total} ${run.route.kind === 'run' ? 'ski runs' : 'trails'} ridden here` : ''}`;
+    $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival && !run.season ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}${log && log.total ? `<br>${log.done} of ${log.total} ${run.route.kind === 'run' ? 'ski runs' : 'trails'} ridden here` : ''}`;
     $('result').classList.remove('hide');
     recorder.mark(recState());
-    ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice(), clip: recorder.clip(run.recFrom, recorder.t), company: company.clip(run.recFrom, recorder.t), daily: run.daily || null, cup: run.cup };
+    ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice(), clip: recorder.clip(run.recFrom, recorder.t), company: company.clip(run.recFrom, recorder.t), daily: run.daily || null, cup: run.cup, season: run.season };
     const grp = together.finish(run.route, run.t, run.ghost.length ? packGhost(ride.frame, run.ghost) : null);
     const crewHtml = together.rode(crewKey(run.route), run.t, r.best);
     const order = run.race ? raceOrder(run) : null, place = order && order.find((x) => x.you).place; ride.lastRun.race = run.race;
@@ -1219,14 +1228,15 @@ function finishRun(res) {
     if (dr) $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : `Daily #${dailyNumber(run.daily)}${dr.late ? ' · practice' : dr.best && dr.tries > 1 ? ' · new best today' : ''}`;
     $('resDaily').innerHTML = dr ? dailyResultHtml({ day: run.daily, today: dayKey(), log: progress.dailyLog, dailyDays: progress.dailyDays, time: run.t, best: dr.best, tries: dr.tries, fmt: fmtTime }) : '';
     const cr = run.cup ? cupResult(run) : null;
+    $('result').classList.toggle('sea', !!run.season); const sr = run.season ? seasonResult(run) : null;
     $('resChallenge').textContent = dr || cr ? 'Share result' : 'Challenge a friend';
-    $('resDailyCal').classList.toggle('hide', !dr); $('resCup').classList.toggle('hide', !cr || cr.next === null); $('resChallenge').classList.toggle('go', !cr || cr.next === null); if (cr && cr.next !== null) $('resCup').textContent = `Next: ${ride.cup[cr.next].name}`;
+    $('resDailyCal').classList.toggle('hide', !dr); $('resCup').classList.toggle('hide', !cr || cr.next === null); $('resChallenge').classList.toggle('go', !cr || cr.next === null); if (cr && cr.next !== null) $('resCup').textContent = `Next: ${ride.cup[cr.next].name}`; if (sr) seasonButtons();
     award(progress.finished({ daily: !!run.daily && !run.late, trailKey: trailId(run.route), diff: run.route.diff, clean: !run.crashed, best: r.best && r.prev > 0, placeKey: cellOf(ride.place.lat, ride.place.lon), placeTrails: [...new Set(named.map(trailId))], medal }));
     if (grp) { award(progress.group(false)); checkGroupWin(); }
     if (order) award(progress.raced(place, order.length, run.race.length >= FIELD.MASS.FROM));
     if (staged) { $('resKind').textContent = stages.over || !place ? stages.title() : `${stages.title()} · ${nth(place)} here`; if (stages.over) award(progress.enduro(stages.place().place, stages.e.riders.size)); stages.tick(true, false); }
     $('resGroup').innerHTML = staged ? stages.html() : grp || order ? together.standingsHtml(order) : ''; if (!staged) $('resGroup').innerHTML += crewHtml;
-    $('resRace').classList.toggle('hide', !canRace(run.route) || !!run.daily || !!run.cup); $('resRace').textContent = staged ? 'Another enduro' : run.race && !grp ? 'Against the clock' : 'Race this trail';
+    $('resRace').classList.toggle('hide', !canRace(run.route) || !!run.daily || !!run.cup || !!run.season); $('resRace').textContent = staged ? 'Another enduro' : run.race && !grp ? 'Against the clock' : 'Race this trail';
     ride.lastGroup = grp ? routeKey(run.route) : null;
     showBoard(run);
     sound.chime(beat !== false);
@@ -1337,6 +1347,51 @@ async function cupBoards(week, el, now = null) {
   el.innerHTML = `<p class="lbh">Cup table${me ? ` · you are <b>#${me.place}</b> of ${all.length}` : ''}</p>${tableHtml(all, fmtTime)}`;
 }
 let cupPlace = null;
+// ---------- the race season (src/season.js): a calendar of race tracks, the same rivals, qualifying and a final at each ----------
+function seasonOf() { return (progress.season ||= freshSeason()); }
+function placeName(id) { const f = FEATURED.find((s) => s.id === id); return f ? f.name : id; }
+// a rider's line in just that time, for you to chase
+function ghostOn(r, time, seed) {
+  const p = new Plan(paceOf(r.pts, fallsAs(lieOn(r).lie, r.len)), r.len, { time, seed }, 2), g = []; for (let t = 0; t <= time + 0.2; t += 0.2) { const q = pointAt(r.pts, p.when(t).s); g.push(q.x, world.ground(q.x, q.z), q.z, Math.atan2(-q.dx, -q.dz)); } return Float32Array.from(g);
+}
+// is this start one of the season's? { run, i, e: what is known of the track, beat }, or null: practice
+function seasonRun(r) {
+  if (!ride.season || ride.groupAt || routeKey(r) !== routeKey(ride.season)) { ride.seasonGo = false; return null; } if (!ride.seasonGo || stages.on) return null; const st = seasonOf(), u = nextUp(st); if (!u || u.spot !== ride.place.id || u.trail !== r.name) { ride.seasonGo = false; return null; }
+  const e = st.h[u.i] || { r: lieOn(r).ref, g: (r.fall ?? r.drop ?? 0) / r.len };
+  if (!u.tries) { const got = rode(st, -1, e); ride.seasonGo = false; award(progress.seasonRun(got)); toast(`That was your third start: ${u.run === 'q' ? 'you are out of the final' : 'down as not finished'}`, 5000); setTimeout(openSeason, 1200); return null; }
+  return { run: u.run, i: u.i, e, beat: toBeat(st.c, st.n, u.i, u.run, e) };
+}
+// what the buttons do. 'go': the run at hand; 'try': the track without the clock that counts; 'next': the season after this one; 'class', c: another class; 'skip': on with it
+function seasonGo(what, c = 0) {
+  const st = seasonOf();
+  if (what === 'panel') { openSeason(); return; } if (what === 'skip') { seat = null; seasonCard(); return; }
+  if (what === 'class') { if (!st.h.length && c <= st.up) { progress.season = seasonIn(c, st.up, st.w); progress.dirty = true; renderDaily(); } return; }
+  if (what === 'next') { const o = endSeason(st); if (!o) return; progress.season = o.st; progress.dirty = true; if (o.up) { pop(`${SEASON.CLASSES[o.st.c].name} class`, 'You moved up', 'best'); sound.chime(); } openSeason(); return; }
+  const u = nextUp(st), spot = u && FEATURED.find((s) => s.id === u.spot); if (!spot) return; closeDaily(); $('result').classList.add('hide'); seat = null;
+  if (mode === 'ride' && ride && ride.season && ride.place.id === spot.id && ride.place.season === seasonKey(st)) { ride.seasonGo = what === 'go'; teleportToRoute(ride.season); return; }
+  if (mode === 'ride') exitRide(); startRide({ ...spot, featured: true, season: seasonKey(st), seasonGo: what === 'go' });
+}
+function openSeason() { openDaily(); const c = $('dailyBody').querySelector('.season'); if (c) c.scrollIntoView({ block: 'start' }); }
+// your run is in. In the final the rest still have to come down: one after the other, on the card
+let seat = null, seasonGot = null;
+function seasonResult(run) {
+  const st = seasonOf(), got = rode(st, run.t, run.season.e); if (!got) return null; ride.seasonGo = false; seasonGot = got; award(progress.seasonRun(got, got.done && standings(st)[0].you)); progress.save();
+  const list = got.run === 'f' ? hotSeat(st.c, st.n, got.i, st.h[got.i]) : []; seat = list.length ? { list, at: 0, step: 0, first: finalRows(st.c, st.n, got.i, st.h[got.i]).filter((x) => x.you || !list.some((q) => q.id === x.id)).map((x, i) => ({ ...x, place: i + 1 })), each: seatPace(list.length) * 1000, of: run } : null; seasonCard(); return got;
+}
+function seasonButtons() { const st = seasonOf(), w = seasonSay(st, placeName), wait = !!seat, got = seasonGot; $('resCup').classList.toggle('hide', wait); $('resCup').innerHTML = got.run === 'q' && !got.out ? 'Ride the final' : nextUp(st) ? `Next round<span>: ${esc(w.name)}</span>` : esc(w.go); $('resChallenge').classList.add('hide'); $('resAgain').classList.toggle('hide', wait); }
+function seasonCard() {
+  const st = seasonOf(), got = seasonGot, el = $('resDaily'); if (!got) return;
+  if (seat) {
+    const s = seat, x = s.list[s.at]; $('resKind').textContent = 'The final'; el.innerHTML = `<div class="season">${seatHtml(s.list, s.at, s.step, fmtTime, s.first)}</div>`; if (s.step === 3) { if (x.place === 1) sound.chime(false); else if (x.you === 1) sound.chime(); }
+    setTimeout(() => { if (seat !== s) return; if (!ride || !ride.lastRun || $('result').classList.contains('hide')) { seat = null; return; } if (s.step < 3) s.step++; else if (++s.at < s.list.length) s.step = 0; else seat = null; seasonCard(); }, s.each * [0.2, 0.25, 0.25, 0.3][s.step]); seasonButtons(); return;
+  }
+  const p = got.over ? roundPoints(st, got.i).get('you') || 0 : 0, T = standings(st), me = T.find((r) => r.you), nr = got.i + 1, of = SEASON.CLASSES[st.c].rounds.length;
+  $('resKind').textContent = got.run === 'q' ? `Qualifying · ${nth(got.me.place)} of ${got.rows.length}` : got.me.place === 1 ? 'You won the final' : `Final · ${nth(got.me.place)} of ${got.rows.length}`;
+  const say = got.run === 'q' ? (got.out ? `The best ${SEASON.CUT} ride the final: not this time` : (() => { const L = startList(st.c, st.n, got.i, st.h[got.i]), at = L.findIndex((x) => x.you); return `You are in the final and start ${nth(at + 1)}${L.length - at - 1 ? `, with ${L.length - at - 1} to come after you` : ', last of all'}`; })()) : `+${p} points · ${nth(me.place)} in the season`;
+  el.innerHTML = `<div class="season"><p class="lbh">${say}</p>${runTable(got.rows, fmtTime, got.over ? 3 : 5, got.run === 'q' ? SEASON.CUT : 0)}${got.over ? `<p class="lbh">${got.done ? 'The season, final table' : `The season after round ${nr} of ${of}`}</p>${pointsTable(T, got.done ? 5 : 3)}` : ''}</div>`;
+  if (got.run === 'f' && got.me.place === 1) { sound.chime(); pop('Round won', `${placeName(SEASON.CLASSES[st.c].rounds[got.i][0])}`, 'best'); } seasonButtons();
+}
+$('resDaily').addEventListener('click', (e) => { const b = e.target.closest('[data-season]'); if (b) seasonGo(b.dataset.season); });
 function cupHtml(week, panel = '') {
   const spot = cupSpot(week, FEATURED); if (!spot) return ''; const e = progress.cups[week], c = cupCondition(week), left = nextStage(e && e.t), go = !e ? 'Ride the cup' : left === null ? 'Ride it again' : `Ride stage ${left + 1}`;
   const head = `<small>Weekly cup #${cupNumber(week)} · ${leftText(cupLeft())}</small><b>${esc(spot.name)}</b>`, what = `${c.icon} ${esc(c.name)} · ${e ? '' : 'three trails, the lowest total time wins'}`;
@@ -1350,13 +1405,14 @@ async function shareCup(week) {
   const e = progress.cups[week], spot = cupSpot(week, FEATURED); if (!e || !spot) return; const at = cupPlace && cupPlace.week === week ? cupPlace : {};
   await sendText(`Dirtline weekly cup #${cupNumber(week)}`, cupText({ week, place: spot.name, e, fmt: fmtTime, pos: at.pos, of: at.of, url: gameLink({ at: `${spot.lat.toFixed(5)},${spot.lon.toFixed(5)}`, n: spot.name, s: spot.id, w: week }) }));
 }
-$('resCup').onclick = () => { const c = ride && ride.lastRun && ride.lastRun.cup, e = c && progress.cups[c.week], i = c ? nextStage(e && e.t, c.i) : null; if (i === null || !ride.cup) return; $('result').classList.add('hide'); teleportToRoute(ride.cup[i]); };
+$('resCup').onclick = () => { if (ride && ride.lastRun && ride.lastRun.season) { seasonGo(nextUp(seasonOf()) ? 'go' : 'next'); return; } const c = ride && ride.lastRun && ride.lastRun.cup, e = c && progress.cups[c.week], i = c ? nextStage(e && e.t, c.i) : null; if (i === null || !ride.cup) return; $('result').classList.add('hide'); teleportToRoute(ride.cup[i]); };
 // ---------- the Daily panel: today's daily, streak and pace, the last two weeks, a calendar of every daily ----------
 const daily = { month: null, sel: null };
 function renderDaily() {
   const today = dayKey();
   $('dailyBody').innerHTML = dailyPanelHtml({ today, month: daily.month || monthOf(today), sel: daily.sel || today, log: progress.dailyLog, dailyDays: progress.dailyDays, spots: FEATURED, hoursLeft: Math.floor(msToNextDay() / 3600000), fmt: fmtTime });
   const week = weekOf(today), c = cupHtml(week, 'data-'); if (c) { const d = document.createElement('div'); d.innerHTML = c; $('dailyBody').querySelector('.dtoday').after(d.firstChild); cupBoards(week, $('dailyBody').querySelector('.cuptab')); }
+  const s = document.createElement('div'); s.innerHTML = seasonHtml(seasonOf(), placeName, true); const T = $('dailyBody').querySelectorAll('.dtoday'); T[T.length - 1].after(s.firstChild);
 }
 function dailyIsOpen() { return openPanel === 'dailyp'; }
 function openDaily(day) {
@@ -1387,6 +1443,7 @@ async function sendText(title, text) {
 }
 $('dailyBody').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b || b.disabled) return;
+  if (b.dataset.season) { seasonGo(b.dataset.season, +b.dataset.c); return; }
   if (b.dataset.cup) { if (b.dataset.cup === 'share') shareCup(weekOf(dayKey())); else rideCup(); return; }
   if (b.dataset.mon) { daily.month = b.dataset.mon; renderDaily(); return; }
   if (b.dataset.ride) { rideDaily(b.dataset.ride); return; }
@@ -2239,7 +2296,7 @@ function frameBody(now, ms, dt) {
   world.update(at.x, at.z); world.bridges.planksAt(at.x, at.z, replay || ride.lift || ride.hold ? 1 : acc / DT);
   const wallDt = film ? dt : realDt(now); if (world.street) world.street.drive(wallDt, clock.date() / 1000, at.x, at.z, world.rail && world.rail.crossings.length ? [...onRoad(at), ...world.rail.stops()] : onRoad(at)); if (world.rail) world.rail.drive(world.rail.clock || clock.date() / 1000, at.x, at.z);   // (they go on behind an open panel, as your friends see them)
   tshade.on = !!Q.shade; tshade.update(world, at.x, at.z, S.sunDir);   // mountains' shadows over the land
-  if (skySet().light === 'live' && ride && !ride.place.daily && !ride.place.cup && Date.now() - live.at > LIVE.REFRESH) setLight(ride.place);   // the sun moves on
+  if (skySet().light === 'live' && ride && !ride.place.daily && !ride.place.cup && !ride.place.season && Date.now() - live.at > LIVE.REFRESH) setLight(ride.place);   // the sun moves on
   treeShade.on = !!Q.shade; treeShade.update(world, at.x, at.z, S.sunDir, P.shade); houseShade.on = treeShade.on; houseShade.update(world, at.x, at.z, S.sunDir); evening.on = treeShade.on; evening.update(world, at.x, at.z, windowLight.value, performance.now(), fires.up); landLight.on = treeShade.on && !(windowLight.value >= GLOW.ON); if (landLight.on) landLight.update(landCell, at.x, at.z, { ...S.sums(), sunDir: S.sunDir, snow: WET[3], news: `${world.buildings.built || 0},${Math.round(world.treeCount() / 300)}` }, dt); else landLight.off();   // trees' shadows and the forest's shade
   measureRoutes();
   world.animate(dt);
@@ -3112,7 +3169,7 @@ function judged(run, res) {
   $('resSub').textContent = m.total > had ? (had ? `Your best yet, by ${(m.total - had).toFixed(1)}` : 'Out of 100') : `Out of 100 · your best ${had.toFixed(1)}`;
   $('resMedal').innerHTML = k ? `<div class="medal m${k}">${medalDot(k)}<b>${MEDAL_NAME[k]}</b><small>${k < 3 ? `${MEDAL_NAME[k + 1]} is ${SHOW_MEDALS[names[k]]}` : 'Top medal'}</small></div>` : `<div class="medal m0"><b>No medal yet</b><small>Bronze is ${SHOW_MEDALS.bronze}</small></div>`;
   $('resParts').innerHTML = `<ol class="marks">${J.jumps.map((j) => `<li${j.mark === null || j.fell ? ' class="none"' : ''}><small>${j.label}</small><span>${j.fell ? 'Fall' : j.mark === null ? 'Left out' : esc(trickWords({ ...j.ev, gap: 0, drop: 0, hip: 0 }))}</span><b>${j.mark === null ? '–' : j.mark.toFixed(1)}</b></li>`).join('')}</ol><p class="marksum"><span>Jumps <b>${m.jumps.toFixed(1)}</b>/70</span><span>Variety <b>${m.variety.toFixed(1)}</b>/15</span><span>Flow <b>${m.flow.toFixed(1)}</b>/15</span></p><p class="muted">${advice(J)}</p>`;
-  for (const id of ['resCoach', 'resDaily', 'resGroup', 'resBoard']) $(id).innerHTML = ''; coached = null; for (const id of ['resChallenge', 'resRace', 'resDailyCal', 'resNext', 'resCup']) $(id).classList.add('hide'); $('resAgain').innerHTML = `${more ? 'Second run' : 'Ride it again'} <kbd>R</kbd>`;
+  $('result').classList.remove('sea'); for (const id of ['resCoach', 'resDaily', 'resGroup', 'resBoard']) $(id).innerHTML = ''; coached = null; for (const id of ['resChallenge', 'resRace', 'resDailyCal', 'resNext', 'resCup']) $(id).classList.add('hide'); $('resAgain').innerHTML = `${more ? 'Second run' : 'Ride it again'} <kbd>R</kbd>`;
   $('result').classList.remove('hide'); recorder.mark(recState()); ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice(), clip: recorder.clip(run.recFrom, recorder.t), company: company.clip(run.recFrom, recorder.t), daily: null };
   sound.chime(k > 0 || m.total > had); if (k > 1) together.sign.start('fist', 1); setTimeout(() => { if (ride && ride.run === run) { ride.run = null; $('runBox').classList.add('hide'); } }, 3500);
 }
@@ -3196,7 +3253,7 @@ function trainFrame(dt, now, still) {
 // in the slipstream of whoever rides in front: a friend, somebody on the trail or a rival (src/slipstream.js). A daily is everybody's own ride: no help there
 let towOn = 0, towLit = 0, rubV = 0, rubAt = 0;
 function towFrame(dt, me, others) {
-  const run = ride.run, racers = field.on ? passers : [], riders = me.out || (run && (run.daily || run.cup)) ? [] : racers.length ? [...others, ...racers] : others;
+  const run = ride.run, racers = field.on ? passers : [], riders = me.out || (run && (run.daily || run.cup || run.season)) ? [] : racers.length ? [...others, ...racers] : others;
   bike.tow = easeTo(bike.tow, riders.length ? shelter(me, riders) : 0, dt);
   rubV = rubbed(rubV, riders.length && !together.watch ? rub({ ...me, id: together.crew ? together.crew.me.id : me.id }, riders) : 0, dt); if (Math.abs(rubV) > RUB.FELT && performance.now() > rubAt) { rubAt = performance.now() + 900; feel({ type: 'rub' }); }   // each other's shoulder
   const on = bike.tow >= WAKE.FELT && bike.speed > WAKE.SPEED[0]; if (on) { towOn += dt; progress.stats.towed += bike.speed * dt; progress.dirty = true; } else if (towOn) { towOn = 0; award(progress.check()); }
@@ -3259,4 +3316,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(stand ? { at: stand.at } : {}), ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, cup: /^\d{4}-\d\d-\d\d$/.test(qs.get('w') || '') ? qs.get('w') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined }).then(() => { if (stand && stand.lower && ride && mode === 'ride') toast(`Graphics are on ${stand.lower === 'low' ? 'Low' : 'Medium'} now, because they stopped twice. You can change that in Settings.`, 7000); });
   else showPicker();
 } else showPicker();
-window.__dirtline = { setLight, get skyLife() { return skyLife; }, routeKey, rideTrail, get sides() { return sides; }, get film() { return film; }, set filmShort(v) { filmShort = v; }, openFilm, clock, get drill() { return drill; }, get coached() { return coached; }, storm, get storming() { return storming; }, climb, pumps, laps, chase, pumpUp, toPump, bags, bagUp, landLight, get rubbing() { return rubV; }, get dual() { return dual; }, get dash() { return dash; }, get relay() { return relay; }, planning, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { openSeason, restartRun, setLight, get skyLife() { return skyLife; }, routeKey, rideTrail, get sides() { return sides; }, get film() { return film; }, set filmShort(v) { filmShort = v; }, openFilm, clock, get drill() { return drill; }, get coached() { return coached; }, storm, get storming() { return storming; }, climb, pumps, laps, chase, pumpUp, toPump, bags, bagUp, landLight, get rubbing() { return rubV; }, get dual() { return dual; }, get dash() { return dash; }, get relay() { return relay; }, planning, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
