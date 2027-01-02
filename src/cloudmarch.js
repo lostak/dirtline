@@ -9,8 +9,8 @@ import * as THREE from '../vendor/three.module.min.js';
 import { CLOUDS, CLOUD_NOISE_GLSL } from './cloudshade.js';
 
 export const DECK = { BASE: CLOUDS.BASE, THICK: 780, THIN: 0.022, LIFT: 0.08, FROM: 0.0, FULL: 0.24, SHAPE: 1500, FINE: 400, RISE: 1.6, WIDTH: 420, ROUND: 8, LOW: 0.2 };   // m: how high the undersides are over you, how deep the deck; how much light a metre of cloud stops; LIFT: how the far ones crowd toward the horizon; noise over the edge of the shade where a cloud begins, and where it is at its thickest; m a repeat of the noises; m/s the billows; WIDTH, ROUND: how far round about, m, and at how many spots, there has to be cloud for one to grow high; LOW: how high the smallest gets, of the deck rise in it
-export const MARCH = { SIZE: { low: 1024, medium: 1024, high: 1280 }, STEPS: { low: 48, medium: 56, high: 72 }, TILE: 64, EVERY: { low: 2, medium: 2, high: 2 }, FIRST: 5, HURRY: 3, AGE: 24, FAR: 220, TURN: 0.03, COVER: 0.02, SUDDEN: 0.25, FADE: 5, QUICK: 1.2, COVERS: 256, WIDE: 19000 };
-// tiles: one every EVERY frames, FIRST a frame until there is a picture, HURRY after a sudden change; s and m (as the clouds see you go) and radians of sun before the next; s of fading; the picture of where there is cloud: its size and half its width in m
+export const MARCH = { SIZE: { low: 1024, medium: 1024, high: 1280 }, STEPS: { low: 48, medium: 56, high: 72 }, TILE: 64, EVERY: { low: 2, medium: 2, high: 2 }, FIRST: 5, HURRY: 3, AGE: 24, FAR: 220, TURN: 0.03, COVER: 0.02, SUDDEN: 0.25, FADE: 5, QUICK: 1.2, COVERS: 256, WIDE: 19000, LEAP: 120 };
+// tiles: one every EVERY frames, FIRST a frame until there is a picture, HURRY after a sudden change; s and m (as the clouds see you go) and radians of sun before the next; s of fading; the picture of where there is cloud: its size and half its width in m; LEAP: farther than that in a frame nobody rides, m
 export const RIM = 0.94;                   // how far out the picture is marched, of half its width: about 1.6 degrees over the horizon
 
 /** From the deck (q: m to the side for each m up) to the picture, -1..1: round, as many dots a degree at the horizon as overhead */
@@ -97,8 +97,10 @@ export class CloudMarch {
   tend(renderer, now, dt) {
     if (!this.noise) return false; if (now.tier !== this.tier) this.build(now.tier); const K = VOL_U.volK.value, V = VOL_U.volAt.value;
     if (this.shown >= 0) { const fade = this.quick ? MARCH.QUICK : MARCH.FADE; K.x = Math.min(1, K.x + dt / MARCH.QUICK); K.y += Math.sign(this.shown - K.y) * Math.min(Math.abs(this.shown - K.y), dt / fade); }
-    // (gone in one leap, put back at the start: the old clouds come along, or their picture would run off its rim)
-    if (this.ats) for (const o of this.ats) if (o && Math.hypot(now.x - o.x, now.z - o.z) > DECK.BASE * 2) { o.x = now.x; o.z = now.z; }
+    // (gone in one LEAP, put down at another trail's start: the clouds over you come along. Seen from far off where it was marched the picture is all smeared. One half marched there is begun again here)
+    const gx = now.x - (this.px ?? now.x), gz = now.z - (this.pz ?? now.z); this.px = now.x; this.pz = now.z;
+    if (Math.hypot(gx, gz) > MARCH.LEAP) { this.next = -1; if (this.ats) for (const o of this.ats) if (o) { o.x += gx; o.z += gz; } }
+    if (this.ats) for (const o of this.ats) if (o && Math.hypot(now.x - o.x, now.z - o.z) > DECK.BASE * 2) { o.x = now.x; o.z = now.z; }   // (nor may it run off its rim)
     if (this.ats) { const [a, b] = this.ats; if (a) { V.x = (now.x - a.x) / DECK.BASE; V.y = (now.z - a.z) / DECK.BASE; } if (b) { V.z = (now.x - b.x) / DECK.BASE; V.w = (now.z - b.z) / DECK.BASE; } }
     if (!this.ready) {
       if (this.ready === undefined) { this.ready = false; const was = renderer.getRenderTarget(), go = (m) => { this.quad.material = m; return renderer.compileAsync ? renderer.compileAsync(this.scene, this.cam) : null; }; renderer.setRenderTarget(this.where); const p = [go(this.wide), go(this.mat)]; renderer.setRenderTarget(was); Promise.all(p).then(() => { this.ready = true; }); }

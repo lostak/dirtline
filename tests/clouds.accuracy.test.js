@@ -122,3 +122,9 @@ test('a small cloud on its own stays low and wide, a big one towers, and no clou
   const half = (growsTo(round(1400), 700, 0) - DECK.LOW) / (big - DECK.LOW); assert.ok(half > 0.6, `halfway out it still has ${half}`);
   const src = readFileSync(new URL('../src/cloudmarch.js', import.meta.url), 'utf8'); assert.ok(src.includes('gl_FragColor = vec4(c, m * (2.0 - m), 0.0, 1.0);') && src.includes('* got.g, h = a / tall;') && src.includes('THREE.RGFormat)'), 'the shader goes by the same');
 });
+
+test('clouds: put down at another trail a kilometre off, the clouds over you come along and are not seen from aside, all smeared', async () => {
+  const { m, now, go } = await start(), V = VOL_U.volAt.value; go(300); now.x += 20; go(1); const was = [V.x, V.y]; assert.ok(Math.hypot(...was) > 0.01);
+  now.x += 700; now.z -= 300; go(1); near(V.x, was[0], 1e-6); near(V.y, was[1], 1e-6); assert.equal(m.why, 'on'); assert.equal(m.of.x, now.x, 'and the next is marched from here');
+  go(30); assert.ok(m.next >= 0); now.x += 500; go(1); assert.equal(m.of.x, now.x, 'one half marched is begun again'); near(V.x, was[0], 1e-6); go(1800); assert.equal(m.due(now), null); assert.ok(MARCH.LEAP > 30 * 0.5 * 2, 'no ride is a leap, not at two frames a second');
+});

@@ -677,7 +677,7 @@ export class World {
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 5, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 1.7) return false;
-        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !this.bridges.on(x, z, BRIDGE.TREES) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z) && !(this.gardens && this.gardens.on(x, z, 0.9)) && !(this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9));
+        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !this.bridges.on(x, z, BRIDGE.TREES) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z) && !(this.buildings && this.buildings.walled(x, z)) && !(this.gardens && this.gardens.on(x, z, 0.9)) && !(this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9));
       },
     }, quality.forest, { ...treeGeometries(), treeFern: shared(treeFernGeometry()), treeFernFar: shared(treeFernGeometry(true)), snag: snagGeometry(), log: logGeometry(), boulder: rockGeometry(), boulderClose: quality.fine > 1 ? rockGeometry(quality.fine) : null, feet: this.treeSorts() }, (edge) => treeMaterial(edge, !!quality.post && quality.samples !== 0)) : null;
     // rock breaking out of the steep faces around the rider (src/crags.js); none in forest (where the imagery
@@ -1648,7 +1648,7 @@ export class World {
       if (near && near.dist < near.trail.width / 2 + 1.8) continue;
       if (this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z) || this.bridges.on(x, z, BRIDGE.TREES) || this.pumps && this.pumps.clears(x, z)) continue;
       yield* this.surveyed(x, z);
-      if (this.wet(x, z) || this.gardens.on(x, z, 0.9) || this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
+      if (this.wet(x, z) || this.buildings.walled(x, z) || this.gardens.on(x, z, 0.9) || this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       let y = this.terrain.ground(x, z), sc = arr[i * 3 + 2];
       if (!clings(Math.hypot(this.terrain.ground(x + 6, z) - y, this.terrain.ground(x, z + 6) - y) / 6, species(i * 23 + 9))) continue;   // (a rock wall)
       if (this.groves && this.groves.on(x, z)) { jun[n] = 2; sp[n] = 1; sc = this.olive.SIZE[0] + (this.olive.SIZE[1] - this.olive.SIZE[0]) * species(i * 19 + 2); }

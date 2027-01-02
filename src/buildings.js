@@ -50,6 +50,7 @@ export const BUILDING = {
   PARAPET: 0.7,          // m flat-roof walls rise above the roof
   SINK: 0.6,             // walls start this far below the lowest ground under the footprint
   YARD: [9, 26], YARD_CELL: 5,   // m: how far a house's garden and its street reach (Buildings.yard)
+  TRUNK: 2.1,                 // m from a wall that stay free of trees: a porch and its step (src/house-dress.js PORCH) fit in
   WINGS: 6, WING: 1.8,   // at most so many wings to a house, none narrower than this (m)
   BAY: [2.5, 3.9], EDGE: 0.35,   // m: how wide a window's piece of wall may be; and what is left at a wall's corners
 };
@@ -620,6 +621,8 @@ export class Buildings {
   tally() { let n = 0, p = 0; for (const c of this.chunks.values()) { n += c.built; p += c.pending; } this.count = n; this.pending = p + this.queue.reduce((a, c) => a + (c.built + c.pending ? 0 : c.bs.length), 0); }
   // is (x, z) inside a building's footprint? Trees and grass stay out.
   inside(x, z) { return !!this.index && this.index.wet(x, z); }
+  // ... or within TRUNK m of its wall? No tree stands there: one grew out of a porch's roof, its trunk before the door. By the map alone, so that friends see the same trees
+  walled(x, z) { if (!this.index || this.yard(x, z) < 2) return false; for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; if (this.index.wet(x + Math.cos(a) * BUILDING.TRUNK, z + Math.sin(a) * BUILDING.TRUNK)) return true; } return this.index.wet(x, z); }
   // is (x, y, z) inside a built building, walls or roof? (camera line of sight)
   block(x, y, z) { const b = this.index && this.index.at(x, z); return !!b && b.roofY != null && y > b.base - 1 && y < b.roofY + 0.3; }
   // does a rider at (x, y, z) run into a wall? (below the roofline: riding over a roof from the hill is fine)
