@@ -35,7 +35,7 @@ test('the strip: on the ground, water as wide as mapped, stones beside it, facin
 
 test('its edge is always cut away inside the strip, never along it', () => {
   // the shader: in = half - |across| + (drift - 0.5) * 0.9 + (grit - 0.5) * 0.4; gone below -0.3 - 0.5 grit - 0.3 (drift - 0.3)
-  const src = creekShader(); assert.ok(src.includes('(drift - 0.5) * 0.9 + (s2.g - 0.5) * 0.4') && src.includes('inW < -0.3 - 0.5 * s1.g - 0.3 * (drift - 0.3)'));
+  const src = creekShader(); assert.ok(src.includes('(drift - 0.5) * 0.9 + (s2.g - 0.5) * 0.4') && src.includes('lip = inW + 0.3 + 0.5 * s1.g + 0.3 * (drift - 0.3); if (lip < 0.0) discard;'));
   let worst = 0; for (let d = 0.1; d <= 0.9; d += 0.1) for (let g = 0.1; g <= 0.9; g += 0.1) for (let h = 0.1; h <= 0.9; h += 0.1) worst = Math.max(worst, (d - 0.5) * 0.9 + (g - 0.5) * 0.4 + 0.3 + 0.5 * h + 0.3 * (d - 0.3)); assert.ok(worst <= CREEK.BANK, `${worst.toFixed(2)} of ${CREEK.BANK} m`);
 });
 function creekShader() { const m = creekMaterial({ time: { value: 0 }, horizon: { value: null }, zenith: { value: null }, detail: null, sward: null }), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; m.onBeforeCompile(sh); assert.ok(sh.vertexShader.includes('vCreek = creek;')); return sh.fragmentShader; }
@@ -62,4 +62,9 @@ test('only the creeks round the rider are built, once, and again when they have 
   assert.equal(c.update(CREEK.MOVE - 1, 0, ground, true), false); assert.equal(c.mesh, m); assert.equal(c.update(CREEK.MOVE + 1, 0, ground), true); assert.notEqual(c.mesh, m); assert.equal(root.children.length, 1);
   // half of the ground is still on its way: that half waits, and comes when it is in
   const half = (x, z) => (x > 40 ? null : ground(x, z)); c.update(300, 0, half); assert.ok(c.at.waits > 0 && c.mesh); assert.equal(c.update(300, 0, ground, false), false); assert.equal(c.update(300, 0, ground, true), true); assert.equal(c.at.waits, 0); c.dispose(); assert.equal(root.children.length, 0);
+});
+test('a wash ends in sand that thins out, not in a cut edge; a stream\'s stones still end where they end', () => {
+  const src = creekShader(), m = creekMaterial({ time: { value: 0 }, horizon: { value: null }, zenith: { value: null }, detail: null, sward: null }); assert.ok(m.transparent && m.depthWrite); const line = src.match(/if \(vCreek\.z < 0\.0\) diffuseColor\.a = smoothstep\(0\.0, ([\d.]+), lip - ([\d.]+) \* s1\.g \+ ([\d.]+) \* \(drift - 0\.5\) \+ ([\d.]+)\);/); assert.ok(line, 'only where there is a wash'); const [thin, g, d, more] = line.slice(1).map(Number); assert.equal(thin, CREEK.DRY.THIN);
+  // at the cut (lip 0) hardly any sand lies, whatever the texture says there; a good metre in it lies thick
+  const a = (lip, s, dr) => { const t = Math.min(1, Math.max(0, (lip - g * s + d * (dr - 0.5) + more) / thin)); return t * t * (3 - 2 * t); }; let edge = 0, n = 0; for (let s = 0.1; s < 0.9; s += 0.1) for (let dr = 0.3; dr < 0.7; dr += 0.1) { edge += a(0, s, dr); n++; assert.ok(a(0, s, dr) < 0.3, `${a(0, s, dr)}`); assert.ok(a(1.6, s, dr) > 0.95); } assert.ok(edge / n < 0.06, `${edge / n}`);
 });

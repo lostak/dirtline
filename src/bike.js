@@ -311,7 +311,7 @@ function groundStep(world, b, inp, dt, ev) {
     const pop = K.hop * (2.0 + 1.8 * b.charge) * (1 + (MANUAL.HOP - 1) * front);
     b.charge = 0;
     b.v.x += n.x * pop; b.v.y += n.y * pop; b.v.z += n.z * pop;
-    takeoff(b, ev, true, null, world);
+    takeoff(b, ev, true, inp, world);
     b.p.x += b.v.x * dt; b.p.y += b.v.y * dt + 0.02; b.p.z += b.v.z * dt;
     return;
   }
@@ -383,7 +383,7 @@ function takeoff(b, ev, hop, inp = null, world = null) {
   const hip = (world && world.hip && world.hip(b.p, b.v)) || null;   // (off a jump built in a bend you steer to turn with it, not to stay low)
   const scrub = !hop && !hip && inp && Math.abs(inp.steer) > 0.6 && Math.hypot(b.v.x, b.v.z) > 6 && b.v.y > 0 ? Math.sign(inp.steer) : 0;
   if (scrub) b.v.y *= 0.7;
-  b.air = { t: 0, spin: 0, flip: 0, whip: 0, whipMax: 0, y0: b.p.y, maxY: b.p.y, hop, pitchV: 0, spinV: 0, lock: !!b.pumping, scrub, hip };
+  b.air = { t: 0, spin: 0, flip: 0, whip: 0, whipMax: 0, y0: b.p.y, maxY: b.p.y, hop, pitchV: 0, spinV: 0, lock: !!b.pumping, scrub, hip, pedal: !!inp && inp.pedal > 0.2 };
   b.vyPrev = null; b.load = 1; b.pumping = false; b.brakeOn = 0;
   ev.push({ type: hop ? 'hop' : 'launch', speed: Math.hypot(b.v.x, b.v.z) });
 }
@@ -399,12 +399,13 @@ function airStep(world, b, inp, dt, ev) {
   b.p.x += b.v.x * dt; b.p.y += b.v.y * dt; b.p.z += b.v.z * dt;
   A.maxY = Math.max(A.maxY, b.p.y);
 
+  // (A.pedal: who still pushes forward from pedalling up the lip is not tipping the nose down; it does that once it was let go of. The rest of the picture it took off in still has the pedals of the ground in it)
   // spin (A/D), pitch (W/S, + = nose down), whip (trick), and the tricks that take the stick for themselves (src/style.js)
   if (A.hip) {
     if (Math.abs(inp.steer) > 0.2) A.hip.mine = true;
     const r = carve(A.hip, A.t - dt, dt, inp.steer); if (r) { const c = Math.cos(r), s = Math.sin(r), x = b.v.x; b.v.x = x * c + b.v.z * s; b.v.z = b.v.z * c - x * s; }
   }
-  const T = airStyle(A, b.sty, inp, dt, () => airLeft(world, b.p, b.v)), tip = T.lean, way = Math.atan2(-b.v.x, -b.v.z), aim = A.hip ? way + easy(A.hip, way, b.yaw) : way, self = (TUNING.autoLevel > 0 && Math.hypot(b.v.x, b.v.z) > 1.5 ? clamp(wrap(b.yaw - aim) * (A.hip ? 4 : 1.5), -1, 1) : 0), steer = A.hip && T.steer === 0 ? self : T.steer ?? self;   // (over a hip it turns part of the way with it by itself)
+  const T = airStyle(A, b.sty, inp, dt, () => airLeft(world, b.p, b.v)), tip = A.pedal && (A.pedal = inp.lean > 0.2 || inp.pedal > 0.2) ? 0 : T.lean, way = Math.atan2(-b.v.x, -b.v.z), aim = A.hip ? way + easy(A.hip, way, b.yaw) : way, self = (TUNING.autoLevel > 0 && Math.hypot(b.v.x, b.v.z) > 1.5 ? clamp(wrap(b.yaw - aim) * (A.hip ? 4 : 1.5), -1, 1) : 0), steer = A.hip && T.steer === 0 ? self : T.steer ?? self;   // (over a hip it turns part of the way with it by itself)
   // the body winds a spin up and down (≈ 0.12 s) rather than snapping to full rate
   const scrubbing = A.scrub && A.t < SCRUB_T && Math.sign(inp.steer) === A.scrub;
   A.spinV = (A.spinV || 0) + ((scrubbing ? 0 : steer * 4.6 * K.spin * (A.drop ? LEDGE.TURN : 1)) - (A.spinV || 0)) * Math.min(1, dt * 8);

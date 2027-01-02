@@ -530,7 +530,7 @@ export function wearFoliage(sh, window = true) {
       #ifdef USE_INSTANCING
         #ifdef USE_INSTANCING_COLOR
           // in fall: which colour has this one turned? (src/autumn.js; junipers and sagebrush, known by their tint, never do)
-          if (aFol.z > 0.5) { bool needles = aFol.y < ${FOL.NEEDLE[3].toFixed(2)} || aFol.x > ${FOL.BURST[0].toFixed(2)}; if (needles || ${window ? `instanceColor.b > instanceColor.r * 0.76 && instanceColor.b <= instanceColor.r * ${f2(EVERGREEN)}` : `instanceColor.b < 1.06 && length(instanceMatrix[1]) < ${FALL.UPRIGHT.toFixed(2)} * length(instanceMatrix[0])`}) vFall = fallOf(instanceMatrix[3].xz, needles); }
+          if (aFol.z > 0.5) { bool needles = aFol.y < ${FOL.NEEDLE[3].toFixed(2)} || aFol.x > ${FOL.BURST[0].toFixed(2)}; if (needles || ${window ? `instanceColor.b > instanceColor.r * 0.76 && instanceColor.b <= instanceColor.r * ${f2(EVERGREEN)}` : `instanceColor.b < 1.06 && length(instanceMatrix[1]) < ${FALL.UPRIGHT.toFixed(2)} * length(instanceMatrix[0])`}) vFall = fallOf(${window ? 'instanceMatrix[3].xz' : 'thicketOf(instanceMatrix[3].xz)'}, needles); }
         #endif
         // no two trunks are turned the same way, and the bark winds a little as it goes up, or the same knot would stand over itself all the way
         if (vFol.z < -0.5) vFol.xy += vec2(aFol.y * ${f2(BARK.WIND)}, 0.0) + ${f2(BARKS.M[0])} * fract(instanceMatrix[3].xz * vec2(0.731, 0.417));

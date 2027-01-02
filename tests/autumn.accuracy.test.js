@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { FALL, FALLS, FALL_U, FALL_GLSL, fallAt, fallNow, seasonFall, setFall, turnedAt, fallenAt, drawAt, turnLeaf, turningShare, paintAutumn } from '../src/autumn.js';
+import { FALL, FALLS, FALL_U, FALL_GLSL, fallAt, fallNow, seasonFall, setFall, turnedAt, fallenAt, drawAt, turnLeaf, thicketOf, THICKET, turningShare, paintAutumn } from '../src/autumn.js';
 import { canopy } from '../src/decode.js';
 import { OPEN } from '../src/fields.js';
 import { strewChunk, LEAVES } from '../src/strew.js';
@@ -90,4 +90,10 @@ test('the setting is there to pick, defaults to Live, and reaches the park', () 
   const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'), row = read('index.html').match(/data-set="season">(.*?)<\/div>/)[1];
   assert.deepEqual([...row.matchAll(/data-v="(\w+)"/g)].map((m) => m[1]), ['summer', 'fall', 'winter', 'live']);
   assert.match(read('src/main.js'), /season: 'live'/); assert.match(read('src/main.js'), /new World\([^\n]*season: skySet\(\)\.season/);
+});
+test('in fall a thicket turns as one, but for a few bushes, and as many bushes have each colour as before; trees go their own way', () => {
+  setFall(fallAt(50.11, -122.95)); const key = (c) => (c ? c.map((v) => v.toFixed(5)).join() : 'green'); let same = 0, n = 0, turned = 0, all = 0; const first = (c) => (c ? (c[0] > c[1] * 2.2 ? 'red' : 'gold') : 'green');
+  for (let i = 0; i < 6000; i++) { const x = ((i * 137.13) % 4000) - 2000, z = ((i * 91.77) % 4000) - 2000, c = turnedAt(x, z, true), q = thicketOf(x, z); all++; if (c) turned++; assert.ok(Math.hypot(q[0] - x, q[1] - z) < THICKET.M * 1.5); const o = turnedAt(x + 0.9, z + 0.6, true); n++; if (first(c) === first(o)) same++; }
+  const share = fallAt(50.11, -122.95).low.reduce((a, c) => a + c[1], 0); assert.ok(Math.abs(turned / all - share) < 0.04, `${turned / all} of ${share}`); assert.ok(same / n > 0.6, `${same / n}`); let trees = 0; for (let i = 0; i < 4000; i++) { const x = i * 3.37 - 6000, z = i * 1.91 - 3000; if (key(turnedAt(x, z)) === key(turnedAt(x + 0.9, z + 0.6))) trees++; } assert.ok(trees / 4000 < 0.3, `${trees / 4000}`);
+  for (const v of [THICKET.M.toFixed(2), THICKET.BEND[0].toFixed(2), THICKET.BEND[1].toFixed(3), THICKET.OWN.toFixed(2)]) assert.ok(FALL_GLSL.includes(v), v); assert.equal(+THICKET.BEND[1].toFixed(3), THICKET.BEND[1]); setFall(null);
 });

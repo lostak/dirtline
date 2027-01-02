@@ -13,7 +13,7 @@ export const CREEK = {
   // a creek that runs only after rain (OpenStreetMap: intermittent; most of the desert's): a wash of pale sand with bars of cobbles down it. SAND: how light it
   // is, how much of the place's own hue it has, MUD: the same of the water; CUT: how steeply its banks look cut; POOL: how deep one rides through it in the rain (src/world.js poolAt)
   // where the land is green it is no sand but a run of dark stones with moss on them, the grit between them that much (GRIT) of the sand's light
-  DRY: { SAND: [0.245, 0.9], MUD: [0.105, 0.9], CUT: 0.5, POOL: 0.7, GRIT: 0.36, MOSS: [0.036, 0.052, 0.014] },
+  DRY: { SAND: [0.245, 0.9], MUD: [0.105, 0.9], CUT: 0.5, THIN: 1.1, POOL: 0.7, GRIT: 0.36, MOSS: [0.036, 0.052, 0.014] },
   STEP: 3.5,               // m between two stations along it
   FAR: 340, FADE: 240,     // m from the rider: none past the first, narrower and narrower from the second
   MOVE: 40,                // m the rider goes before the ones round them are built again
@@ -84,7 +84,7 @@ export function stonesAt([x, z, dx, dz], w, out = []) {
 // FROM, FULL: m from the eye; SPEED: m/s the patches go; LEAN: how much higher the sky is it shows in them; WHITE: from where in a patch on it breaks, and how much
 export const RUNS = { FROM: 5, FULL: 34, SPEED: 0.7, LEAN: 0.9, WHITE: [0.62, 0.84, 0.8] };
 export function creekMaterial({ time, horizon, zenith, detail, sward, turf = { value: 0 } }) {
-  const m = new THREE.MeshLambertMaterial({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), f = (v) => v.toFixed(3), C = CREEK;
+  const m = new THREE.MeshLambertMaterial({ transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), f = (v) => v.toFixed(3), C = CREEK;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { time, uHorizon: horizon, uZenith: zenith, detailMap: { value: detail }, swardMap: { value: sward }, soilK: SOIL_U, wetP: WET_U, turfy: turf }, FLUID_U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 creek;\nvarying vec4 vCreek;\nvarying vec3 vCW;')
@@ -98,7 +98,9 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
       // metres in from the water's edge (less than 0: on the stones beside it); the edge is not a line but goes round the stones
       float dry = vCreek.z < 0.0 ? 1.0 - smoothstep(0.1, 0.9, wetP.x) : 0.0;   // 1: a wash with no water in it
       float inW = abs(vCreek.z) - abs(vCreek.y) + (drift - 0.5) * 0.9 + (s2.g - 0.5) * 0.4 - smoothstep(${f(C.FADE)}, ${f(C.FAR)}, awayV) * 3.0;
-      if (inW < -0.3 - 0.5 * s1.g - 0.3 * (drift - 0.3)) discard;
+      float lip = inW + 0.3 + 0.5 * s1.g + 0.3 * (drift - 0.3); if (lip < 0.0) discard;
+      // (a wash has no such line: its sand thins out over the ground beside it, in tongues. The cut edge looked like torn paper, Jan 1)
+      if (vCreek.z < 0.0) diffuseColor.a = smoothstep(0.0, ${f(C.DRY.THIN)}, lip - 0.55 * s1.g + 0.5 * (drift - 0.5) + 0.25);
       // the bed: cobbles and gravel in the trail's own soil, wet at the water, dry further up
       float stony = max(s2.a, s1.a * 0.8), grit = s1.g * 0.45 + s2.g * 0.55;
       vec3 bed = mix(${ofSoil(0.096, 0.55)}, vec3(0.215, 0.205, 0.19), stony) * (0.3 + 1.4 * grit);

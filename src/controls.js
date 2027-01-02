@@ -54,7 +54,7 @@ export const tip = (i, touch) => TIPS[i % TIPS.length][touch ? 1 : 0];
 
 // Settings > Controls. [what you press, what it does]; a part in [square brackets] is drawn as a key.
 export const KEY_ROWS = [
-  ['W / ↑', 'Pedal · in the air: nose down'],
+  ['W / ↑', 'Pedal · in the air: nose down (let go of it first)'],
   ['S / ↓', 'Brake (with A/D: slide the rear round) · in the air: nose up'],
   ['A D / ← →', 'Steer · in the air: spin'],
   ['Space', 'Hold to load, release to hop (time it on jump lips) · slow, with [S] and [A] or [D]: a nose pivot, round a hairpin on the front wheel'],
@@ -73,7 +73,7 @@ export const KEY_ROWS = [
   ['V', 'Replay the last 30 s (or your run, from its result) · in a replay: [Space] pause, [← →] skip, [C] camera, [F] photo, [R] film it: a video of your best trick or your run, tall or wide, with sound. Friends who rode near you are in it: pick a name to follow that rider'],
 ];
 export const TOUCH_ROWS = [
-  ['Pad up', 'Pedal, all the way up to sprint · in the air: nose down'],
+  ['Pad up', 'Pedal, all the way up to sprint · in the air: nose down (let go of it first)'],
   ['Pad down', 'Brake (with the pad to one side: slide the rear round) · in the air: nose up'],
   ['Pad left / right', 'Steer · in the air: spin'],
   ['Tilt', 'Steer by turning the phone like handlebars: switch it on in Settings'],

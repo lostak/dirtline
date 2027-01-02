@@ -25,10 +25,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5]
     env:
       TZ: UTC
-      PART: ${{ matrix.part }}/4
+      PART: ${{ matrix.part }}/5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

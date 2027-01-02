@@ -29,6 +29,9 @@ export const BEYOND = { low: { R: 48, S: 0.92, wide: 1.6, C: 24 }, medium: { R: 
 // the way has something standing on it and not only its photo, a pale smear when seen edge-on
 export const YONDER = { low: { R: 118, S: 2.2, wide: 2.2, size: 1.9, C: 40 }, medium: { R: 170, S: 2.2, wide: 1.8, size: 2, C: 44 }, high: { R: 210, S: 2.0, wide: 1.5, size: 2, C: 44 } };
 export const RINGS = QUALITY;
+// what sticks out of deep snow: where the wind keeps it low, in drifts some ten metres across, and next to nothing between them. (JS twin: stubbleAt)
+const SNOW_KEEP = `${(SNOW.GRASS.KEEP * 2).toFixed(3)} * smoothstep(0.35, 0.85, 0.5 + 0.25 * (sin(instanceMatrix[3].x * 0.31 + 1.7 * sin(instanceMatrix[3].z * 0.17)) + sin(instanceMatrix[3].z * 0.37 + 1.3 * sin(instanceMatrix[3].x * 0.13))))`;
+export const stubbleAt = (x, z) => { const t = Math.min(1, Math.max(0, (0.5 + 0.25 * (Math.sin(x * 0.31 + 1.7 * Math.sin(z * 0.17)) + Math.sin(z * 0.37 + 1.3 * Math.sin(x * 0.13))) - 0.35) / 0.5)); return SNOW.GRASS.KEEP * 2 * t * t * (3 - 2 * t); };
 const IN = 8, LAID = [QUALITY, BEYOND, YONDER];
 // under tree canopy (world.canopyAt, from the imagery) the floor is needles and shade, not meadow: tufts thin
 // out to UNDER of their open-ground count at full canopy and turn toward the duff colour
@@ -220,13 +223,13 @@ function grassMaterial(radius, flower = false, from = null) {
     // in winter: a few dead tufts stick out of the snow, and no flowers
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec4 wetP;').replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
-          if (wetP.w > 0.0) { ${flower ? 'transformed *= 1.0 - wetP.w;' : `transformed *= mix(vec3(1.0), vec3(${SNOW.GRASS.THIN.toFixed(2)}, ${SNOW.GRASS.LOW.toFixed(2)}, ${SNOW.GRASS.THIN.toFixed(2)}), wetP.w) * (fract(instanceMatrix[3].x * 0.73 + instanceMatrix[3].z * 0.41) < ${SNOW.GRASS.KEEP.toFixed(2)} ? 1.0 : 1.0 - wetP.w);`} }
+          if (wetP.w > 0.0) { ${flower ? 'transformed *= 1.0 - wetP.w;' : `transformed *= mix(vec3(1.0), vec3(${SNOW.GRASS.THIN.toFixed(2)}, ${SNOW.GRASS.LOW.toFixed(2)}, ${SNOW.GRASS.THIN.toFixed(2)}), wetP.w) * (fract(instanceMatrix[3].x * 0.73 + instanceMatrix[3].z * 0.41) < ${SNOW_KEEP} ? 1.0 : 1.0 - wetP.w);${from ? '' : ' if (sod.z > 0.5) transformed *= 1.0 - wetP.w;'}`} }
         #endif`);
     dampen(sh);
     if (!flower) sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', `diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * vec3(${SNOW.GRASS.STRAW.map((v) => v.toFixed(2)).join(', ')}), wetP.w);\n#include <alphamap_fragment>`);
     if (!flower) { lightOnce(sh, true); hazeOnce(sh); }   // (a blade is a few pixels: one light, one haze a corner)
   };
-  m.customProgramCacheKey = () => (flower ? 'dirtline-flower3' : from ? 'dirtline-grass-beyond4' : 'dirtline-grass6');
+  m.customProgramCacheKey = () => (flower ? 'dirtline-flower3' : from ? 'dirtline-grass-beyond5' : 'dirtline-grass7');
   return m;
 }
 

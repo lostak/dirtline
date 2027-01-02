@@ -51,6 +51,8 @@ export class Baton {
   dispose() { this.scene.remove(this.group); for (const m of [this.stick, this.ribbon]) { m.geometry.dispose(); m.material.dispose(); } }
 }
 
+// waiting at the flags: m from your place and m/s up to which the brakes are on by themselves
+export const WAIT = { NEAR: 6, SPEED: 2.5 };
 export class RelayRide {
   // h: { scene, me() -> id, world(), bike(), toLocal(lat, lon), model(id) -> the rider as drawn or null, rider(id) -> { d: m from you, toGo(lat, lon): m, v: m/s } or null,
   //      put(x, z, yaw, ms, hold): there, and held until the word in ms, goal({ lat, lon, name } | null, ms), told(news): 'yours' | 'gave' | 'moved' | 'roll' }
@@ -71,6 +73,12 @@ export class RelayRide {
     const s = this.s, me = this.h.me(), t = s && s.ph === 'run' && relayTeam(s, me); if (!t || t.t) return null; const q = s.h[t.j + 1];
     if (t.c === me) { const b = this.h.bike(), p = this.h.toLocal(q[0] / 1e7, q[1] / 1e7); return { d: Math.hypot(b.p.x - p.x, b.p.z - p.z), v: b.speed }; }
     if (legAfter(s, me) !== t.j + 1) return null; const r = this.h.rider(t.c); if (!r) return null; const b = this.h.bike(), p = this.h.toLocal(q[0] / 1e7, q[1] / 1e7), yaw = q[2] / 1e4; return { d: r.d, v: r.v, past: -(b.p.x - p.x) * Math.sin(yaw) - (b.p.z - p.z) * Math.cos(yaw) };
+  }
+  // are you standing at your flags, a foot down and the brakes on? Until you pedal, hop or are told to roll: on a slope you would be away before the baton
+  // comes (on a steep trail 39 m past the flags, Jan 1). inp: what the rider does
+  waits(inp) {
+    const s = this.s, t = s && s.ph === 'run' && relayTeam(s, this.h.me()); if (!t || t.t || t.c === this.h.me() || this.at === null || this.left !== null || inp.pedal > 0 || inp.hop) return false;
+    if (legAfter(s, this.h.me()) !== this.at || (this.rolled === t.j && this.at === t.j + 1)) return false; const b = this.h.bike(), q = this.place(this.at); return b.speed < WAIT.SPEED && Math.hypot(b.p.x - q.x, b.p.z - q.z) < WAIT.NEAR;
   }
   // a frame: dt s. still: a picture stands (a replay)
   step(dt) {
