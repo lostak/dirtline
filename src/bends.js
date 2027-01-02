@@ -18,7 +18,7 @@ export const BEND = {
   SHIFT: 1.9,    // m the line moves at the most
   ROOM: 1.7,     // m to any other line, where there were that many before
   JOIN: 0.8,     // m from a line: a trail that ends there joins it
-  BOW: 1.05,     // how much longer a line may get that goes round through such a place
+  BOW: 1.08,     // how much longer a line may get that goes round through such a place
   FORK: 4.5,     // m about that place where the two run into each other in any case
   KINDS: new Set(['mtb']),
 };

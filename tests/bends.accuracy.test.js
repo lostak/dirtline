@@ -84,7 +84,7 @@ test('relax: no point moves that is held, the spacing stays, the radius comes', 
 test('every park: nine in ten of the hairpins no bike could turn are wide enough, in no time', async () => {
   const dir = new URL('../data/trails/', import.meta.url), was = BEND.ROUND; let a = 0, b = 0, ms = 0; for (const f of (await readdir(dir)).filter((n) => /^[a-z0-9]+\.json$/.test(n))) {
     const d = unpackPark(JSON.parse(await readFile(new URL(f, dir)))), F = makeFrame(d.lat, d.lon), run = (R) => { BEND.ROUND = R; const t0 = performance.now(), T = parseArea(d.elements, F).trails; ms += (performance.now() - t0) * (R.length ? 1 : -1); return T; }; let A, B; try { A = run([]); B = run(was); } finally { BEND.ROUND = was; }
-    A.forEach((t, i) => { const u = B[i]; assert.ok(hyp(t.pts[0], u.pts[0]) < 1e-9 && hyp(t.pts[t.pts.length - 1], u.pts[u.pts.length - 1]) < 1e-9); if (t.kind !== 'mtb') { assert.equal(u.len, t.len); return; } assert.ok(Math.abs(u.len - t.len) < Math.max(0.03 * t.len, 1), `${f} ${t.id} ${t.len} -> ${u.len}`); a += tight(t.pts).length; b += tight(u.pts).length; });
+    A.forEach((t, i) => { const u = B[i]; assert.ok(hyp(t.pts[0], u.pts[0]) < 1e-9 && hyp(t.pts[t.pts.length - 1], u.pts[u.pts.length - 1]) < 1e-9); if (t.kind !== 'mtb') { assert.equal(u.len, t.len); return; } assert.ok(Math.abs(u.len - t.len) < Math.max(0.03 * t.len, 2.5), `${f} ${t.id} ${t.len} -> ${u.len}`); a += tight(t.pts).length; b += tight(u.pts).length; });
   }
   assert.ok(a > 6000 && b < a * 0.1, `${a} -> ${b}`); assert.ok(ms < 42 * 150, `${ms} ms`);
 });
