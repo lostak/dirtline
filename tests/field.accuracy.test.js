@@ -2,7 +2,7 @@
 // for everybody in a group run, and the order and gaps shown are the true ones.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FIELD as F, Field, Plan, Racer, canRace, drawField, fieldRows, inOrder, nth } from '../src/field.js';
+import { FIELD as F, Field, Plan, Racer, canRace, drawField, fieldRows, gridOf, howMany, inOrder, nth, packWords, shortList } from '../src/field.js';
 import { LIE, fallsAs, lieOf, pace, refTime, MEDAL_PACE } from '../src/runs.js';
 import { lineAt } from '../src/locals.js';
 import { FeatureIndex, planFeatures } from '../src/trails.js';
@@ -124,4 +124,38 @@ test('the same riders on two phones whose maps differ by a rounding error', () =
       who.forEach((w, i) => { const from = F.GRID[0] + (rows - 1 - Math.floor(i / 2)) * F.GRID[1], A = new Plan(P, len, w, from), B = new Plan(Q, len, w, from); for (let t = 0; t < 70; t += 0.25) worst = Math.max(worst, Math.abs(A.when(t).s - B.when(t).s)); }); }
   }
   assert.ok(worst < 0.01, `${worst} m apart`);
+});
+
+// ---- a mass start (Jan 2 2027)
+const pack = (run, o = {}) => { const H = hill(run, false), P = pace(run.pts, H), who = drawField({ seed: 'm', n: F.MASS.N, ref: refTime(run.pts, H), ...o }), n = who.length; return who.map((w, i) => { const g = gridOf(i, n); return { who: w, g, plan: new Plan(P, run.len, w, g.s, g.lag), o: null }; }); };
+
+test('a mass start: 29 riders with names of their own, some quicker than you, most to be caught; an ordinary race is what it was', () => {
+  const run = trail(0.8, 150), M = F.MASS, L = drawField({ seed: 'm', n: M.N, ref: 100, best: 150 });
+  assert.equal(L.length, 29); assert.equal(new Set(L.map((r) => r.name)).size, 29); assert.ok(F.NAMES.length + M.NAMES.length >= 29 && new Set([...F.NAMES, ...M.NAMES]).size === F.NAMES.length + M.NAMES.length);
+  const quicker = L.filter((r) => r.time < 150).length; assert.ok(quicker >= 3 && quicker <= 9, `${quicker} quicker than your best`); assert.ok(L.at(-1).time > 150 * 1.28);
+  const R = drawField({ seed: 'm', n: M.N, ref: 100 }); assert.ok(R.every((r) => r.time >= 100 * F.FLOOR) && R.at(-1).time > 190, 'the last of them rides like a beginner');
+  assert.equal(howMany(run), F.N); assert.equal(howMany(run, 1, true), 29); assert.equal(howMany({ ...run, len: M.LEN - 1 }, 1, true), F.N, 'too short for so many'); assert.equal(howMany(run, 4, true), 26); assert.equal(howMany(run, 30, true), M.WITH); assert.equal(howMany(run, 2), F.N - 1); assert.equal(howMany(run, 5), F.WITH);
+  for (let i = 0; i < 5; i++) { const g = gridOf(i, 5); assert.deepEqual([g.s, g.side, g.lag], [F.GRID[0] + (2 - Math.floor(i / 2)) * F.GRID[1], (i % 2 ? 1 : -1) * F.GRID[2], null]); }
+  assert.deepEqual(cleanField({ n: 29, ref: 90, seed: 'q' }), { n: 29, ref: 90, seed: 'q' }, 'friends can call one'); assert.equal(cleanField({ n: 31, ref: 90, seed: 'q' }), null);
+});
+
+test('off the line together: nobody stands on anybody, the front goes first, and thirty riders do not ride through one another', () => {
+  const run = trail(1.1, 200), H = hill(run), L = pack(run, { best: refTime(run.pts, hill(run, false)) * 1.25 }); L.forEach((r, i) => { r.o = new Racer(run, r.plan, r.who, i, L.length); });
+  for (let i = 0; i < L.length; i++) for (let j = 0; j < i; j++) assert.ok(Math.hypot((L[i].g.s - L[j].g.s) / 1.7, (L[i].g.side - L[j].g.side) / 0.9) >= 1, `${i} on ${j}`);
+  assert.ok(Math.min(...L.map((r) => r.g.s)) > 2.5, 'all of them in front of you'); assert.ok(Math.max(...L.map((r) => r.g.s)) < 20);
+  let close = 0, through = 0; for (let t = 0; t < 60; t += STEP) {
+    for (const r of L) r.s = r.plan.when(t).s;
+    for (const r of L) { const o = r.o, side = o.side; o.clock = t; o.others = L.filter((x) => x !== r).map((x) => ({ s: x.s, side: x.o.side, v: x.o.v })); o.step(STEP, H); assert.ok(Math.abs(o.side - side) <= F.SLIDE * STEP + 1e-9 && Math.abs(o.side) <= o.wide + 1e-9); }
+    for (let i = 0; i < L.length; i++) for (let j = 0; j < i; j++) if (Math.abs(L[i].s - L[j].s) < 1.4) { close++; if (Math.abs(L[i].o.side - L[j].o.side) < 0.5) through++; }
+  }
+  assert.ok(close > 15000, `${close} times side by side`); assert.ok(through < close * 0.02, `${through} of ${close} through one another`);
+  for (const { who, plan } of L) near(plan.when(who.time).s, run.len - F.END, 0.02, 'still in just their time');
+});
+
+test('a list of thirty is cut to what one reads, and says how many you passed', () => {
+  const rows = (me, n = 30) => Array.from({ length: n }, (_, i) => (i === me ? { you: true } : { bot: true }));
+  assert.deepEqual(shortList(rows(14)), [0, 1, 2, -1, 12, 13, 14, 15, 16, -1]); assert.deepEqual(shortList(rows(0)), [0, 1, 2, -1]); assert.deepEqual(shortList(rows(29)), [0, 1, 2, -1, 27, 28, 29]); assert.deepEqual(shortList(rows(4)), [0, 1, 2, 3, 4, 5, 6, -1]); assert.deepEqual(shortList(rows(2, 6)), [0, 1, 2, 3, 4, 5]);
+  const friend = rows(14); friend[22] = { name: 'Ana' }; assert.deepEqual(shortList(friend), [0, 1, 2, -1, 12, 13, 14, 15, 16, -1, 22, -1]);
+  assert.equal(packWords(rows(14)), 'Mass start · you passed 15 riders'); assert.equal(packWords(rows(28)), 'Mass start · you passed 1 rider'); assert.equal(packWords(rows(29)), 'Mass start · nobody passed yet'); assert.equal(packWords(rows(0)), 'Mass start · you passed all 29 riders'); assert.equal(packWords(rows(2, 6)), 'Race');
+  const p = new Progress({ getItem: () => null, setItem() {} }); p.raced(2, 6); assert.equal(p.stats.massPassed, 0); p.raced(9, 30, true); assert.deepEqual([p.stats.masses, p.stats.massPassed, p.stats.massWins], [1, 21, 0]); p.raced(1, 30, true); p.raced(20, 30, true); assert.deepEqual([p.stats.masses, p.stats.massPassed, p.stats.massWins], [3, 29, 1]);
 });

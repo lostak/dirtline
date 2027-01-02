@@ -549,6 +549,7 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 #result .lb{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 #result .lb li{display:flex;align-items:center;gap:10px;padding:5px 10px;border-radius:10px;background:rgba(255,255,255,.05);min-height:36px}
 #result .lb li.me{background:rgba(255,122,47,.16)}
+#result .lb li.gap{min-height:0;height:4px;padding:0;background:radial-gradient(circle,rgba(255,255,255,.35) 1.5px,transparent 1.8px) center/9px 4px}#resGroup .lb li.gap{min-height:4px;height:4px}
 #result .lb .n{width:18px;color:var(--dim);font-weight:700}
 #result .lb .who{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #result .lb .who small{color:var(--dim);font-size:12px;margin-left:8px}
@@ -577,7 +578,7 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 .tfilter{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 12px 8px}
 .tfilter input{flex:1 1 150px;min-width:0;height:36px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);padding:0 10px;font:inherit;user-select:text;-webkit-user-select:text}
 .tfilter .seg button{padding:0 9px;font-size:12.5px}
-.rmode{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 12px 6px}#raceSay{margin:0;padding:0 14px 8px;font-size:12.5px}
+.rmode{display:grid;grid-template-columns:repeat(4,auto);gap:6px;padding:0 12px 6px}#raceSay{margin:0;padding:0 14px 8px;font-size:12.5px}
 .rmode button{height:38px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--dim);font:600 13px Inter,sans-serif}
 .rmode button.on{border-color:#ffd35c;color:#ffd35c;background:rgba(255,211,92,.12)}
 .tprog{display:flex;align-items:center;gap:10px;padding:0 12px 8px;font-size:12.5px;color:var(--dim)}
@@ -1212,7 +1213,7 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
 <aside id="trails" class="panel glass hide">
   <header><h2>Trails &amp; lifts</h2><button class="btn sm" id="trailDraw">Draw a trail</button><button class="icon-btn" data-close aria-label="Close">✕</button></header>
   <div class="tabs" id="trailTabs"><button class="on" data-k="mtb">Bike trails</button><button data-k="run">Ski runs</button><button data-k="path">Paths</button><button data-k="lift">Lifts</button></div>
-  <div class="rmode" id="raceMode" role="group" aria-label="How to ride a trail"><button data-v="0">Time trial</button><button data-v="1">Race</button><button data-v="2">Enduro</button></div>
+  <div class="rmode" id="raceMode" role="group" aria-label="How to ride a trail"><button data-v="0">Time trial</button><button data-v="1">Race</button><button data-v="3">Mass start</button><button data-v="2">Enduro</button></div>
   <p id="raceSay" class="muted"></p>
   <div class="tfilter"><input id="trailQ" placeholder="Filter by name" autocomplete="off" spellcheck="false" enterkeyhint="search"><div class="seg" id="trailSort"><button data-v="near" class="on">Near</button><button data-v="drop">Drop</button><button data-v="diff">Easy first</button><button data-v="new" title="Trails you have not ridden yet, nearest first">To ride</button></div></div>
   <div id="trailProg" class="tprog hide"></div>
@@ -1269,7 +1270,7 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
     <div class="set"><label>Sound</label><div class="seg" data-set="sound"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set"><label>Rumble<small>Controller rumble, phone buzz on hard landings</small></label><div class="seg" data-set="rumble"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="sec lbset">Online</div>
-    <div class="set lbset"><label>Racers in your group runs</label><div class="seg" data-set="field"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="set lbset"><label>Racers in your group runs</label><div class="seg" data-set="field"><button data-v="0">Off</button><button data-v="1">Five</button><button data-v="2">Mass start</button></div></div>
     <div class="set lbset"><label>Riders and times</label><div class="seg" data-set="online"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set lbset noportal"><label for="riderName">Rider name</label><input id="riderName" maxlength="16" autocomplete="off" spellcheck="false"></div>
     <p class="muted lbset" style="padding:0 10px;font-size:12.5px">Other riders near you see your rider name and bike, and you see theirs. Finished runs post your time, name and ghost to a public leaderboard per trail. No account or personal data: just a random id stored in this browser.</p>

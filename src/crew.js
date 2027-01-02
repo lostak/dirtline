@@ -941,7 +941,7 @@ const cleanLie = (l) => Array.isArray(l) && l.length >= 1 && l.length <= LIE.MAX
 export const cleanStart = (s) => (Array.isArray(s) && s.length === 2 && s.every((v, i) => typeof v === 'number' && Math.abs(v) <= (i ? 180 : 90)) ? [+s[0].toFixed(6), +s[1].toFixed(6)] : null);
 export function cleanField(f) {
   if (!f || typeof f !== 'object') return null; const n = Math.round(Number(f.n)), ref = Math.round(Number(f.ref) * 100) / 100;
-  return n >= 1 && n <= 8 && ref > 5 && ref < 3600 ? { n, ref, seed: String(f.seed ?? '').slice(0, 24), ...(cleanLie(f.lie) && { lie: f.lie.map(Math.round) }) } : null;
+  return n >= 1 && n <= 30 && ref > 5 && ref < 3600 ? { n, ref, seed: String(f.seed ?? '').slice(0, 24), ...(cleanLie(f.lie) && { lie: f.lie.map(Math.round) }) } : null;
 }
 // how long a call has lain about before it was read, ms: its ride-clock time (c) against the quickest trip of the caller's own positions
 export function layFor(m, p, clock) { const c = Number(m.c), ahead = p && p.interp ? p.interp.ahead : null, lay = Number.isFinite(c) && ahead != null ? clock - c - ahead : 0; return lay > 0 && lay < LAY ? lay : 0; }
