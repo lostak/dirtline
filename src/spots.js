@@ -66,7 +66,7 @@ export const FEATURED = [
   { id: 'durango', name: 'Durango (Horse Gulch)', place: 'Colorado', lat: 37.2810, lon: -107.8550, kind: 'trails', added: '2027-01-11', blurb: 'Home of the first world championships in 1990: shale ridges above town.' },
   { id: 'salida', name: 'Salida (S Mountain)', place: 'Colorado', lat: 38.5480, lon: -105.9800, kind: 'trails', added: '2027-01-11', blurb: 'High desert singletrack straight up from the Arkansas River.' },
   { id: 'gooseberry', name: 'Gooseberry Mesa', place: 'Utah', lat: 37.1450, lon: -113.1750, kind: 'trails', added: '2027-01-11', blurb: 'Slickrock on a mesa top, with Zion across the valley.' },
-  { id: 'downieville', name: 'Downieville', place: 'California', lat: 39.5900, lon: -120.7800, kind: 'trails', added: '2027-01-11', blurb: "The Downieville Downhill: a day's descent through Sierra pine and granite." },
+  { id: 'downieville', name: 'Downieville', place: 'California', lat: 39.6050, lon: -120.7680, kind: 'trails', added: '2027-01-11', blurb: "The Downieville Downhill: a day's descent through Sierra pine and granite." },
   { id: 'copperharbor', name: 'Copper Harbor', place: 'Michigan', lat: 47.4620, lon: -87.9000, kind: 'trails', added: '2027-01-11', blurb: 'Hand-built flow and rock above Lake Superior.' },
   { id: 'mountaincreek', name: 'Mountain Creek Bike Park', place: 'Vernon, New Jersey', lat: 41.1830, lon: -74.5150, kind: 'park', added: '2027-01-11', blurb: 'The gravity park of the New York crowd: rocks, jumps and quick laps.' },
   { id: 'dyfi', name: 'Dyfi Bike Park', place: 'Machynlleth, Wales', lat: 52.6400, lon: -3.8500, kind: 'park', added: '2027-01-11', blurb: 'Big jumps and steep woods, built by the Athertons.' },

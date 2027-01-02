@@ -7,7 +7,7 @@ import { decodeTile } from '../src/mvt.js';
 import { makeFrame, packLine, unpackPark, latToPx, lonToPx, pxToLat, pxToLon } from '../src/geo.js';
 import { thin } from './bake-golf.mjs';
 
-const Z = 14, REACH = 2, FINE = 1.2, LEAST = 3000, MOST = 45000, NEAR = 140, WILD = new Set(['mammoth', 'northstar', 'keystone', 'queenstown']), from = process.env.HAY_FROM;
+const Z = 14, REACH = 2, FINE = 1.2, LEAST = 3000, MOST = 45000, NEAR = 140, WILD = new Set(['mammoth', 'northstar', 'keystone', 'queenstown', 'downieville']), from = process.env.HAY_FROM;
 const area = (P) => { let a = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) a += P[j][0] * P[i][1] - P[i][0] * P[j][1]; return Math.abs(a / 2); };
 // a ring cut off at its tile's edge: what is past it, the next tile has
 export function clip(P, E) {
