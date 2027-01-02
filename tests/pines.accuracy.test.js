@@ -17,10 +17,10 @@ const tris = (g) => (g.index || g.attributes.position).count / 3;
 
 test('each park has the conifer that grows there', () => {
   // [park, height of its start (m), read from the game]
-  for (const [id, y] of [['bend', 1191], ['northstar', 1940], ['mammoth', 2992], ['finale', 229], ['rotorua', 300], ['bentonville', 380], ['sedona', 1325], ['moab', 1408], ['fruita', 1481]]) assert.ok(pinesAt(...spot(id), y), `${id}: pines`);
+  for (const [id, y] of [['bend', 1191], ['northstar', 1940], ['mammoth', 2992], ['finale', 229], ['rotorua', 300], ['bentonville', 380], ['sedona', 1325], ['moab', 1408], ['fruita', 1481], ['golden', 1850], ['buffalocreek', 2250], ['durango', 2050], ['downieville', 1300], ['stellenbosch', 350], ['christchurch', 250], ['nelsonnz', 200]]) assert.ok(pinesAt(...spot(id), y), `${id}: pines`);
   for (const [id, y] of [['pisgah', 1136], ['bigsky', 2294], ['trestle', 2767], ['keystone', 2844], ['crestedbutte', 2864], ['steamboat', 2102], ['parkcity', 2121], ['angelfire', 2563], ['sunvalley', 2225],
     ['whistler', 700], ['squamish', 100], ['northshore', 300], ['silverstar', 1600], ['kickinghorse', 1300], ['sunpeaks', 1250], ['snowshoe', 1450], ['killington', 700], ['kingdom', 400], ['mtstanne', 200],
-    ['morzine', 1000], ['chatel', 1200], ['livigno', 1850], ['leogang', 800], ['saalbach', 1000], ['les2alpes', 1650], ['lenzerheide', 1500], ['winterberg', 700], ['fortwilliam', 100], ['thredbo', 1370], ['derby', 200], ['queenstown', 400]]) assert.equal(pinesAt(...spot(id), y), null, `${id}: spruce or fir`);
+    ['morzine', 1000], ['chatel', 1200], ['livigno', 1850], ['leogang', 800], ['saalbach', 1000], ['les2alpes', 1650], ['lenzerheide', 1500], ['winterberg', 700], ['fortwilliam', 100], ['thredbo', 1370], ['derby', 200], ['queenstown', 400], ['oakridge', 500], ['cumberland', 250], ['copperharbor', 250], ['tignes', 2100], ['dyfi', 250]]) assert.equal(pinesAt(...spot(id), y), null, `${id}: spruce or fir`);
   assert.ok(pinesAt(39.6, -105.6, 1900) && !pinesAt(39.6, -105.6, 2700), 'Colorado: ponderosa in the foothills, spruce above');
   for (const P of PINES) assert.ok(P.broad >= 0 && P.broad <= 1 && P.box[0] < P.box[1] && P.box[2] < P.box[3], P.id);
 });

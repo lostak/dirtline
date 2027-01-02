@@ -27,10 +27,10 @@ export const regionAt = (lat, lon) => REGIONS.find(({ box: [s, n, w, e] }) => la
 export const PINES = [
   { id: 'live oaks', box: [32.4, 34.6, -119.6, -117.1], line: () => 1000, broad: 0.5 },
   { id: 'cape', box: [-35, -33, 18, 20], line: () => 1600, broad: 0.25 },
-  { id: 'west slope', box: [42, 49, -122.6, -121.75], none: true },   // of the Cascades: wet fir woods, no pines
+  { id: 'west slope', box: [42, 49, -122.6, -121.75], line: () => 0, broad: 0, none: true },   // of the Cascades: wet fir woods, no pines
   { id: 'sierra', box: [35, 41.5, -122.6, -118], line: () => 3400, broad: 0.05 },
   // dry: at most this dry for the trees (src/climate.js): the map has steppe up to the foot of the Front Range, and above it stand ponderosas, with a juniper here and there
-  { id: 'front range', box: [38.6, 41, -105.9, -105], line: () => 2750, broad: 0.08, dry: 0.42 },
+  { id: 'front range', box: [38.6, 41, -105.5, -105], line: () => 2650, broad: 0.08, dry: 0.42 },
   { id: 'west', box: [31, 49, -122.6, -103], line: (lat) => 2400 - 110 * (lat - 37), broad: 0.08 },
   { id: 'mediterranean', box: [34, 44.9, -9.6, 30], line: () => 900, broad: 0.5 },
   { id: 'new-zealand', box: [-39.6, -34, 172, 179], line: () => 900, broad: 0.3 },

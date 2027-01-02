@@ -72,12 +72,12 @@ export const FEATURED = [
   { id: 'dyfi', name: 'Dyfi Bike Park', place: 'Machynlleth, Wales', lat: 52.6400, lon: -3.8500, kind: 'park', added: '2027-01-11', blurb: 'Big jumps and steep woods, built by the Athertons.' },
   { id: 'smithfield', name: 'Smithfield', place: 'Cairns, Australia', lat: -16.8080, lon: 145.6850, kind: 'trails', added: '2027-01-11', blurb: 'World championship tracks in tropical rainforest.' },
   { id: 'cumberland', name: 'Cumberland', place: 'Vancouver Island, BC', lat: 49.6150, lon: -125.0600, kind: 'trails', added: '2027-01-11', blurb: 'An old coal town with second-growth woods full of roots, rock and loam.' },
-  { id: 'nelsonbc', name: 'Nelson', place: 'British Columbia', lat: 49.4900, lon: -117.2900, kind: 'trails', added: '2027-01-11', blurb: 'Kootenay steeps and rock slabs above the lake.' },
+  { id: 'nelsonbc', name: 'Nelson (Kootenays)', place: 'British Columbia', lat: 49.4900, lon: -117.2900, kind: 'trails', added: '2027-01-11', blurb: 'Kootenay steeps and rock slabs above the lake.' },
   { id: 'oakridge', name: 'Oakridge', place: 'Oregon', lat: 43.7550, lon: -122.4600, kind: 'trails', added: '2027-01-11', blurb: 'The Alpine Trail: miles of ribbon through old Douglas firs.' },
   { id: 'laguna', name: 'Laguna Coast', place: 'California', lat: 33.5800, lon: -117.7700, kind: 'trails', added: '2027-01-11', blurb: 'Steep ridges down to the Pacific, in sage scrub and sandstone.' },
   { id: 'tignes', name: "Tignes & Val d'Isère", place: 'Savoie, France', lat: 45.4650, lon: 6.9150, kind: 'park', added: '2027-01-11', blurb: 'High, treeless and wide open: free lifts and long downhill tracks round the lake.' },
   { id: 'christchurch', name: 'Port Hills', place: 'Christchurch, New Zealand', lat: -43.6000, lon: 172.6600, kind: 'trails', added: '2027-01-11', blurb: "Tussock and lava rock on a crater's rim, with the city on one side and the harbour on the other." },
-  { id: 'nelsonnz', name: 'Nelson', place: 'New Zealand', lat: -41.3000, lon: 173.3000, kind: 'trails', added: '2027-01-11', blurb: 'Coppermine ridge, beech forest and steep clay above Tasman Bay.' },
+  { id: 'nelsonnz', name: 'Nelson (Codgers & Coppermine)', place: 'New Zealand', lat: -41.3000, lon: 173.3000, kind: 'trails', added: '2027-01-11', blurb: 'Coppermine ridge, beech forest and steep clay above Tasman Bay.' },
   { id: 'stellenbosch', name: 'Jonkershoek', place: 'Stellenbosch, South Africa', lat: -33.9650, lon: 18.9350, kind: 'trails', added: '2027-01-11', blurb: 'Sandstone peaks, fynbos and pine contours above the vineyards.' },
 ];
 
