@@ -68,7 +68,7 @@ export const meadowK = (l, k = MEADOW.K) => k + (MEADOW.SHADE - k) * sm(COVER.DA
 export const meadow = ([r, g, b], hue = MEADOW.HUE) => { const l = r * 0.3 + g * 0.59 + b * 0.11, p = paleOf(l), k = meadowK(l); return [r, g, b].map((v, i) => p * (v + (l * hue[i] - v) * k)); };
 const c3 = (a) => `vec3(${a.map((v) => v.toFixed(3)).join(', ')})`;
 export const COVER_PARS = `
-  uniform vec3 meadowK; uniform vec3 earthK; uniform vec4 moorK; uniform vec4 floorK; uniform float turfy;
+  uniform vec3 meadowK; uniform vec3 earthK; uniform vec4 moorK; uniform vec4 floorK; uniform float mossK; uniform float turfy;
 float gcH = 0.0; vec2 gcTree = vec2(1.0);
 `;
 // What lies there (src/floor-paint.js): needles, or leaves where the trees round the rider are broad-leaved (FLOOR_U: that
@@ -179,6 +179,13 @@ export const LITTER_K = `gcTree = treeShade(vWorldP); float duffK = ${LITTER.K.t
 // the light loop's own look-up of the tree shade: the ground has it already (gcTree)
 export const groundLights = (chunk) => chunk.replace(/vec2 treeSS = treeShade\([^;]*;/, 'vec2 treeSS = gcTree;');
 export const FLOOR_U = { value: new Float32Array([0, ...LYING.TAN]) };
+// How wet the woods are here (src/kin.js mossAt): on a rain coast moss covers half the floor between the needles, and those are dark with damp; in the
+// dry Rockies there is next to none and they lie pale. MOSSY: the grain up to which moss grows, in the driest and the wettest wood, and how much less of them is
+// pale (DAMP), and how much darker all of it is (DARK), in the wettest. Set by src/world.js for the place (moss: 0..1)
+export const MOSSY = { UP: [0.25, 0.55], BAND: 0.12, BARE: 0.2, DAMP: 0.55, DARK: 0.38 }, DAMP_U = { value: 0.5 };
+export const mossy = (moss) => { DAMP_U.value = moss * moss; };
+// the share of moss on a conifer wood's floor at the grain dn where `lies` needles lie. JS twin of the shader
+export const mossShare = (dn, lies, k = DAMP_U.value) => { const up = MOSSY.UP[0] + (MOSSY.UP[1] - MOSSY.UP[0]) * k, b = (k - 0.5) * MOSSY.BARE; return 0.9 * (1 - sm(up, up + MOSSY.BAND, dn)) * (1 - sm(LYING.BARE[0] + b, LYING.BARE[1] + b, lies)); };
 // leafy(x, z): the share of broad-leaved trees
 export function floorOf(leafy, x, z, gum = false, U = FLOOR_U.value) {
   let s = leafy(x, z); for (const [a, b] of [[14, 0], [-14, 0], [0, 14], [0, -14]]) s += leafy(x + a, z + b); s /= 5;
@@ -193,14 +200,16 @@ export const LITTER_MAP = `
       if (flf > 0.0) fl = mix(fl, texture2D(floorMap, vWorldP.xz * ${(1 / FLOOR.M).toFixed(5)}, keen), flf);
       float leaf = smoothstep(0.35, 0.65, floorK.x + (dn - 0.5) * ${LYING.PATCH.toFixed(2)});
       float lies = mix(fl.r, fl.g, leaf);
-      vec3 duff = mix(mix(${c3(LITTER.DUFF)}, ${c3(LITTER.DRY)}, smoothstep(0.3, 0.7, dn * 0.5 + fl.r * 0.5)), mix(floorK.yzw, ${c3(LYING.RUST)}, fl.b * 0.8), leaf) * (${(1 - LYING.K / 2).toFixed(2)} + ${LYING.K.toFixed(2)} * lies);
+      vec3 duff = mix(mix(${c3(LITTER.DUFF)}, ${c3(LITTER.DRY)}, smoothstep(0.3, 0.7, dn * 0.5 + fl.r * 0.5) * (1.0 - ${MOSSY.DAMP.toFixed(2)} * mossK)), mix(floorK.yzw, ${c3(LYING.RUST)}, fl.b * 0.8), leaf) * (${(1 - LYING.K / 2).toFixed(2)} + ${LYING.K.toFixed(2)} * lies);
       // moss keeps to the damp patches, and there to where little lies on it
       // (a pile of fine shoots, dark at the foot and bright at the tips: the grass blades again, PILE times as small)
-      float moss = 0.9 * smoothstep(0.52, 0.4, dn) * smoothstep(${LYING.BARE[1].toFixed(2)}, ${LYING.BARE[0].toFixed(2)}, lies);
+      float wetK = mix(mossK, 0.5, leaf), upK = mix(${MOSSY.UP[0].toFixed(2)}, ${MOSSY.UP[1].toFixed(2)}, wetK), bareK = (wetK - 0.5) * ${MOSSY.BARE.toFixed(2)};
+      float moss = 0.9 * (1.0 - smoothstep(upK, upK + ${MOSSY.BAND.toFixed(2)}, dn)) * (1.0 - smoothstep(${LYING.BARE[0].toFixed(2)} + bareK, ${LYING.BARE[1].toFixed(2)} + bareK, lies));
       if (moss > 0.02) {
         float pile = flf > 0.0 ? mix(0.5, texture2D(swardMap, vWorldP.xz * ${(LITTER.PILE / SWARD.M).toFixed(5)} + 0.2, keen).r, flf) : 0.5;
         duff = mix(duff, mix(${c3(LITTER.MOSS)}, ${c3(LITTER.TIPS)}, pile * pile * (0.6 + dn)), moss);
       }
+      duff *= 1.0 - ${MOSSY.DARK.toFixed(2)} * mossK * (1.0 - leaf);
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(duff, ${c3(LYING.TWIG)}, fl.a * 0.6), duffK);
     }
   }

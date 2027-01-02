@@ -24,7 +24,7 @@ export const TSH = {
   N: { low: 256, medium: 384, high: 512 },   // texels a side (128 m / 192 m / 256 m): phones (Low) get them too
   GCELL: 2,               // m per sample of the ground grid
   MOVE: 0.14,             // rebuild once the rider is this share of the width from the centre
-  BUDGET: 1.5,            // ms a frame
+  BUDGET: 1.5, SHARE: 0.06, MOST: 20,   // ms a frame, or this share of a long one, at most so many ms
   LEAD: 2.5,              // s: a new field is centred this far ahead along the rider's travel (it takes a moment to build)
   WAIT: 2500,             // ms: rebuild for trees that arrived since (the forest streams in), at most this often
   GROW: 0.04,             // share more (or fewer) trees than built: that's "arrived"
@@ -141,7 +141,8 @@ export class OccField {
     this.nt = 0;
   }
   // a tree at (x, y, z) (y: ground at its foot), scale s, kind 0 conifer / 1 broadleaf, under sun (unit, toward it)
-  stamp(x, y, z, s, kind, sun, ground) {
+  // (crownOnly: no trunk's line, for a tree that is only felt, not drawn: unseen)
+  stamp(x, y, z, s, kind, sun, ground, crownOnly = false) {
     const C = CROWN[kind === 0 && CONIFER.pine ? 2 : kind] || CROWN[0];
     // sky: the crown seen from straight below, a soft disc of its widest radius
     let rmax = 0; for (const [, r] of C.disc) if (r > rmax) rmax = r;
@@ -155,8 +156,7 @@ export class OccField {
     const soft = (hgt, base = TSH.SOFT) => base + TSH.PEN * hgt * Math.hypot(1, run);
     // trunk: a thin line from the foot to the crown
     const [ty0, ty1, tr] = C.trunk, a = cast(ty0), b = cast(ty1);
-    this.capsule(a[0], a[1], tr * s, soft(a[2], 0), b[0], b[1], tr * s, soft(b[2], 0));
-    this.fold(this.sun, TSH.TRUNK);
+    if (!crownOnly) { this.capsule(a[0], a[1], tr * s, soft(a[2], 0), b[0], b[1], tr * s, soft(b[2], 0)); this.fold(this.sun, TSH.TRUNK); }
     let p = null;
     for (const [h, r] of C.disc) {
       const q = cast(h), w = soft(q[2]), rs = r * s * wideAt(own, h);
@@ -196,12 +196,45 @@ export function woodsOf(F, gn, x0, z0, R = TSH.WOODS) {
     for (let q = Math.max(0, cj - m / 2); q < Math.min(n, cj + m / 2); q++) for (let p = Math.max(0, ci - m / 2); p < Math.min(n, ci + m / 2); p++) { s += F.sky[q * n + p]; k++; }
     a[j * gn + i] = k ? s / k : 0;
   }
+  return roundAbout(a, gn, R);
+}
+// each spot's mean with those up to R cells round it, twice over
+function roundAbout(a, gn, R) {
   for (const [du, dv] of [[1, gn], [gn, 1], [1, gn], [gn, 1]]) {   // a running mean along the rows, along the columns, and again
     const b = new Float32Array(gn * gn);
     for (let v = 0; v < gn; v++) { let s = 0, k = 0; for (let u = 0; u < gn + R; u++) { if (u < gn) { s += a[v * dv + u * du]; k++; } if (u > 2 * R) { s -= a[v * dv + (u - 2 * R - 1) * du]; k--; } if (u >= R) b[v * dv + (u - R) * du] = s / k; } }
     a = b;
   }
   return a;
+}
+
+// The same by what the photo knows of the forest. In a tall wood the trunks drawn stand ten metres apart, and by their crowns alone the floor between
+// them was a lawn: where the cover round about is closed (SHUT: from the first share of it on, all by the second) it is forest floor as well (AS deep).
+// Deepens W and gives that share by itself (null: no closed wood here). cover(x, z): 0..1, undefined where it isn't known; green: how much of it is a wood with grass and flowers under it (aspens), 0..1
+export const KNOWN = { SHUT: [0.55, 0.92], AS: 0.46, R: 2 };
+export function* woodsKnown(W, cover, gn, x0, z0, green = 0) {
+  const a = new Float32Array(gn * gn), { SHUT: [from, to], AS, R } = KNOWN; let any = false; if (green >= 1) return null;
+  for (let j = 0; j < gn; j++) { for (let i = 0; i < gn; i++) { const c = cover(x0 + i * TSH.GCELL, z0 + j * TSH.GCELL) || 0; a[j * gn + i] = c; if (c > from) any = true; } if (j % 4 === 3) yield; }
+  if (!any) return null; const m = roundAbout(a, gn, R); yield;
+  for (let i = 0; i < m.length; i++) { const t = Math.max(0, Math.min(1, (m[i] - from) / (to - from))); m[i] = AS * (1 - green) * t * t * (3 - 2 * t); W[i] = Math.max(W[i], m[i]); } return m;
+}
+
+// A closed forest has three or four trees for each one that is drawn, and their crowns are what makes its floor dim with spots of sun. They cast their
+// shade without being there: [x, z, scale, kind, ...], one in each GAP m of closed cover (W: what woodsKnown gave) with no drawn tree within NEAR m.
+// trees: what is drawn, [x, y, z, scale, kind, ...]; each takes after one of those
+export const UNSEEN = { GAP: 6.5, NEAR: 4.2, SIZE: 0.95 };
+const h2 = (i, j, k) => { let h = (i * 374761393 + j * 668265263 + k * 1274126177) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+export function* unseen(W, gn, x0, z0, trees) {
+  const { GAP, NEAR, SIZE } = UNSEEN, out = [], bins = new Map(), key = (x, z) => Math.floor(x / NEAR) * 73856093 + Math.floor(z / NEAR), like = [];
+  for (let q = 0; q < trees.length; q += 5) { const k = key(trees[q], trees[q + 2]), b = bins.get(k); if (b) b.push(q); else bins.set(k, [q]); if (trees[q + 4] < 2) like.push(q); if (q % 2000 === 1995) yield; }
+  if (!like.length) return out; const span = (gn - 1) * TSH.GCELL;
+  for (let j = Math.ceil(z0 / GAP); j * GAP < z0 + span; j++) { for (let i = Math.ceil(x0 / GAP); i * GAP < x0 + span; i++) {
+    const x = (i + 0.1 + h2(i, j, 1) * 0.8) * GAP, z = (j + 0.1 + h2(i, j, 2) * 0.8) * GAP, u = Math.round((x - x0) / TSH.GCELL), v = Math.round((z - z0) / TSH.GCELL); if (u < 0 || v < 0 || u >= gn || v >= gn) continue;
+    if (h2(i, j, 3) * KNOWN.AS >= W[v * gn + u]) continue; let by = false;
+    for (let a = -1; a <= 1 && !by; a++) for (let b = -1; b <= 1 && !by; b++) for (const q of bins.get(key(x + a * NEAR, z + b * NEAR)) || []) if (Math.hypot(trees[q] - x, trees[q + 2] - z) < NEAR) { by = true; break; }
+    if (by) continue; const q = like[Math.floor(h2(i, j, 4) * like.length)]; out.push(x, z, trees[q + 3] * SIZE, trees[q + 4]);
+  } yield; }
+  return out;
 }
 
 // How much sun and sky reach (x, y, z): [sun 0..1, sky 0..1]. JS twin of the shader's treeShade (no flecks:
@@ -297,6 +330,8 @@ export function installTreeShade(T = THREE) {
 
 // ---- the driver: keeps the field current round the rider, a slice per frame ----
 // world: ground(x, z), eachTree(x0, x1, z0, z1, fn(x, y, z, s, kind)), treeCount()
+// at how many of nine places over the field the photo's forest is known
+const knownAt = (world, x, z, w) => { let n = 0; if (world.canopyAt) for (const a of [-0.45, 0, 0.45]) for (const b of [-0.45, 0, 0.45]) if (world.canopyAt(x + a * w, z + b * w) !== undefined) n++; return n; };
 export class TreeShade {
   constructor(renderer) { this.r = renderer; this.job = null; this.field = null; this.grid = null; this.on = true; this.n = 0; }
   update(world, x, z, sun, quality, now = performance.now()) {
@@ -307,7 +342,7 @@ export class TreeShade {
     const f = this.field, w = n * TSH.CELL;
     // the rider's travel (m/s, smoothed): a rebuild is centred ahead, where the rider will be when it's done
     if (this.lx !== undefined && now > this.lt) {
-      const dt = (now - this.lt) / 1000, k = Math.min(1, dt / 0.5), vx = (x - this.lx) / dt, vz = (z - this.lz) / dt;
+      const dt = (now - this.lt) / 1000; this.took = Math.min(now - this.lt, 1000); const k = Math.min(1, dt / 0.5), vx = (x - this.lx) / dt, vz = (z - this.lz) / dt;
       if (Math.hypot(vx, vz) < 60) { this.vx += (vx - this.vx) * k; this.vz += (vz - this.vz) * k; } else { this.vx = this.vz = 0; }   // a teleport is not travel
     } else { this.vx = this.vz = 0; }
     this.lx = x; this.lz = z; this.lt = now;
@@ -317,14 +352,16 @@ export class TreeShade {
       const count = world.treeCount ? world.treeCount() : 0;
       const built = world.buildings ? world.buildings.built || 0 : 0, grew = now - (this.doneAt || 0) > TSH.WAIT && (built !== this.built || Math.abs(count - (this.count || 0)) > Math.max(20, (this.count || 0) * TSH.GROW));
       if (moved || grew) this.built = built;
-      if (moved || grew || this.sunKey !== sunKey || this.world !== world || this.n !== n) {
+      const knows = !moved && !grew && f && now - (this.doneAt || 0) > TSH.WAIT && knownAt(world, f.x0 + w / 2, f.z0 + w / 2, w) > this.knew;   // (more of the forest's photo has come in)
+      if (moved || grew || knows || this.sunKey !== sunKey || this.world !== world || this.n !== n) {
         const lead = Math.min(w * 0.25, Math.hypot(this.vx, this.vz) * TSH.LEAD), sp = Math.hypot(this.vx, this.vz) || 1;
         this.start(world, x + (this.vx / sp) * lead, z + (this.vz / sp) * lead, sun, sunKey, n, count);
       }
     }
     if (this.job) {
       const t0 = performance.now();
-      while (performance.now() - t0 < TSH.BUDGET) { if (this.job.it.next().done) { this.finish(); break; } }
+      const most = Math.max(TSH.BUDGET, Math.min(TSH.MOST, (this.took || 0) * TSH.SHARE));   // (a machine that draws few frames would take half a minute over it)
+      while (performance.now() - t0 < most) { if (this.job.it.next().done) { this.finish(); break; } }
       const ms = performance.now() - t0;
       TREE_STATS.ms += ms; if (ms > TREE_STATS.maxFrame) TREE_STATS.maxFrame = ms;
       if (!this.job) TREE_STATS.lastMs = TREE_STATS.ms - this.msAtStart;
@@ -334,7 +371,7 @@ export class TreeShade {
     this.world = world; this.sunKey = sunKey; this.n = n; this.count = count; this.msAtStart = TREE_STATS.ms;
     const cell = TSH.CELL, w = n * cell, s = { x: sun.x, y: sun.y, z: sun.z };
     const x0 = Math.round((x - w / 2) / TSH.GCELL) * TSH.GCELL, z0 = Math.round((z - w / 2) / TSH.GCELL) * TSH.GCELL;
-    const gn = Math.ceil(w / TSH.GCELL) + 1;
+    const gn = Math.ceil(w / TSH.GCELL) + 1; this.knew = knownAt(world, x0 + w / 2, z0 + w / 2, w);
     const self = this;
     const it = (function* () {
       const G = new GroundGrid(gn, TSH.GCELL, x0, z0);
@@ -354,7 +391,8 @@ export class TreeShade {
       const ground = (px, pz) => G.at(px, pz);
       for (let q = 0; q < trees.length; q += 5) { F.stamp(trees[q], trees[q + 1], trees[q + 2], trees[q + 3], trees[q + 4], s, ground); yield; }
       TREE_STATS.trees = trees.length / 5;
-      const woods = woodsOf(F, gn, x0, z0); yield;
+      const woods = woodsOf(F, gn, x0, z0); yield; F.woods = woods; const deep = world.canopyAt ? yield* woodsKnown(woods, (px, pz) => world.canopyAt(px, pz), gn, x0, z0, world.kin === 'aspen' ? 1 : 0) : null; yield; TREE_STATS.unseen = 0;
+      if (deep) { const more = yield* unseen(deep, gn, x0, z0, trees); for (let q = 0; q < more.length; q += 4) { const y = G.at(more[q], more[q + 1]); F.stamp(more[q], y, more[q + 1], more[q + 2], more[q + 3], s, ground, true); yield; } TREE_STATS.unseen = more.length / 4; }
       // (the woods are known by now: a house's foot is no forest floor)
       const near = world.buildings && world.buildings.list || []; let seen = 0;
       for (const b of near) { if ((++seen & 511) === 0) yield; if (b.top == null) continue; const [bx, bz] = b.outer[0]; if (bx < x0 - 60 || bx > x0 + w + 60 || bz < z0 - 60 || bz > z0 + w + 60) continue; F.foot(b.outer, b.top - b.base); yield; }
