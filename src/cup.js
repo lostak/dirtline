@@ -47,7 +47,9 @@ export function cupStages(week, routes) {
 }
 
 // Your cups: { [week]: { t: [s, 0: not yet, ...], n: [names], r: runs, spot } }. Returns { entry, best, prev, total, done } and changes the log in place
-const secs = (v) => (Number.isFinite(v) && v > 0 && v < 3600 ? v : 0), total = (t) => (t.every((v) => v > 0) ? t.reduce((a, b) => a + b, 0) : 0);
+// times added up as they are shown, in hundredths: the three on the card always make the total under them
+export const sumTimes = (t) => t.reduce((a, b) => a + Math.round(b * 100), 0) / 100;
+const secs = (v) => (Number.isFinite(v) && v > 0 && v < 3600 ? v : 0), total = (t) => (t.every((v) => v > 0) ? sumTimes(t) : 0);
 export function logCup(log, { week, i, time, spot = '', names = [] }) {
   if (!isWeek(week) || !(i >= 0 && i < CUP.STAGES) || !secs(time)) return null; const e = log[week] ||= { t: Array(CUP.STAGES).fill(0), n: [], r: 0, spot }, was = total(e.t), prev = e.t[i], best = !prev || time < prev;
   if (best) e.t[i] = time; e.r = Math.min(9999, e.r + 1); if (spot) e.spot = spot; if (names.length === CUP.STAGES) e.n = names.map((n) => String(n).slice(0, 80)); const sum = total(e.t);
@@ -75,7 +77,7 @@ export function nextStage(t, i = -1) { for (let k = 1; k <= CUP.STAGES; k++) { c
 export function cupTable(boards, me = '', mine = null) {
   const by = new Map(), put = (who, i, s) => { let r = by.get(who); if (!r) by.set(who, r = { rider: who, t: Array(CUP.STAGES).fill(0) }); if (s > 0 && (!r.t[i] || s < r.t[i])) r.t[i] = s; };
   boards.forEach((rows, i) => { for (const r of rows || []) put(r.rider, i, r.secs); }); if (mine) mine.forEach((s, i) => { if (s > 0) put(me, i, s); });
-  return [...by.values()].map((r) => ({ ...r, n: r.t.filter(Boolean).length, total: r.t.reduce((a, b) => a + b, 0), you: r.rider === me })).sort((a, b) => b.n - a.n || a.total - b.total || (a.rider < b.rider ? -1 : 1)).map((r, i) => ({ ...r, place: i + 1 }));
+  return [...by.values()].map((r) => ({ ...r, n: r.t.filter(Boolean).length, total: sumTimes(r.t), you: r.rider === me })).sort((a, b) => b.n - a.n || a.total - b.total || (a.rider < b.rider ? -1 : 1)).map((r, i) => ({ ...r, place: i + 1 }));
 }
 // the first few, and you wherever you stand
 export const cupShown = (rows, n = CUP.SHOW) => rows.filter((r, i) => i < n || r.you);

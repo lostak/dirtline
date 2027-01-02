@@ -136,7 +136,7 @@ import { Account } from './account.js';
 import { cellOf, timeAt } from './crew.js';
 import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay, dailyCondition, dailyOpen, dailyNumber, dailyShareText, dailyStreak, monthOf, fmtDay } from './daily.js';
 import { dailyPanelHtml, dailyResultHtml, streakNote } from './dailyview.js';
-import { CUP, weekOf, cupNumber, cupOpen, cupLeft, cupSpot, cupCondition, cupStages, stageBoard, nextStage, cupTable, stagesHtml, tableHtml, leftText, cupText } from './cup.js';
+import { CUP, weekOf, cupNumber, cupOpen, cupLeft, cupSpot, cupCondition, cupStages, stageBoard, nextStage, sumTimes, cupTable, stagesHtml, tableHtml, leftText, cupText } from './cup.js';
 import { startSW } from './swclient.js';
 import { portalName, portalFromPage, PortalSdk, loadSdk } from './portal.js';
 import { filterWords, cleanName, cleanMap } from './wordfilter.js';
@@ -1296,7 +1296,7 @@ function cupHtml(week, panel = '') {
   const spot = cupSpot(week, FEATURED); if (!spot) return ''; const e = progress.cups[week], c = cupCondition(week), left = nextStage(e && e.t), go = !e ? 'Ride the cup' : left === null ? 'Ride it again' : `Ride stage ${left + 1}`;
   const head = `<small>Weekly cup #${cupNumber(week)} · ${leftText(cupLeft())}</small><b>${esc(spot.name)}</b>`, what = `${c.icon} ${esc(c.name)} · ${e ? '' : 'three trails, the lowest total time wins'}`;
   if (panel) return `<div class="dtoday cup">${head}<span class="dres">${what.replace(/ · $/, '')}</span>${stagesHtml(e, fmtTime)}<div class="cuptab"></div><div class="drow"><button class="btn go sm" data-cup="ride">${go}</button>${e ? '<button class="btn sm" data-cup="share">Share result</button>' : ''}</div></div>`;
-  const sum = e && left === null ? e.t.reduce((a, b) => a + b, 0) : 0; return `<div class="daily cup">${head}<span class="muted">${what}${e ? (sum ? `your total ${fmtTime(sum)}` : `${e.t.filter(Boolean).length} of ${CUP.STAGES} stages ridden`) : ''}</span><span class="drow"><button class="btn go sm" id="cupGo">${go}</button><button class="btn sm" id="cupTab">Standings</button></span></div>`;
+  const sum = e && left === null ? sumTimes(e.t) : 0; return `<div class="daily cup">${head}<span class="muted">${what}${e ? (sum ? `your total ${fmtTime(sum)}` : `${e.t.filter(Boolean).length} of ${CUP.STAGES} stages ridden`) : ''}</span><span class="drow"><button class="btn go sm" id="cupGo">${go}</button><button class="btn sm" id="cupTab">Standings</button></span></div>`;
 }
 function rideCup() {
   const week = weekOf(dayKey()), spot = cupSpot(week, FEATURED); if (!spot) return; closeDaily(); $('result').classList.add('hide'); if (mode === 'ride') exitRide(); startRide({ ...spot, featured: true, cup: week });

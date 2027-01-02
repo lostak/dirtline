@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CUP, weekOf, cupNumber, cupOpen, cupLeft, cupSpot, cupCondition, cupStages, stageBoard, logCup, cleanCups, mergeCups, cupsRidden, nextStage, cupTable, cupShown, leftText, stagesHtml, tableHtml, cupText } from '../src/cup.js';
+import { CUP, weekOf, cupNumber, cupOpen, cupLeft, cupSpot, cupCondition, cupStages, stageBoard, logCup, sumTimes, cleanCups, mergeCups, cupsRidden, nextStage, cupTable, cupShown, leftText, stagesHtml, tableHtml, cupText } from '../src/cup.js';
 import { addDays, dailySpot, CONDITIONS } from '../src/daily.js';
 import { FEATURED } from '../src/spots.js';
 import { Progress } from '../src/progress.js';
@@ -45,6 +45,10 @@ test('your times: the best of every stage, and their sum once you have all three
   const other = { [W]: { t: [70, 60, 0], n: [], r: 9 }, '2027-01-04': { t: [50, 0, 0], n: ['x', 'y', 'z'], r: 1 } }, m = mergeCups(log, other); assert.deepEqual(m[W].t, [60.5, 60, 100.25]); assert.equal(m[W].r, 9); assert.deepEqual(m['2027-01-04'].t, [50, 0, 0]); assert.deepEqual(mergeCups(other, log)[W].t, m[W].t);
   assert.deepEqual(cleanCups({ x: 1, '2027-01-05': { t: [1, 1, 1] }, [W]: { t: ['a', -4, 1e9] }, '2027-01-04': { t: [5], r: 'x' } }), { '2027-01-04': { t: [5, 0, 0], n: [], r: 1, spot: '' } }); assert.deepEqual(cleanCups(null), {});
   assert.equal(Object.keys(cleanCups(Object.fromEntries(Array.from({ length: 90 }, (_, i) => [addDays(W, i * 7), { t: [9, 9, 9], r: 3 }])))).length, CUP.KEEP);
+});
+test('three times as the card shows them make the total under them, in the log and in the table, whatever is behind the hundredths', () => {
+  const cs = (t) => t.split(':').reduce((m, s) => m * 60 + Number(s), 0); for (const t of [[250.0299, 260.0299, 270.0299], [59.996, 61.114, 72.226], [80.005, 90.0149, 100.0049]]) { const shown = Math.round(t.reduce((a, v) => a + cs(fmtTime(v)), 0) * 100) / 100; assert.equal(cs(fmtTime(sumTimes(t))), shown); assert.equal(cupTable([[], [], []], 'Me', t)[0].total, sumTimes(t)); const log = {}; let g; t.forEach((time, i) => { g = logCup(log, { week: W, i, time }); }); assert.equal(g.total, sumTimes(t)); }
+  assert.notEqual(fmtTime(250.0299 + 260.0299 + 270.0299), fmtTime(sumTimes([250.0299, 260.0299, 270.0299])), 'as it was: a hundredth too much');
 });
 test('the table: who has three stages first, by their sum; you stand in it with what the boards have not heard yet', () => {
   const b = (...r) => r.map(([rider, secs]) => ({ rider, secs })), boards = [b(['Ann', 60], ['Ben', 62], ['Cat', 50]), b(['Ben', 70], ['Ann', 75]), b(['Ann', 90], ['Ben', 89], ['Cat', 80])];
