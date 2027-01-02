@@ -25,8 +25,13 @@ export function mergeRoutes(trails, tol = 4, lifts = []) {
 export const NAMELESS = { LEN: 300, LIFT: 500, TURN: -0.5 };
 const SHORT = 120, num = (id) => Number(String(id).split('/').pop()) || 0, byId = (a, b) => num(a.id) - num(b.id) || (String(a.id) < String(b.id) ? -1 : 1);
 function liftNear(r, lifts) {
-  let best = null, bd = NAMELESS.LIFT; for (const l of lifts) { if (!l.rideable || !l.name || l.pts.length < 2 || PLAIN_LIFT.test(l.name)) continue; for (const p of [l.pts[0], l.pts[l.pts.length - 1]]) for (const q of [r.pts[0], r.pts[r.pts.length - 1]]) { const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < bd) { bd = d; best = l.name; } } }
+  let best = null, bd = NAMELESS.LIFT; for (const l of lifts) { if (!l.rideable || !l.name || l.pts.length < 2 || PLAIN_LIFT.test(l.name)) continue; for (const p of [l.pts[0], l.pts[l.pts.length - 1]]) for (const q of [r.pts[0], r.pts[r.pts.length - 1]]) { const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < bd) { bd = d; best = liftName(l.name); } } }
   return best;
+}
+// A lift's name as one says it: without its number on the piste map, the kind of chair or the station the map put the name on
+export function liftName(s) {
+  const n = s.replace(/^\d+[a-z]?\s*\((\D+)\)$/i, '$1').replace(/^\d+\s*-\s+(?=\D)/, '').replace(/\s*\([^)]*\)\s*$/, '').replace(/^(tal|berg|mittel)station\s+/i, '').replace(/\s+(top|bottom|lower|upper|mid|tal|berg)[\s-]*station$/i, '').replace(/\s+(upper|lower) lift house$/i, '').replace(/\s*-\s*(high speed|upper|lower)$/i, '').trim();
+  return n || s;
 }
 const PLAIN_LIFT = /^(chairlift|gondola|cable car|chair\/gondola|funicular|lift)$/i;   // (what a lift without a name is called: src/trails.js liftLabel)
 // Ways that meet end to end, as whole lines. straight: where several go on from an end, the one that goes straight on

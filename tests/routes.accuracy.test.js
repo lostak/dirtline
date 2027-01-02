@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseArea, routesOf, areaQuery } from '../src/trails.js';
-import { mergeRoutes, listable, NAMELESS } from '../src/runs.js';
+import { mergeRoutes, listable, liftName, NAMELESS } from '../src/runs.js';
 import { dailyRoute } from '../src/daily.js';
 import { cupStages } from '../src/cup.js';
 import { makeFrame, unpackPark } from '../src/geo.js';
@@ -45,4 +45,9 @@ test('a park\'s file keeps which of its own ways a route runs over, and no more'
 });
 test('the parks of the Alps have trails to pick: Les Gets, Livigno, Lenzerheide, Winterberg', () => {
   for (const [id, km] of [['morzine', 35], ['livigno', 70], ['lenzerheide', 80], ['winterberg', 30]]) { const j = unpackPark(JSON.parse(readFileSync(new URL(`../data/trails/${id}.json`, import.meta.url), 'utf8'))), a = parseArea(j.elements, makeFrame(j.lat, j.lon)), R = mergeRoutes(a.trails, 4, a.lifts).filter((r) => r.kind === 'mtb' && listable(r)), have = R.reduce((s, r) => s + r.len, 0) / 1000; assert.ok(have > km, `${id} ${have.toFixed(0)} km`); const names = R.filter((r) => r.via || r.nameless).map((r) => r.name); assert.equal(new Set(names).size, names.length, `${id}: every one has a name of its own`); assert.ok(names.every(Boolean)); }
+});
+
+test('a trail goes by its lift\'s name as one says it, whatever else the map wrote there', () => {
+  for (const [map, said] of [['Carosello 3000 II (12)', 'Carosello 3000 II'], ['7 (Versant du Midi)', 'Versant du Midi'], ['1a (Tapis Magique)', 'Tapis Magique'], ['13 - Nordhanglift', 'Nordhanglift'], ['Shedhorn 4 - High Speed', 'Shedhorn 4'], ['Talstation Brembergkopf 2', 'Brembergkopf 2'], ['Golden Eagle Express Lower Station', 'Golden Eagle Express'], ['Highlands Gondola Upper Lift House', 'Highlands Gondola'], ['Revelation Gondola - Upper', 'Revelation Gondola'],
+    ['Rothorn 2', 'Rothorn 2'], ['Mont Chéry', 'Mont Chéry'], ['Prati di Gaggia - Paganella 2', 'Prati di Gaggia - Paganella 2'], ['12er Express', '12er Express'], ['Chair 25', 'Chair 25'], ['(3)', '(3)']]) assert.equal(liftName(map), said);
 });
