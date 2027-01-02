@@ -4,7 +4,7 @@
 import { Energy, notesAt, stepOf, tuneOf, whenOf, TUNE } from './tune.js';
 
 export const BAND = {
-  AHEAD: 0.25, LEASE: 0.7,                // s written ahead; s after the last frame it starts to fade
+  AHEAD: [0.25, 1.6], LEASE: 0.45,         // s written ahead, where the frames come fast and at most where they are slow; s after that it starts to fade if no frame comes
   LEVEL: { 1: 0.34, 2: 0.62 },            // soft, full
   OPEN: [900, 2200, 5000, 9000, 14000],   // Hz the whole lets through, by layers
   FLY: 1100,                              // Hz in the air
@@ -25,12 +25,14 @@ export class Band {
   }
   // another trail: its tune comes in at the end of the phrase, or at once (from the top, when the clock starts)
   play(name, now = false) { if (now) { if (!this.tune || this.tune.name !== String(name)) this.tune = tuneOf(name); this.want = null; this.next = null; this.step = 0; return; } if (!this.tune) this.tune = tuneOf(name); else this.want = this.tune.name === String(name) ? null : name; }
+  // How far ahead to write where the last frames came `slow` s apart: two and a half of them, so that it never runs dry on a slow machine
+  static ahead(slow) { return Math.max(BAND.AHEAD[0], Math.min(BAND.AHEAD[1], slow * 2.5)); }
   // every frame. o: src/tune.js Energy.step; level: 1 soft, 2 full; quiet: a share of it (somebody talks, a menu)
   frame(dt, o, level, quiet = 1) {
-    if (!this.tune) return; const c = this.c, t = c.currentTime, e = this.e.step(dt, o), G = this.out.gain; this.now = e;
-    G.cancelScheduledValues(t); G.setTargetAtTime((BAND.LEVEL[level] || 0) * quiet * (o.calm ? BAND.CALM : 1), t, 0.15); G.setTargetAtTime(0, t + BAND.LEASE, 0.15);
+    if (!this.tune) return; const c = this.c, t = c.currentTime, e = this.e.step(dt, o), G = this.out.gain; this.now = e; const gap = this.last == null ? 0 : t - this.last; this.last = t; this.slow = Math.max(Math.min(gap, 1), (this.slow || 0) * 0.97); const ahead = Band.ahead(this.slow);
+    G.cancelScheduledValues(t); G.setTargetAtTime((BAND.LEVEL[level] || 0) * quiet * (o.calm ? BAND.CALM : 1), t, 0.15); G.setTargetAtTime(0, t + ahead + BAND.LEASE, 0.15);
     this.lid.frequency.setTargetAtTime(e.drums ? BAND.OPEN[Math.min(4, e.layers)] : BAND.FLY, t, e.drums ? 0.12 : 0.25); if (e.landed && e.layers >= 2) this.crash(t + 0.01, 0.5);
-    this.write(t + BAND.AHEAD, e.layers, e.drums);
+    this.write(t + ahead, e.layers, e.drums);
   }
   write(until, layers, drums = true) {
     const t = this.c.currentTime; if (this.next == null) this.start(t + 0.06); if (this.next < t - 0.02) this.start(t + 0.03, this.step);   // (the page stood still: go on from here)
