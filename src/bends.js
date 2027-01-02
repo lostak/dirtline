@@ -80,10 +80,11 @@ export function tight(P, S = lengths(P)) {
   return out;
 }
 // points that keep their distance and turn no tighter than radius R; hold[i]: that one stays where it is
-// stretch: how much longer it may get on the way
+// stretch: how much longer it may get about a point in its middle that is held
 export function relax(G, R, hold, stretch = 1) {
   const n = G.length, X = new Float64Array(n), Z = new Float64Array(n), OX = new Float64Array(n), OZ = new Float64Array(n), w = new Float64Array(n), h = new Float64Array(n), most = BEND.GRAIN * BEND.GRAIN / (2 * R), most2 = most * most, over = (most * 1.1) ** 2, go = BEND.GO;
-  for (let i = 0; i < n; i++) { OX[i] = X[i] = G[i].x - G[0].x; OZ[i] = Z[i] = G[i].z - G[0].z; w[i] = hold[i] ? 0 : 1; if (i) h[i] = len(G[i - 1], G[i]) * stretch; }
+  for (let i = 0; i < n; i++) { OX[i] = X[i] = G[i].x - G[0].x; OZ[i] = Z[i] = G[i].z - G[0].z; w[i] = hold[i] ? 0 : 1; if (i) h[i] = len(G[i - 1], G[i]) ; }
+  if (stretch > 1) { const by = Math.round(BEND.REACH / BEND.GRAIN); for (let k = 2; k < n - 2; k++) if (hold[k]) for (let i = Math.max(1, k - by + 1); i <= Math.min(n - 1, k + by); i++) h[i] = len(G[i - 1], G[i]) * stretch; }
   for (let k = 0; k < BEND.TURNS; k++) {
     for (let i = 0; i < n; i++) { const x = X[i], z = Z[i]; if (w[i] && k > 2) { X[i] += go * (x - OX[i]); Z[i] += go * (z - OZ[i]); } OX[i] = x; OZ[i] = z; }
     const d0 = k & 1 ? -1 : 1, i0 = k & 1 ? n - 2 : 1; let off = 0;
@@ -119,8 +120,8 @@ function rounded({ P, S, T, own }, by) {
     // where another trail joins it stays: that one point of it, and the bend goes round through it
     const seen = new Set(); for (const g of G) for (const p of by.meet(g)) seen.add(p);
     for (const p of seen) { let k = -1, m = BEND.JOIN; for (let i = 0; i < n; i++) { const d = len(p, G[i]); if (d < m) { m = d; k = i; } } if (k < 0) continue; hold[k] = true; if (k > 1 && k < n - 2 && m <= BEND.GRAIN * 0.55) G[k] = { x: p.x, z: p.z }; }
-    const skip = (e) => { const s = own(e); return s && s[1] > s0 - 2 && s[0] < s1 + 2; }, was = G.map((p) => (G.some((q, i) => i > 1 && i < n - 2 && hold[i] && len(p, q) < BEND.FORK) ? 0 : by.gap(p, skip))); let best = null; const fixed = hold.some((h, i) => h && i > 1 && i < n - 2);   // (round a point that stays the two sides have to bow out, which takes more trail)
-    for (const R of BEND.ROUND) { const W = relax(G, R, hold, fixed ? BEND.BOW : 1); if (W.every((p, k) => len(p, G[k]) <= BEND.SHIFT && (!was[k] || by.gap(p, skip) >= Math.min(BEND.ROOM, was[k] - 0.01)))) { best = W; break; } }
+    const skip = (e) => { const s = own(e); return s && s[1] > s0 - 2 && s[0] < s1 + 2; }, was = G.map((p) => (G.some((q, i) => i > 1 && i < n - 2 && hold[i] && len(p, q) < BEND.FORK) ? 0 : by.gap(p, skip))); let best = null;   // (round a point that stays the two sides have to bow out, which takes more trail)
+    for (const R of BEND.ROUND) { const W = relax(G, R, hold, BEND.BOW); if (W.every((p, k) => len(p, G[k]) <= BEND.SHIFT && (!was[k] || by.gap(p, skip) >= Math.min(BEND.ROOM, was[k] - 0.01)))) { best = W; break; } }
     if (!best) continue; any = true;
     while (from < P.length && S[from] < s0 - 0.01) out.push(P[from++]); for (const p of best) out.push(p); while (from < P.length && S[from] <= s1 + 0.01) from++;
   }
