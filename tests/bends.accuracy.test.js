@@ -82,11 +82,11 @@ test('relax: no point moves that is held, the spacing stays, the radius comes', 
   const H = G.map((_, i) => i < 2 || i > G.length - 3), W = relax(G, 2.6, H); H.forEach((h, i) => { if (h) assert.ok(hyp(G[i], W[i]) < 1e-9); }); for (let i = 1; i < W.length; i++) assert.ok(Math.abs(hyp(W[i], W[i - 1]) / hyp(G[i], G[i - 1]) - 1) < 0.06); assert.ok(Math.min(...G.map((_, i) => radiusAt(G, i))) < 1.5); assert.ok(Math.min(...W.map((_, i) => radiusAt(W, i))) > 2.3);
 });
 test('every park: nine in ten of the hairpins no bike could turn are wide enough, in no time', async () => {
-  const dir = new URL('../data/trails/', import.meta.url), was = BEND.ROUND; let a = 0, b = 0, ms = 0; for (const f of (await readdir(dir)).filter((n) => /^[a-z0-9]+\.json$/.test(n))) {
-    const d = unpackPark(JSON.parse(await readFile(new URL(f, dir)))), F = makeFrame(d.lat, d.lon), run = (R) => { BEND.ROUND = R; const t0 = performance.now(), T = parseArea(d.elements, F).trails; ms += (performance.now() - t0) * (R.length ? 1 : -1); return T; }; let A, B; try { A = run([]); B = run(was); } finally { BEND.ROUND = was; }
+  const dir = new URL('../data/trails/', import.meta.url), was = BEND.ROUND; let a = 0, b = 0, ms = 0, parks = 0; for (const f of (await readdir(dir)).filter((n) => /^[a-z0-9]+\.json$/.test(n))) {
+    parks++; const d = unpackPark(JSON.parse(await readFile(new URL(f, dir)))), F = makeFrame(d.lat, d.lon), run = (R) => { BEND.ROUND = R; const t0 = performance.now(), T = parseArea(d.elements, F).trails; ms += (performance.now() - t0) * (R.length ? 1 : -1); return T; }; let A, B; try { A = run([]); B = run(was); } finally { BEND.ROUND = was; }
     A.forEach((t, i) => { const u = B[i]; assert.ok(hyp(t.pts[0], u.pts[0]) < 1e-9 && hyp(t.pts[t.pts.length - 1], u.pts[u.pts.length - 1]) < 1e-9); if (t.kind !== 'mtb') { assert.equal(u.len, t.len); return; } assert.ok(Math.abs(u.len - t.len) < Math.max(0.03 * t.len, 2.5), `${f} ${t.id} ${t.len} -> ${u.len}`); a += tight(t.pts).length; b += tight(u.pts).length; });
   }
-  assert.ok(a > 6000 && b < a * 0.1, `${a} -> ${b}`); assert.ok(ms < 42 * 150, `${ms} ms`);
+  assert.ok(a > 6000 && b < a * 0.1, `${a} -> ${b}`); assert.ok(ms < parks * 150, `${ms} ms at ${parks} parks`);
 });
 test('two pieces of one trail that meet in a hairpin go round it together, and meet where they did; so does a trail another joins there', () => {
   const two = (...more) => { const a = { id: 'a', kind: 'mtb', name: 'Long way down', pts: P([0, 0], [20, -0.8], [40, -1.2], [42, 0]) }, b = { id: 'b', kind: 'mtb', name: 'Long way down', pts: P([0, 0.4], [20, 0.8], [40, 1.2], [42, 0]) }; bendAll([a, b, ...more]); return [a.pts, b.pts]; };
@@ -103,5 +103,5 @@ test('every park: of the corners left in whole trails that no bike can turn, thr
   const dir = new URL('../data/trails/', import.meta.url), was = BEND.TIGHT; let n = 0; for (const f of (await readdir(dir)).filter((n) => /^[a-z0-9]+\.json$/.test(n))) {
     const d = unpackPark(JSON.parse(await readFile(new URL(f, dir)))), A = parseArea(d.elements, makeFrame(d.lat, d.lon)); BEND.TIGHT = 1.6; try { for (const r of mergeRoutes(A.trails, 4, A.lifts)) { assert.ok(r.pts.every((p) => Number.isFinite(p.x + p.z))); if (r.kind === 'mtb') n += tight(r.pts).length; } } finally { BEND.TIGHT = was; }
   }
-  assert.ok(n < 230, `${n} (540 before pieces that meet were rounded together)`);
+  assert.ok(n < 262, `${n} (540 before pieces that meet were rounded together, at the 58 parks of then; now 210 there, and 33 at the 19 since)`);
 });

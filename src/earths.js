@@ -20,7 +20,7 @@ export const EARTHS = [
   [30.9, 45.6, 129.5, 146, [97, 82, 64], 'volcanic ash and brown forest earth of Japan'],
   // the south
   [-47.5, -40.4, 166, 174.5, [120, 109, 90], 'grey schist of the Southern Alps'], [-39.6, -34, 172.5, 178.7, [116, 90, 64], 'volcanic ash of the North Island'], [-43.8, -40.4, 144.4, 148.6, [128, 104, 77], 'granite sand of Tasmania'], [-39.2, -34.5, 145.5, 150.5, [124, 106, 81], 'Australian Alps'],
-  [-33, -17, 116, 143, [166, 96, 62], 'red centre of Australia'], [-34, -22, 143, 153.7, [134, 104, 76], 'eastern Australia'], [-35, -22, 16, 33, [150, 106, 74], 'southern Africa'], [-43.95, -43.5, 172.3, 173.2, [146, 124, 94], 'loess of the Port Hills'], [-41.7, -40.6, 172.6, 174.2, [134, 109, 78], 'weathered clay round Nelson'],
+  [-33, -17, 116, 143, [166, 96, 62], 'red centre of Australia'], [-19.2, -15.5, 144.9, 146.6, [141, 97, 66], 'red clay of the wet tropics'], [-34, -22, 143, 153.7, [134, 104, 76], 'eastern Australia'], [-35, -22, 16, 33, [150, 106, 74], 'southern Africa'], [-43.95, -43.5, 172.3, 173.2, [146, 124, 94], 'loess of the Port Hills'], [-41.7, -40.6, 172.6, 174.2, [134, 109, 78], 'weathered clay round Nelson'],
 ];
 export const PLAIN = { WET: [108, 93, 74], DRY: [132, 114, 88], WARM: [142, 98, 66], WARMEST: 24 };   // where no box is: brown earth, dusty tan, and red-brown nearer to the equator than WARMEST where it rains
 // the earth at a spot (dry: 0 .. 1 of its climate) -> sRGB bytes, or null

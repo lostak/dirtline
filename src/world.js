@@ -22,7 +22,7 @@ import { detailTexture, growDetail, swardTexture, setGrain, growSward, rockTextu
 import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout, again, bytesOf } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
-import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
+import { leafyShare, regionAt, winterOf, pinesAt, dryMost } from './woods.js';
 import { kinAt, birchAt, aspenShare, fernsAt, lushAt, fernShare, sageShare, mossAt, moorAt, bloomsAt, setBlooms } from './kin.js';
 import { leafLight, hazeOnce } from './leaflight.js';
 import { creekMaterial, CREEK, fordFade } from './creek.js';
@@ -607,7 +607,7 @@ export class World {
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.center = null; this.disposed = false; SOIL_U.value.fill(1); earthHue(0, EARTH_U.value); STONE_MAP.value = rockTexture(); unseen([]);
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
-    const dryPines = frame && pinesAt(frame.lat0, frame.lon0, 0); this.openWoods = !!dryPines && dryPines.broad < 0.2;   // (by the map alone: the photos are asked for before the ground is here)
+    this.dryMost = frame ? dryMost(frame.lat0, frame.lon0) : 1; const dryPines = frame && pinesAt(frame.lat0, frame.lon0, 0); this.openWoods = !!dryPines && dryPines.broad < 0.2;   // (by the map alone: the photos are asked for before the ground is here)
     this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; MOOR_U.value.set(frame && !this.fun ? moorAt(frame.lat0, frame.lon0) : [1, 1, 1, 0]); EVER_U.value = frame && leavesStay(frame.lat0, frame.lon0) ? 1 : 0; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; this.fall = frame ? seasonFall(season, frame.lat0, frame.lon0) : null; setFall(this.fall); this.flora = frame ? floraAt(frame.lat0, frame.lon0, !!this.fall) : null; setBlooms(frame && !this.fall && season !== 'winter' ? bloomsAt(frame.lat0, frame.lon0) : []);
     this.taken = { value: new THREE.Vector3() }; this.treeMat = treeMaterial(null, !!quality.post && quality.samples !== 0, quality.forest ? this.taken : null);
     this.ribbonMat = trailMaterial();
@@ -695,7 +695,7 @@ export class World {
     }, { ...quality.crags, fine: quality.fine }) : null;
   }
   // how dry the climate is at (x, z), 0 .. 1 (src/climate.js)
-  dryAt(x, z) { return this.fun ? this.fun.dry : dryness(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx); }
+  dryAt(x, z) { return this.fun ? this.fun.dry : Math.min(this.dryMost, dryness(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx)); }
   // which share of the shrubs on a bare open slope there is sagebrush (src/kin.js)
   sageAt(x, z) { return sageShare(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx, this.terrain.ground(x, z)); }
   // a house's garden: the grass there is mown and little grows wild
