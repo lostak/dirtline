@@ -21,6 +21,7 @@ const RENDER = { kind: 'wall', coat: COAT.PLASTER, H: 1.1, W: 0.26, name: 'a gar
 export const GARDENS = {
   riviera: [[4, RENDER], [2, HEDGE], [1, STONES]], alps: [[3, RAILS], [2, HEDGE], [1, STONES]], sauerland: [[4, HEDGE], [2, RAILS], [1, STONES]], highlands: [[5, STONES], [2, HEDGE], [1, RAILS]], desert: [[3, { ...RENDER, colours: ['#c9a585', '#b98d6d', '#c4a88c'] }], [1, RAILS]],
   nordic: [[3, RAILS], [2, HEDGE], [2, PICKETS]], japan: [[4, HEDGE], [2, STONES], [1, RAILS]],
+  cape: [[6, { ...RENDER, H: 1.45, colours: ['#f1eee6', '#e9e4d8', '#dfd6c4'] }], [2, HEDGE], [1, PICKETS]],
   south: [[3, PICKETS], [2, HEDGE], [2, BOARDED]], east: [[2, PICKETS], [1, STONES], [1, RAILS], [1, HEDGE]], west: [[2, RAILS], [2, BOARDED], [1, PICKETS]],
 };
 // what this house has round it, or null

@@ -103,6 +103,7 @@ test('the north-west coast: fir and cedar with some alder, up to a height; inlan
   for (const [lat, lon] of [[44.0, -121.33], [39.27, -120.13], [50.88, -119.9]]) assert.notEqual(regionAt(lat, lon)?.id, 'north-west');
 });
 
+const { findSpires: farSpires } = await import('../src/spires.js');
 test('where the whole country is rain forest the photo alone tells it: bright crowns count, lawns, roofs and roads do not', () => {
   const N = 128, px = new Uint8ClampedArray(N * N * 4), all = new Uint8Array([1]), set = (i, c, a = 255) => { px[i * 4] = c[0]; px[i * 4 + 1] = c[1]; px[i * 4 + 2] = c[2]; px[i * 4 + 3] = a; };
   const CROWN = [112, 138, 88], GREY = [96, 102, 84], ROOF = [170, 172, 175], ROAD = [118, 117, 119];   // as the photo over Smithfield has them
@@ -110,5 +111,7 @@ test('where the whole country is rain forest the photo alone tells it: bright cr
   const marked = (x0, y0) => { let n = 0; for (let y = y0; y < y0 + 48; y++) for (let x = x0; x < x0 + 48; x++) n += px[(y * N + x) * 4 + 3] === TREE; return n / 48 / 48; };
   markCrowns(px, N, all); assert.equal(marked(16, 16), 0, 'too bright for a crown anywhere else'); markCrowns(px, N, all, true, CROWNS.CLOSED);
   assert.deepEqual([marked(16, 16), marked(72, 8), marked(8, 72), marked(72, 72)], [1, 1, 0, 0]); assert.equal(px[3], CLEAR, 'a lawn stays open');
+  const far = (marks) => { const S = farSpires(px, N, N, 16, 1, marks); let n = 0; for (let i = 0; i < S.length; i += 6) { assert.ok(S[i + 1] < 65535 * 0.53, 'only where the woods are'); n += S[i] < 65535 / 2; } return n; };
+  assert.ok(far(true) > 40 && far(false) === 0, `${far(true)} far trees in the bright crowns, ${far(false)} by their colour`);
   assert.equal(regionAt(-16.808, 145.685).closed, true); assert.ok(!regionAt(-42.77, 146.64).closed);
 });

@@ -191,10 +191,10 @@ self.onmessage = async (e) => {
       if (!m.fun) outOfGloom(px, N);
       const region = m.woods && REGIONS.find((r) => r.id === m.woods.id), aspens = m.woods && m.woods.id === 'aspen', leaf = aspens ? undefined : m.woods ? leafOut(px, N, await onMap, region, inLeaf) : undefined;
       markFields(px, N, [await onMap, 1], [leaf, 128], ...(region && region.photo ? [inLeaf] : []));   // (from here on px is only read for what grows where)
-      if (m.trees) { const closed = region && region.closed; markCrowns(px, N, closed ? ALL_WOODS : await onMap, m.wood !== 'pines', closed ? CROWNS.CLOSED : undefined); }
+      const closed = region && region.closed; if (m.trees || closed && m.spires) markCrowns(px, N, closed ? ALL_WOODS : await onMap, m.wood !== 'pines', closed ? CROWNS.CLOSED : undefined);
       const woodsPale = aspens ? paleWoods(px, N, inLeaf) : undefined;
       if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); cover = coverGrid(px, N, N); }
-      const spires = m.spires ? findSpires(px, N, N, m.spires.n, m.spires.seed) : null;
+      const spires = m.spires ? findSpires(px, N, N, m.spires.n, m.spires.seed, closed) : null;
       tint = groundTint(px, N, N, Math.max(2, N >> 7));
       if (m.fall && m.at) {
         const [z, x, y] = m.at, box = [pxToLat(y * 256, z), pxToLat(y * 256 + 256, z), pxToLon(x * 256, z), pxToLon(x * 256 + 256, z)], mpp = 40075016.7 * Math.cos(box[0] * Math.PI / 180) / 2 ** z / N;

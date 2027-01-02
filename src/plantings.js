@@ -8,7 +8,7 @@ import { holesOf } from './climbers.js';
 import { bloomAt } from './kin.js';
 
 export const BEDS = {
-  FRONT: { east: 0.8, south: 0.7, sauerland: 0.65, riviera: 0.6, alps: 0.4, west: 0.5, highlands: 0.45, nordic: 0.35, japan: 0.45, desert: 0 },   // the share of the front walls that have one; the other walls: SIDE of it
+  FRONT: { east: 0.8, south: 0.7, sauerland: 0.65, riviera: 0.6, alps: 0.4, west: 0.5, highlands: 0.45, nordic: 0.35, japan: 0.45, cape: 0.65, desert: 0 },   // the share of the front walls that have one; the other walls: SIDE of it
   SIDE: 0.45, STEP: [0.72, 0.3], OUT: 0.62, WIDE: 1.15,   // m between two bushes: this and up to so much more; from the wall to their middle; how wide the earth is
   LEAST: 1.5, MOST: 26,                                   // m: a shorter piece of wall is left; bushes to one house
   DOOR: 0.55, SILL: 0.12, LOW: 0.42, HIGH: 1.25,          // m kept clear beside a door; below a window's sill; bushes are never lower or higher
