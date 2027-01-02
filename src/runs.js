@@ -53,7 +53,7 @@ function chains(list, tol, straight = false) {
       parts.push(t); left.splice(pick.i, 1); grew = true;
     }
     const diff = Math.max(...parts.map((p) => p.diff));
-    routes.push({ id: parts.map((p) => p.id).sort()[0], name: first.name, kind: first.kind, diff, gravity: parts.some((p) => p.gravity), pts, len: polyLen(pts), width: first.width, parts: parts.length });
+    routes.push({ id: parts.map((p) => p.id).sort()[0], name: first.name, kind: first.kind, diff, gravity: parts.some((p) => p.gravity), pts, len: polyLen(pts), width: first.width, parts: parts.length, ...(parts.every((p) => p.late) && { late: true }) });
   }
   return routes;
 }

@@ -10,12 +10,12 @@ import { dropsOf } from './spot-drops.mjs';
 import { readFileSync } from 'node:fs';
 
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
-const KEEP = /^(name|name:en|ref|highway|bicycle|mtb|mtb:.*|piste:.*|aerialway|route|oneway|tracktype|access|bridge|surface)$/;
+const KEEP = /^(name|name:en|ref|highway|bicycle|mtb|mtb:.*|piste:.*|aerialway|route|oneway|tracktype|access|bridge|surface|foot)$/;
 
 // Smaller files: only the tags the game reads, coordinates to ~10 cm.
 export function slim(json) {
   const r6 = (v) => Math.round(v * 1e6) / 1e6;
-  const tags = (t) => { const o = {}; for (const k in t || {}) if (KEEP.test(k)) o[k] = t[k]; return o; };
+  const tags = (t) => { const o = {}; for (const k in t || {}) if (KEEP.test(k) && (k !== 'foot' || (t.highway === 'cycleway' && t.foot === 'no'))) o[k] = t[k]; return o; };
   const geom = (g) => g && g.map((p) => ({ lat: r6(p.lat), lon: r6(p.lon) }));
   const here = new Set((json.elements || []).filter((el) => el.type === 'way' && el.tags && el.tags.highway).map((el) => el.id));   // (a tour's other ways are in other valleys)
   return {

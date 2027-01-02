@@ -8,11 +8,12 @@ export function dailySpot(day, spots) {
   return parks.length ? parks[hashStr('spot:' + day) % parks.length] : null;
 }
 export const DAILY_FALL = [[60, 600], [30, 400], [12, 250]];   // m: how far it drops, how long it is
+export const LATE = '2027-01-06';   // from this day on the lines that were missing until Jan 2 2027 (src/trails.js isLine) have their turn too: the days before keep their trail
 // a proper descent with a name, chosen the same way on every device
 export function dailyRoute(day, routes) {
   // (by the drop that came with the park's trails: what is measured here depends on which ground is in, and all must get the same one)
   // (a few parks have no such descent on the map: then the most of one they have)
-  const down = (fall, len) => routes.filter((r) => r.kind === 'mtb' && r.name && !r.via && !r.nameless && (r.fall ?? r.drop ?? 0) >= fall && r.len >= len), ok = DAILY_FALL.reduce((got, [fall, len]) => (got.length ? got : down(fall, len)), [])
+  const down = (fall, len) => routes.filter((r) => r.kind === 'mtb' && r.name && !r.via && !r.nameless && !(r.late && day < LATE) && (r.fall ?? r.drop ?? 0) >= fall && r.len >= len), ok = DAILY_FALL.reduce((got, [fall, len]) => (got.length ? got : down(fall, len)), [])
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.len - b.len));
   const names = [...new Set(ok.map((r) => r.name))];
   if (!names.length) return null;

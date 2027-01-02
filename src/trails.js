@@ -38,6 +38,12 @@ export function isGravity(tags = {}, name = '') {
   return /\b(bike ?park|flow|jump|dh|downhill|freeride|berm)/i.test(name);
 }
 
+// A bike park's line that the map has as a cycle path, with nothing to say it is for mountain bikes (half the lines of Leogang, Winterberg and
+// Schladming, missing here until Jan 2 2027): not paved, and one-way, closed to walkers, for the park's guests, or named like one. What is left are
+// the cycle paths of towns and valleys
+const HARD = '^(asphalt|paved|concrete|concrete:plates|concrete:lanes|paving_stones|sett|cobblestone|metal)$', LINE = '(line|downhill|jump|flow|shred|pump ?track)( |$)', hard = new RegExp(HARD), line = new RegExp(LINE, 'i');
+export const isLine = (tags, name = '') => tags.highway === 'cycleway' && !hard.test(tags.surface || '') && !/^(no|dismount)$/.test(tags.bicycle || '') && (tags.oneway === 'yes' || tags.foot === 'no' || /^(no|customers|permit)$/.test(tags.access || '') || tags.bicycle === 'customers' || line.test(name));
+
 // Overpass query for everything a ride area needs, around a point. Ways with their shape; of the bike routes which ways they run over ("out tags"
 // leaves that out: until Jan 2 2027 no trail anywhere got the name of its route, and the parks of the Alps were networks nobody could pick a trail of).
 export function areaQuery(lat, lon, radius) {
@@ -46,6 +52,13 @@ export function areaQuery(lat, lon, radius) {
     way["highway"~"^(path|track|bridleway|cycleway|footway)$"]["mtb:scale"]${a};
     way["highway"~"^(path|track|bridleway|cycleway|footway)$"]["mtb:scale:imba"]${a};
     way["highway"~"^(path|track|bridleway|cycleway|footway)$"]["mtb:scale:dh"]${a};
+    way["highway"~"^(cycleway|footway)$"]["mtb"~"^(yes|designated)$"]${a};
+    way["highway"~"^(cycleway|footway)$"]["mtb:type"]${a};
+    way["highway"="cycleway"]["oneway"="yes"]["surface"!~"${HARD}"]${a};
+    way["highway"="cycleway"]["foot"="no"]["surface"!~"${HARD}"]${a};
+    way["highway"="cycleway"]["access"~"^(no|customers|permit)$"]["surface"!~"${HARD}"]${a};
+    way["highway"="cycleway"]["bicycle"="customers"]${a};
+    way["highway"="cycleway"]["name"~"${LINE}",i]["surface"!~"${HARD}"]${a};
     way["highway"~"^(path|track|bridleway)$"]["bicycle"~"^(designated|yes|permissive)$"]${a};
     way["highway"~"^(path|track|bridleway)$"]["mtb"~"^(yes|designated)$"]${a};
     way["highway"="path"]${a};
@@ -82,7 +95,8 @@ export function parseArea(elements, frame) {
     const run = tags['piste:type'] === 'downhill' && !tags.highway;
     // (a way with a name of its own keeps it and stays what it was, with its times and its boards; a forest road under a tour stays a road)
     const route = over && !run && tags.highway !== 'track' && !tags.name && !tags['piste:name'] && !tags.ref && !/^(no|dismount)$/.test(tags.bicycle || '') ? over.tags : null;
-    const mtbTagged = !!(route || tags['mtb:scale'] || tags['mtb:scale:imba'] || tags['mtb:scale:dh'] || /^(yes|designated)$/.test(tags.mtb || '') || /^(designated|customers)$/.test(tags.bicycle || '') || tags['mtb:type']);
+    const rated = !!(route || tags['mtb:scale'] || tags['mtb:scale:imba'] || tags['mtb:scale:dh'] || /^(yes|designated)$/.test(tags.mtb || '') || tags['mtb:type']), late = !rated && isLine(tags, tags.name || tags['piste:name']);
+    const mtbTagged = rated || late || (tags.highway !== 'cycleway' && /^(designated|customers)$/.test(tags.bicycle || ''));
     if (!run && /^(no|dismount)$/.test(tags.bicycle || '') && !mtbTagged) return;
     const kind = run ? 'run' : mtbTagged ? 'mtb' : tags.highway === 'track' ? 'track' : 'path';
     const name = tags.name || tags['piste:name'] || (route && (route.name || route.ref)) || tags.ref || '';
@@ -91,7 +105,7 @@ export function parseArea(elements, frame) {
     const closedLoop = pts.length > 3 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].z - pts[pts.length - 1].z) < 2;
     if (run && closedLoop) return;   // run areas (polygons) aren't lines to ride
     trails.push({
-      id: `way/${id}`, name, kind, diff, gravity: kind === 'mtb' && (isGravity(tags, tags['dirtline:drawn'] ? '' : name) || !!route && isGravity(route)), ...(route ? { via: true } : {}),   // (via: its name is its route's)
+      id: `way/${id}`, name, kind, diff, gravity: kind === 'mtb' && (isGravity(tags, tags['dirtline:drawn'] ? '' : name) || !!route && isGravity(route)), ...(route ? { via: true } : {}), ...(late ? { late: true } : {}),   // (via: its name is its route's; late: known here only since Jan 2 2027, src/daily.js)
      
       width: kind === 'track' ? 3 : run ? 6 : tags.highway === 'cycleway' ? 2.2 : tags['dirtline:jumps'] && tags['mtb:type'] ? 2 : 1.3,
       oneway: tags.oneway === 'yes' || tags['mtb:oneway'] === 'yes' || tags['piste:type'] === 'downhill',

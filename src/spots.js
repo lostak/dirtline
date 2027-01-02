@@ -41,7 +41,7 @@ export const FEATURED = [
   { id: 'sunpeaks', name: 'Sun Peaks Bike Park', place: 'British Columbia', lat: 50.8833, lon: -119.8860, kind: 'park', added: '2026-12-13', blurb: 'Interior BC dust, long chairlift laps and old-school DH.' },
   { id: 'silverstar', name: 'Silver Star Bike Park', place: 'Vernon, British Columbia', lat: 50.3594, lon: -119.0613, kind: 'park', added: '2026-12-13', blurb: 'Fast, rooty Okanagan descents from a colourful village.' },
   { id: 'kickinghorse', name: 'Kicking Horse', place: 'Golden, British Columbia', lat: 51.2977, lon: -117.0473, kind: 'park', added: '2026-12-13', blurb: 'Gondola-served big vertical in the Rockies.' },
-  { id: 'chatel', name: 'Châtel Bike Park', place: 'Portes du Soleil, France', lat: 46.2700, lon: 6.8330, kind: 'park', added: '2026-12-13', blurb: 'Super-Châtel slopestyle and the famous Portes du Soleil freeride.' },
+  { id: 'chatel', name: 'Châtel Bike Park', place: 'Portes du Soleil, France', lat: 46.2400, lon: 6.7750, kind: 'park', added: '2026-12-13', blurb: 'Pré-la-Joux freeride in the heart of the Portes du Soleil.' },
   { id: 'derby', name: 'Blue Derby', place: 'Tasmania, Australia', lat: -41.1450, lon: 147.8000, kind: 'trails', added: '2026-12-13', blurb: 'Rainforest flow and rock-slab descents, an Enduro World Series favourite.' },
   { id: 'thredbo', name: 'Thredbo', place: 'New South Wales, Australia', lat: -36.5040, lon: 148.3050, kind: 'park', blurb: "Australia's highest lift-served trails." },
   { id: 'soelden', name: 'Bike Republic Sölden', place: 'Tyrol, Austria', lat: 46.9620, lon: 10.9900, kind: 'park', added: '2027-01-06', blurb: 'Gondola-served flow lines from high alpine meadows down to the Ötztal.' },

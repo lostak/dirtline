@@ -2,7 +2,7 @@
 // ride the stages in any order and as often as you like, on any day. Every stage has a board of its own (src/online.js, as the daily trail does);
 // the cup's own table is worked out from the three. Pure: no DOM, no network.
 import { hashStr } from './geo.js';
-import { addDays, daysBetween, dailySpot, CONDITIONS } from './daily.js';
+import { addDays, daysBetween, dailySpot, CONDITIONS, LATE } from './daily.js';
 
 export const CUP = {
   STAGES: 3, FROM: '2026-12-28',                     // the first one's Monday
@@ -37,7 +37,7 @@ export function cupSpot(week, spots) {
 }
 // its three trails, the easiest first, the same on every device (by the drop that came with the park's trails); null where there are not three
 export function cupStages(week, routes) {
-  const byName = new Map(), fit = routes.filter((r) => r.kind === 'mtb' && r.name && !r.via && !r.nameless && r.len <= CUP.LONG && !CUP.DULL.test(r.name)), tiers = CUP.FALL.flatMap(([fall, len]) => [[fall, len, 1], [fall, len, 0]]);   // (the easiest of all, and the plain ones, only where there is nothing else)
+  const byName = new Map(), fit = routes.filter((r) => r.kind === 'mtb' && r.name && !r.via && !r.nameless && !(r.late && week < LATE) && r.len <= CUP.LONG && !CUP.DULL.test(r.name)), tiers = CUP.FALL.flatMap(([fall, len]) => [[fall, len, 1], [fall, len, 0]]);   // (the easiest of all, and the plain ones, only where there is nothing else)
   tiers.forEach(([fall, len, easy], tier) => {
     if (byName.size >= CUP.STAGES) return;
     for (const r of fit) { const o = byName.get(r.name); if ((r.fall ?? r.drop ?? 0) >= fall && r.len >= len && !(easy && (r.diff === 0 || CUP.PLAIN.test(r.name))) && !(o && (o.tier < tier || o.r.len >= r.len))) byName.set(r.name, { r, tier }); }
