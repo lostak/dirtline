@@ -7,6 +7,7 @@
 // tap tries anything on. Unlocked kit is equipped at once; locked kit is previewed on your rider and
 // says how to earn it. Same kit, same actions on both.
 // The layout, camera framing and walking rules are pure (tested in node); the Garage class draws.
+import { measure, wordsIn } from './measure.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { buildRider, disposeRider, poseRider } from './model.js';
 import { ink, PRINT, CUT } from './cloth.js';
@@ -131,23 +132,15 @@ export function clampWalk(x, z, pad = 0.4) {
 }
 
 // what locked kit needs, with live numbers (p = Progress from progress.js)
-export function lockInfo(kind, g, p) {
+export function lockInfo(kind, g, p, imperial = false) {
   if (!g) return null;
   if (p.has(kind, g.id)) return { locked: false, text: 'Unlocked' };
   if (g.level) { const L = p.level.level; return { locked: true, text: `Reach rider level ${g.level}`, sub: `You are level ${L}`, pct: Math.min(1, L / g.level) }; }
   const a = ACH.find((x) => x.id === g.unlock);
   if (!a) return { locked: true, text: 'Locked' };
   const v = Math.min(a.goal, p.value(a.stat));
-  return { locked: true, text: `Achievement: ${a.name}`, sub: `${a.desc}. ${fmtA(v, a.fmt)} / ${fmtA(a.goal, a.fmt)}`, pct: v / a.goal };
+  return { locked: true, text: `Achievement: ${a.name}`, sub: `${wordsIn(a.desc, imperial)}. ${measure(v, a.fmt, imperial)} / ${measure(a.goal, a.fmt, imperial)}`, pct: v / a.goal };
 }
-export function fmtA(v, f) {
-  if (f === 'm') return `${Math.round(v).toLocaleString('en-US')} m`;
-  if (f === 'km') return `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)} km`;
-  if (f === 'kmh') return `${Math.round(v * 3.6)} km/h`;
-  if (f === 's') return v >= 120 ? `${Math.floor(v / 60)} min` : `${(Math.floor(v * 10) / 10).toString()} s`;
-  return Math.floor(v).toLocaleString('en-US');
-}
-
 // ---------------- textures (browser only) ----------------
 function tex(w, h, draw, repeat) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -785,12 +778,12 @@ export class Garage {
       html = this.youHTML();
     } else if (this.station === 'trophy') {
       const a = this.sel && ACH.find((x) => x.id === this.sel), done = Object.keys(p.unlocked).filter((k) => ACH.some((x) => x.id === k)).length;
-      html = `<h3>Trophies · ${done} of ${ACH.length}</h3>` + (a ? infoAch(a, p) : '<p>Every achievement puts a trophy in the case.</p>')
+      html = `<h3>Trophies · ${done} of ${ACH.length}</h3>` + (a ? infoAch(a, p, this.h.imperial && this.h.imperial()) : '<p>Every achievement puts a trophy in the case.</p>')
         + `<div class="gitems">${ACH.map((x) => { const d = !!p.unlocked[x.id], v = Math.min(x.goal, p.value(x.stat)); return `<button data-pick="${x.id}" class="${d ? 'on' : 'locked'}${this.sel === x.id ? ' sel' : ''}" title="${esc(x.desc)}"><i class="tr${d ? ' gold' : ''}"></i><span>${esc(x.name)}</span><small>${d ? 'Earned' : `${Math.round(100 * v / x.goal)}%`}</small></button>`; }).join('')}</div>`;
     } else {
       const k = this.station, list = GEAR[k];
       const selG = this.sel && this.sel.startsWith(k + ':') ? gearItem(k, this.sel.split(':')[1]) : gearItem(k, look[k]);
-      html = `<h3>${stationById(k).name}</h3>${infoGear(k, selG, p, look, this.h.coarse)}<div class="gitems">${list.map((g) => { const ok = p.has(k, g.id), on = look[k] === g.id; return `<button data-pick="${k}:${g.id}" class="${on ? 'on' : ''}${ok ? '' : ' locked'}${this.sel === keyOf(k, g.id) ? ' sel' : ''}" title="${esc(g.name)}"><i style="${sw(g)}"></i><span>${esc(g.name)}</span><small>${on ? 'On' : ok ? '' : '🔒'}</small></button>`; }).join('')}</div>`;
+      html = `<h3>${stationById(k).name}</h3>${infoGear(k, selG, p, look, this.h.coarse, this.h.imperial && this.h.imperial())}<div class="gitems">${list.map((g) => { const ok = p.has(k, g.id), on = look[k] === g.id; return `<button data-pick="${k}:${g.id}" class="${on ? 'on' : ''}${ok ? '' : ' locked'}${this.sel === keyOf(k, g.id) ? ' sel' : ''}" title="${esc(g.name)}"><i style="${sw(g)}"></i><span>${esc(g.name)}</span><small>${on ? 'On' : ok ? '' : '🔒'}</small></button>`; }).join('')}</div>`;
     }
     el.innerHTML = html;
   }
@@ -870,13 +863,13 @@ export class Garage {
 const WALK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft']);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sw = (g) => `background:${esc(g.color)}${g.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.55),rgba(255,255,255,0) 55%)' : ''}`;
-function infoGear(kind, g, p, look, touch) {
-  const li = lockInfo(kind, g, p), on = look[kind] === g.id;
+function infoGear(kind, g, p, look, touch, imperial) {
+  const li = lockInfo(kind, g, p, imperial), on = look[kind] === g.id;
   return `<div class="ginfo${li.locked ? ' locked' : ''}"><i style="${sw(g)}"></i><div><b>${esc(g.name)}</b><span>${on ? 'On your bike' : li.locked ? esc(li.text) : say('fitIt', touch)}</span>${li.locked ? `<small>${esc(li.sub || '')}</small><em><u style="width:${Math.round(100 * (li.pct || 0))}%"></u></em><small>Previewing on your rider</small>` : ''}</div></div>`;
 }
-function infoAch(a, p) {
+function infoAch(a, p, imperial) {
   const done = !!p.unlocked[a.id], v = Math.min(a.goal, p.value(a.stat));
-  return `<div class="ginfo${done ? '' : ' locked'}"><i class="tr${done ? ' gold' : ''}"></i><div><b>${esc(a.name)}</b><span>${esc(a.desc)}</span><small>${done ? 'Earned' : `${fmtA(v, a.fmt)} / ${fmtA(a.goal, a.fmt)}`} · ${a.xp} XP</small>${done ? '' : `<em><u style="width:${Math.round(100 * v / a.goal)}%"></u></em>`}</div></div>`;
+  return `<div class="ginfo${done ? '' : ' locked'}"><i class="tr${done ? ' gold' : ''}"></i><div><b>${esc(a.name)}</b><span>${esc(wordsIn(a.desc, imperial))}</span><small>${done ? 'Earned' : `${measure(v, a.fmt, imperial)} / ${measure(a.goal, a.fmt, imperial)}`} · ${a.xp} XP</small>${done ? '' : `<em><u style="width:${Math.round(100 * v / a.goal)}%"></u></em>`}</div></div>`;
 }
 let _lockTag = null;
 function lockTagTex() {

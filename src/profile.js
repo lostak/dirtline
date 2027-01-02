@@ -1,5 +1,6 @@
 // The Rider panel (level, achievements, garage, stats) and the unlock toasts. Drawing only:
 // progress.js keeps the numbers.
+import { measure, wordsIn } from './measure.js';
 import { ACH, GEAR, GEAR_KINDS } from './progress.js';
 import { bikeCards } from './bikes.js';
 import { BOOK } from './tricks.js';
@@ -32,18 +33,12 @@ export class Profile {
       const su = e.target.closest('[data-setup]'); if (su) { this.h.equip(...su.dataset.setup.split(':')); this.render(); return; }
       const b = e.target.closest('[data-gear]'); if (!b) return;
       const [kind, id] = b.dataset.gear.split(':');
-      if (!this.h.progress.has(kind, id)) { this.toastLocked(this.h.progress.how(kind, id)); return; }
+      if (!this.h.progress.has(kind, id)) { this.toastLocked(wordsIn(this.h.progress.how(kind, id), this.h.imperial())); return; }
       this.h.equip(kind, id); this.render();
     });
   }
-  fmt(v, f) {
-    const imp = this.h.imperial();
-    if (f === 'm') return imp ? `${Math.round(v * 3.281).toLocaleString()} ft` : `${Math.round(v).toLocaleString()} m`;
-    if (f === 'km') return imp ? `${(v / 1609.34).toFixed(v > 16093 ? 0 : 1)} mi` : `${(v / 1000).toFixed(v > 10000 ? 0 : 1)} km`;
-    if (f === 'kmh') return imp ? `${Math.round(v * 2.237)} mph` : `${Math.round(v * 3.6)} km/h`;
-    if (f === 's') return v >= 120 ? `${Math.floor(v / 60)} min` : `${v.toFixed(v < 10 ? 1 : 0)} s`;
-    return Math.floor(v).toLocaleString();
-  }
+  fmt(v, f) { return measure(v, f, this.h.imperial()); }
+  words(a) { return wordsIn(a.desc, this.h.imperial()); }
   badge() {
     const p = this.h.progress, L = p.level;
     $('profLvl').textContent = L.level;
@@ -60,7 +55,7 @@ export class Profile {
       el.innerHTML = ACH.map((a) => {
         const done = !!p.unlocked[a.id], v = Math.min(a.goal, p.value(a.stat)), gear = p.gearFor(a);
         const head = a.group !== group ? `<div class="sec">${esc((group = a.group))}</div>` : '';
-        return `${head}<div class="ach${done ? ' done' : ''}"><span class="medal">${done ? '★' : ''}</span><span class="nm">${esc(a.name)}<br><small>${esc(a.desc)}</small>${done ? '' : `<span class="abar"><i style="width:${(100 * v / a.goal).toFixed(1)}%"></i></span><small class="muted">${this.fmt(v, a.fmt)} / ${this.fmt(a.goal, a.fmt)}</small>`}</span>${gear.length ? `<span class="rw" title="Unlocks ${esc(GEAR_KINDS[gear[0].kind])}: ${esc(gear[0].name)}"><i style="background:${gear[0].color}"></i>${esc(gear[0].name)}</span>` : `<span class="rw xpv">+${a.xp}</span>`}</div>`;
+        return `${head}<div class="ach${done ? ' done' : ''}"><span class="medal">${done ? '★' : ''}</span><span class="nm">${esc(a.name)}<br><small>${esc(this.words(a))}</small>${done ? '' : `<span class="abar"><i style="width:${(100 * v / a.goal).toFixed(1)}%"></i></span><small class="muted">${this.fmt(v, a.fmt)} / ${this.fmt(a.goal, a.fmt)}</small>`}</span>${gear.length ? `<span class="rw" title="Unlocks ${esc(GEAR_KINDS[gear[0].kind])}: ${esc(gear[0].name)}"><i style="background:${gear[0].color}"></i>${esc(gear[0].name)}</span>` : `<span class="rw xpv">+${a.xp}</span>`}</div>`;
       }).join('');
     } else if (this.tab === 'tricks') {
       el.innerHTML = '<div class="sec">In the air</div>' + BOOK.map((t) => { const n = p.stats[t.stat] || 0; return `${t.secs ? '<div class="sec">On one wheel</div>' : ''}<div class="ach tk${n ? ' done' : ''}"><span class="medal">${n ? '★' : ''}</span><span class="nm">${t.name}<small>${this.h.touch ? t.touch : t.key}</small></span><span class="rw">${n ? (t.secs ? `best ${n.toFixed(1)} s` : `${Math.floor(n).toLocaleString()} landed`) : `${t.points} pts${t.secs ? ' a second' : ''}`}</span></div>`; }).join('')
@@ -69,7 +64,7 @@ export class Profile {
       const r = garageRecord(p);
       el.innerHTML = `<div class="record"><button class="rdaily" data-daily title="Daily calendar and your results"><span class="rgo">Calendar ›</span><small>Daily streak</small><b>${r.current ? '🔥 ' : ''}${esc(r.streak)}</b><small>${esc(r.sub)}</small></button><div aria-label="Medals: ${esc(r.medalText)}"><small>Medals</small><b class="mc"><span class="m3">${r.medals.gold}</span><span class="m2">${r.medals.silver}</span><span class="m1">${r.medals.bronze}</span></b><small>${esc(r.medalSub)}</small></div></div><div class="sec">Bike</div>${bikeCards(this.h.settings.bike, this.h.settings)}` + Object.entries(GEAR).map(([kind, list]) => `<div class="sec">${GEAR_KINDS[kind]}</div><div class="swatches">${list.map((g) => {
         const has = p.has(kind, g.id), on = this.h.settings[kind] === g.id;
-        return `<button class="sw${on ? ' on' : ''}${has ? '' : ' locked'}" data-gear="${kind}:${g.id}" title="${esc(has ? g.name : `${g.name}: ${p.how(kind, g.id)}`)}"><i style="background:${g.color}${g.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.55),rgba(255,255,255,0) 55%)' : ''}"></i><span>${esc(g.name)}</span>${has ? '' : '<em>🔒</em>'}</button>`;
+        return `<button class="sw${on ? ' on' : ''}${has ? '' : ' locked'}" data-gear="${kind}:${g.id}" title="${esc(has ? g.name : `${g.name}: ${wordsIn(p.how(kind, g.id), this.h.imperial())}`)}"><i style="background:${g.color}${g.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.55),rgba(255,255,255,0) 55%)' : ''}"></i><span>${esc(g.name)}</span>${has ? '' : '<em>🔒</em>'}</button>`;
       }).join('')}</div>`).join('') + `<p class="muted hint">${say('lockedGear', this.h.touch)}</p>`;
     } else {
       const s = p.stats;
@@ -86,7 +81,7 @@ export class Profile {
     const p = this.h.progress;
     for (const a of list) {
       if (a.level) { const g = p.gearForLevel(a.level); this.queue.push({ kind: 'Level up', title: `Rider level ${a.level}`, sub: g.length ? `Unlocked ${GEAR_KINDS[g[0].kind].toLowerCase()}: ${g[0].name}` : 'Keep riding for more gear', color: g[0] && g[0].color }); }
-      else { const g = p.gearFor(a); this.queue.push({ kind: 'Achievement', title: a.name, sub: g.length ? `${a.desc} · Unlocked ${GEAR_KINDS[g[0].kind].toLowerCase()}: ${g[0].name}` : `${a.desc} · +${a.xp} XP`, color: g[0] && g[0].color }); }
+      else { const g = p.gearFor(a); this.queue.push({ kind: 'Achievement', title: a.name, sub: g.length ? `${this.words(a)} · Unlocked ${GEAR_KINDS[g[0].kind].toLowerCase()}: ${g[0].name}` : `${this.words(a)} · +${a.xp} XP`, color: g[0] && g[0].color }); }
     }
     this.unseen = true; this.badge();
     if (!this.showing) this.next();

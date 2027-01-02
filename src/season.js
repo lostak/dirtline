@@ -155,7 +155,7 @@ export function seatHtml(list, at, step, fmt, first) {
 // the rounds of the season, one a row: where, and what came of it
 export function roundsHtml(st, place) {
   const at = roundAt(st); return `<ol class="cupst">${classOf(st).rounds.map(([id, trail], i) => { const over = roundOver(st, i), e = st.h[i], me = over && e.f ? finalRows(st.c, st.n, i, e).find((x) => x.you) : null, p = over ? roundPoints(st, i).get('you') || 0 : 0;
-    return `<li class="${over ? 'in' : ''}${i === at ? ' now' : ''}"><small>${i + 1}</small><span>${esc(place(id))} <small>${esc(trail)}</small></span><b>${over ? (me && me.time > 0 ? nth(me.place) : 'out') : i === at && e ? 'final next' : roundCondition(st.c, st.n, i).icon}</b><u>${over ? `+${p}` : ''}</u></li>`; }).join('')}</ol>`;
+    return `<li class="${over ? 'in' : ''}${i === at ? ' now' : ''}"><small>${i + 1}</small><span>${esc(place(id).replace(/ \([^)]*\)$/, ''))} <small>${esc(trail)}</small></span><b>${over ? (me && me.time > 0 ? nth(me.place) : 'out') : i === at && e ? 'final next' : roundCondition(st.c, st.n, i).icon}</b><u>${over ? `+${p}` : ''}</u></li>`; }).join('')}</ol>`;
 }
 // what to do now: [the button's words, a line over it]
 export function seasonSay(st, place) {
@@ -165,7 +165,7 @@ export function seasonSay(st, place) {
 // the card among the mountains (panel: false), or the whole of it in its panel
 export function seasonHtml(st, place, panel = false) {
   const w = seasonSay(st, place), T = standings(st), me = T.find((x) => x.you), u = nextUp(st), on = st.h.length > 0, head = `<small>${esc(w.head)}</small><b>${esc(w.name)}</b>`, mine = on ? `${nth(me.place)} in the table, ${me.points} points` : '';
-  if (!panel) return `<div class="daily season">${head}<span class="muted">${[esc(w.what), mine || 'your own race season: 24 rivals, a qualifying run and a final at every round'].filter(Boolean).join(' · ')}</span><span class="drow"><button class="btn go sm" data-season="${u ? 'go' : 'next'}">${esc(w.go)}</button><button class="btn sm" data-season="panel">${on ? 'Table' : 'How it works'}</button></span></div>`;
+  if (!panel) return `<div class="daily season">${head}<span class="muted">${[esc(w.what), mine || 'a race season of your own, against 24 rivals'].filter(Boolean).join(' · ')}</span><span class="drow"><button class="btn go sm" data-season="${u ? 'go' : 'next'}">${esc(w.go)}</button><button class="btn sm" data-season="panel">${on ? 'Table' : 'How it works'}</button></span></div>`;
   const pick = st.up > 0 && !on ? `<div class="seg">${S.CLASSES.slice(0, st.up + 1).map((c, i) => `<button data-season="class" data-c="${i}" class="${i === st.c ? 'on' : ''}">${c.name}</button>`).join('')}</div>` : '';
   const how = on ? '' : `<span class="muted">${classOf(st).rounds.length} rounds on real race tracks, always the same 24 rivals. One qualifying run, and the best ${S.CUT} ride the final, the slowest first: once you are down you wait in the hot seat while the rest still come. You may leave the start ${S.TRIES} times for each run; the first one you finish counts. The best ${S.UP} of the season move up a class.</span>`;
   return `<div class="dtoday season">${head}<span class="dres">${esc(w.what)}</span>${pick}${how}${roundsHtml(st, place)}${on ? `<p class="lbh">${mine}</p>${pointsTable(T)}` : ''}<div class="drow"><button class="btn go sm" data-season="${u ? 'go' : 'next'}">${esc(w.go)}</button>${u ? '<button class="btn sm" data-season="try">Practise the track</button>' : ''}</div></div>`;
