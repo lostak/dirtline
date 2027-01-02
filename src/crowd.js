@@ -87,13 +87,14 @@ export function watch(p, riders, dt) {
   const want = near && d < CROWD.LOOK ? clamp(angle(Math.atan2(p.x - near.x, p.z - near.z) - p.yaw), -CROWD.TURN, CROWD.TURN) : 0.6 * Math.sin(p.t * 0.23 + p.u * 9) * Math.max(0, Math.sin(p.t * 0.11 + p.u * 20));
   p.look += (want - p.look) * Math.min(1, dt * 5);
   // out of the way of a wheel, and back when it has gone
-  if (near && d < CROWD.APART) { const k = (CROWD.APART - d) / Math.max(d, 0.05); p.x += (p.x - near.x) * k; p.z += (p.z - near.z) * k; p.moved = true; }
+  if (near && d < CROWD.APART && p.top === undefined) { const k = (CROWD.APART - d) / Math.max(d, 0.05); p.x += (p.x - near.x) * k; p.z += (p.z - near.z) * k; p.moved = true; }
   else if (p.moved && (!near || Math.hypot(near.x - p.x0, near.z - p.z0) > CROWD.APART + 0.8)) { const k = Math.min(1, dt * 1.5); p.x += (p.x0 - p.x) * k; p.z += (p.z0 - p.z) * k; if (Math.hypot(p.x - p.x0, p.z - p.z0) < 0.01) { p.x = p.x0; p.z = p.z0; p.moved = false; } }
   return began;
 }
 
 // at: x, y, z, size. pose: which way they face (sin, cos), look, cheer. lie: the rise of the ground to their right and behind them, their own place in time, how far over they lean.
 // Two shapes a corner, and the shader goes from one to the other; the head turns about the neck
+export const NO_BIKE = 0.3;   // m: whoever films has the bike lying further to the right than this, and nothing of their own; a size below zero leaves it out
 export function folkMaterial(U, neck) {
   const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), NECK = { value: new THREE.Vector4(...neck.flat()) };   // (not written into the shader: all of them share one program)
   m.onBeforeCompile = (sh) => {
@@ -101,18 +102,18 @@ export function folkMaterial(U, neck) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
       attribute vec3 cheer, cheerNormal, hue; attribute vec2 part; attribute vec4 at, pose; attribute vec4 lie; attribute vec3 kitA, kitB, kitC; uniform float crowdT; uniform vec4 neckA; uniform vec4 wetP; varying vec3 vHue;`)
       .replace('#include <beginnormal_vertex>', `
-        float hop = lie.w == 0.0 ? pose.w : 0.0, t = crowdT * 9.0 + lie.z * 6.28, up = pose.w - hop * (0.07 - 0.07 * sin(t * 1.7)); vec3 q = mix(position, cheer, up), objectNormal = normalize(mix(normal, cheerNormal, up) + vec3(0.0, 1e-4, 0.0));
+        float hop = lie.w == 0.0 ? pose.w : 0.0, t = crowdT * 9.0 + lie.z * 6.28, up = pose.w - hop * (0.07 - 0.07 * sin(t * 1.7)); vec3 q = at.w < 0.0 && position.x > ${NO_BIKE.toFixed(2)} ? vec3(0.0) : mix(position, cheer, up), objectNormal = normalize(mix(normal, cheerNormal, up) + vec3(0.0, 1e-4, 0.0));
         if (part.y > 0.5) { float c = cos(pose.z), s = sin(pose.z); mat2 r = mat2(c, -s, s, c); vec2 o = mix(neckA.xy, neckA.zw, up); q.xz = o + r * (q.xz - o); objectNormal.xz = r * objectNormal.xz; }
         q.y += 0.035 * hop * abs(sin(t * 0.8)) * step(0.35, q.y);
         q.y += lie.x * q.x + lie.y * q.z; q.x += lie.w * q.y;
         vHue = hue * (part.x < 0.5 ? vec3(1.0) : part.x < 1.5 ? kitA : part.x < 2.5 ? kitB : kitC);
         if (part.x < 0.5 && part.y < 0.5 && position.y < 0.95) { ${LEG_WARM('vHue')} }
         objectNormal = vec3(objectNormal.x * pose.y + objectNormal.z * pose.x, objectNormal.y, objectNormal.z * pose.y - objectNormal.x * pose.x);`)
-      .replace('#include <begin_vertex>', 'vec3 transformed = at.xyz + vec3(q.x * pose.y + q.z * pose.x, q.y, q.z * pose.y - q.x * pose.x) * at.w;');
+      .replace('#include <begin_vertex>', 'vec3 transformed = at.xyz + vec3(q.x * pose.y + q.z * pose.x, q.y, q.z * pose.y - q.x * pose.x) * abs(at.w);');
     lightOnce(sh, true); hazeOnce(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHue;').replace('#include <color_fragment>', 'diffuseColor.rgb = vHue;');
   };
-  m.customProgramCacheKey = () => 'dirtline-crowd4';
+  m.customProgramCacheKey = () => 'dirtline-crowd5';
   return m;
 }
 export const PER = { at: 4, pose: 4, lie: 4, kitA: 3, kitB: 3, kitC: 3 };
@@ -138,12 +139,15 @@ export const shapeOf = (pose, d, q) => pose === 'ride' ? RIDE : POSES.indexOf(po
 
 export class Crowd {
   constructor(scene, sun) {
+    this.more = [];
     this.scene = scene; this.q = null; this.on = true; this.meshes = []; this.T = { value: 0 }; this.calls = []; this.count = 0; this.plan = null; this.kits = CROWD.KITS.map((c) => new THREE.Color(c).toArray());
     this.U = { gSun: sun, gFar: { value: new THREE.Vector2(1, 1) }, uSee: { value: new THREE.Vector4() } }; this.reset();
   }
   // runs: src/runs.js listRoutes. Whenever they are listed anew
   meet(runs) { this.runs = runs; this.plan = null; }
-  reset() { this.plan = this.runs = null; this.world = null; this.near = []; this.cx = Infinity; this.calls.length = 0; this.count = 0; for (const m of this.meshes) if (m) m.visible = false; if (this.shade) this.shade.visible = false; }
+  // people who stand somewhere for a reason of their own (src/courseside.js); top: m they stand at, where that is not the ground
+  also(people) { if (people.length || this.more.length) { this.more = people; this.plan = null; } }
+  reset() { this.more = []; this.plan = this.runs = null; this.world = null; this.near = []; this.cx = Infinity; this.calls.length = 0; this.count = 0; for (const m of this.meshes) if (m) m.visible = false; if (this.shade) this.shade.visible = false; }
   setQuality(name) { const q = CROWD[name] && CROWD[name].R ? CROWD[name] : null; if (q === this.q) return; this.q = q; for (const m of this.meshes) if (m) this.drop(m); this.meshes = []; if (this.shade) this.drop(this.shade); this.shade = null; if (q) this.U.gFar.value.set(q.R, CROWD.FADE); }
   drop(m) { this.scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
   mesh(i) { let m = this.meshes[i]; if (!m) { m = this.meshes[i] = folkMesh(i >= CLOSE ? closeFolk(i - CLOSE) : folk[i], this.T, this.q.MAX + CROWD.PASSING, `crowd ${i === RIDE ? 'ride' : POSES[(i >= CLOSE ? i - CLOSE : i) % POSES.length]}`); this.scene.add(m); } return m; }
@@ -160,7 +164,7 @@ export class Crowd {
     if (!folk) { loadFolk(); return; }
     this.T.value = (this.T.value + dt) % 1000; const { R, MAX } = this.q;
     if (this.world !== world) { this.world = world; this.land = { ...landOf(world), trunk: (x, z, r) => world.trunkNear(x, z, r), road: (x, z) => !!world.roads.at(x, z) }; }
-    const folk0 = world.bases ? world.bases.folk : null; if (!this.plan || folk0 !== this.base) { this.base = folk0; this.plan = planCrowd(this.runs, world.featureList).concat(folk0 || []); this.near = []; this.cx = Infinity; }
+    const folk0 = world.bases ? world.bases.folk : null; if (!this.plan || folk0 !== this.base) { this.base = folk0; this.plan = planCrowd(this.runs, world.featureList).concat(folk0 || [], this.more); this.near = []; this.cx = Infinity; }
     if (!((at.x - this.cx) ** 2 + (at.z - this.cz) ** 2 < CROWD.STEP ** 2)) {
       this.cx = at.x; this.cz = at.z; const far = (R + CROWD.STEP) ** 2;
       this.near = this.plan.filter((p) => (p.x - at.x) ** 2 + (p.z - at.z) ** 2 < far);
@@ -170,7 +174,7 @@ export class Crowd {
     for (const p of this.near) {
       if (p.ok === false) continue;
       if (p.ok === undefined) { if (!asks) continue; asks--; const ok = roomFor(p, this.land, (x, z) => world.normal(x, z).y); if (ok === undefined) continue; p.ok = ok; if (!ok) continue; settle(p, this.land.ground); }
-      if (watch(p, riders, Math.min(dt, 0.1))) this.calls.push({ kind: 'cheer', x: p.x, y: world.ground(p.x, p.z) + 1.5, z: p.z, n: Math.floor(p.u * 97) });
+      if (watch(p, riders, Math.min(dt, 0.1))) this.calls.push({ kind: 'cheer', x: p.x, y: (p.top ?? world.ground(p.x, p.z)) + 1.5, z: p.z, n: Math.floor(p.u * 97) });
       const dx = p.x - ex, dz = p.z - ez, d = Math.hypot(dx, dz); if (d >= R || (view && !inView(dx, dz, 2.2, view))) continue; put.push([d, p]);
     }
     if (put.length > MAX) { put.sort((a, b) => a[0] - b[0]); put.length = MAX; }
@@ -179,13 +183,13 @@ export class Crowd {
     for (const [d, p] of put) {
       let k = shapeOf(p.pose, d, this.q); if (k >= CLOSE && !this.meshes[k] && !(read-- > 0 && closeFolk(k - CLOSE))) k -= CLOSE;   // (not here yet: as from further off)
       const G = this.mesh(k).geometry.attributes, i = n[k] = n[k] || 0; n[k]++;
-      if (p.y === undefined || (p.moved && !p.lean)) { const e = 0.9, g = (x, z) => world.drawnGround(x, z) ?? world.ground(x, z), c = Math.cos(p.yaw), s = Math.sin(p.yaw); p.y = g(p.x, p.z); p.right = clamp((g(p.x + c * e, p.z - s * e) - g(p.x - c * e, p.z + s * e)) / (2 * e), -0.6, 0.6); p.back = clamp((g(p.x + s * e, p.z + c * e) - g(p.x - s * e, p.z - c * e)) / (2 * e), -0.6, 0.6); }
+      if (p.top !== undefined) { p.y = p.top; p.right = p.back = 0; } else if (p.y === undefined || (p.moved && !p.lean)) { const e = 0.9, g = (x, z) => world.drawnGround(x, z) ?? world.ground(x, z), c = Math.cos(p.yaw), s = Math.sin(p.yaw); p.y = g(p.x, p.z); p.right = clamp((g(p.x + c * e, p.z - s * e) - g(p.x - c * e, p.z + s * e)) / (2 * e), -0.6, 0.6); p.back = clamp((g(p.x + s * e, p.z + c * e) - g(p.x - s * e, p.z - c * e)) / (2 * e), -0.6, 0.6); }
       const s = Math.sin(p.yaw), c = Math.cos(p.yaw), size = clamp((R - d) / CROWD.FADE, 0, 1) * (0.95 + 0.09 * p.u);
-      G.at.setXYZW(i, p.x, p.y, p.z, size); G.pose.setXYZW(i, s, c, p.look, p.cheer); G.lie.setXYZW(i, p.right, p.back, p.u, p.lean || 0);
+      G.at.setXYZW(i, p.x, p.y, p.z, p.top !== undefined ? -size : size); G.pose.setXYZW(i, s, c, p.look, p.cheer); G.lie.setXYZW(i, p.right, p.back, p.u, p.lean || 0);
       G.kitA.setXYZ(i, ...this.kits[p.kit[0]]); G.kitB.setXYZ(i, ...this.kits[p.kit[1]]); G.kitC.setXYZ(i, ...this.kits[p.kit[2]]);
       // the rise of the ground in the world's own x and z, for the shadow
       const gx = p.right * c + p.back * s, gz = -p.right * s + p.back * c, S = this.shadows().geometry.attributes;
-      for (const [r, b, w, h] of CROWD.SHADE[p.pose]) { const ox = r * c + b * s, oz = -r * s + b * c; S.spot.setXYZW(shades, p.x + ox * size, p.y + (gx * ox + gz * oz) * size, p.z + oz * size, w * size); S.tilt.setXYZW(shades, -gx, -gz, h * size, 0); shades++; }
+      for (const [r, b, w, h] of CROWD.SHADE[p.pose]) { if (p.top !== undefined && r) continue; const ox = r * c + b * s, oz = -r * s + b * c; S.spot.setXYZW(shades, p.x + ox * size, p.y + (gx * ox + gz * oz) * size, p.z + oz * size, w * size); S.tilt.setXYZW(shades, -gx, -gz, h * size, 0); shades++; }
     }
     const send = (g, names, count) => { g.instanceCount = count; for (const a of names) { const A = g.attributes[a]; A.clearUpdateRanges(); A.addUpdateRange(0, count * A.itemSize); A.needsUpdate = true; } };
     this.meshes.forEach((m, k) => { if (!m) return; m.visible = !!n[k]; if (n[k]) send(m.geometry, Object.keys(PER), n[k]); });

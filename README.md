@@ -86,7 +86,7 @@ it: who joins starts half a lap from the other, and whoever closes the gap has c
 
 ## Progress and gear
 
-Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 95 achievements across runs,
+Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 101 achievements across runs,
 trails, vertical, air, tricks, lifts, places, skill and riding together, and rider levels from XP. Achievements and
 levels unlock gear in the **Garage** (B): frames (incl. raw alloy, gold, chrome), jerseys, helmets and rims.
 Saved in this browser; shaped to sync to an account once sign-in lands.
@@ -126,6 +126,11 @@ tile in the Garage, or Calendar on a daily's result card) has today's daily, you
 light: the time is kept, but never counts for the streak or the leaderboard.
 Pure logic in `src/daily.js` and `src/dailyview.js` (`tests/daily.challenge.test.js`); the real game is driven in
 `tests/browser/daily.smoke.mjs` on a desktop and a Pixel 10.
+
+**The weekly cup**: one mountain a week for everybody (Monday 00:00 UTC to the next), three trails down it, and the lowest sum of your best times wins. Ride the
+stages in any order and as often as you like; the result card leads on to the next one, and the Daily panel has the table. Mountain, stages and light are worked
+out from the date, no mountain comes again within ten weeks, and each stage has a board of its own, so nothing new was needed on the server (`src/cup.js`,
+checked in `tests/cup.accuracy.test.js` and `tests/browser/cup.smoke.mjs`).
 
 ## Draw your own trail
 
@@ -207,7 +212,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/wayside.js` signposts with real names and walking times, bus stops, viewpoints with a panorama, picnic tables, troughs, trail boards and huts, where the map has them (only loaded when it has)
 - `src/railway.js` the railways of the map: bed, rails, sleepers, bridges, tunnel mouths, masts and wires, level crossings with lights, and the trains drawn on them (only loaded where there are any) · `src/trains.js` which train is where, by the clock alone, what it is made of in that country and the shape of every car (pure, tested)
 - `src/relay.js` a relay: teams, legs, handovers, the clock (pure, tested) · `src/relayride.js` its flags and the baton (only loaded when one is called)
-- `src/slalom.js` dual slalom: where a course fits on the slope, its gates, who went round them, times and totals (pure, tested) · `src/dash.js` a race to a spot: where to, the time, who was there first (pure, tested) · `src/dashride.js` its finish · `src/slopestyle.js` slopestyle: where a course goes, its jumps, the judges, the contest (pure, tested) · `src/slalomrun.js` what stands on the hill for it and the game's rider in the other course (only loaded when one is called)
+- `src/slalom.js` dual slalom: where a course fits on the slope, its gates, who went round them, times and totals (pure, tested) · `src/dash.js` a race to a spot: where to, the time, who was there first (pure, tested) · `src/dashride.js` its finish · `src/slopestyle.js` slopestyle: where a course goes, its jumps, the judges, the contest (pure, tested) · `src/courseside.js` its flags, boards, judges' stand and who watches · `src/slalomrun.js` what stands on the hill for it and the game's rider in the other course (only loaded when one is called)
 - `src/crewday.js` what everyone did while riding together, and who won what (pure, tested) · `src/daycard.js` the crew day card: a model of the mountain with everyone's lines on it (only loaded when asked for)
 - `src/crew.js` rooms, crews, rider state, group runs (pure, tested) · `src/together.js` other riders in the game · `src/net/` realtime transport + shared Supabase client
 - `src/globe.js` MapLibre globe picker · `src/spots.js` featured parks · `src/funmaps.js` made-up maps · `src/main.js` UI, input, camera, loop

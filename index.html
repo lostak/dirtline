@@ -276,6 +276,7 @@
 <link rel="modulepreload" href="src/slopestyle.js">
 <link rel="modulepreload" href="src/foxtail.js">
 <link rel="modulepreload" href="src/hideseek.js">
+<link rel="modulepreload" href="src/cup.js">
 <link rel="modulepreload" href="src/slalom.js">
 <link rel="modulepreload" href="src/dash.js">
 <link rel="modulepreload" href="src/relay.js">
@@ -878,6 +879,9 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
 /* Daily: the panel (today, streak and pace, last 14 days, calendar), the map card and the result card strip */
 #profBody .record .rdaily{cursor:pointer;font:inherit;color:inherit}#profBody .record .rdaily:hover{background:rgba(255,255,255,.1)}
 #profBody .record .rdaily{position:relative}#profBody .record .rgo{position:absolute;top:10px;right:12px;font-size:11.5px;font-weight:600;color:var(--acc2)}
+.daily.cup,.dtoday.cup{background:linear-gradient(135deg,rgba(92,170,255,.2),rgba(92,170,255,.05));border-color:rgba(92,170,255,.38)}.daily.cup small,.dtoday.cup>small{color:#8cc6ff}
+.cupst{list-style:none;margin:6px 0 2px;padding:0;display:grid;gap:3px;font-size:13.5px}.cupst li{display:flex;gap:9px;align-items:baseline;padding:4px 9px;border-radius:8px;background:rgba(255,255,255,.05);color:var(--dim)}.cupst li.in{color:var(--ink)}.cupst li.now{background:rgba(92,170,255,.2)}.cupst li.sum{background:none;font-weight:600;color:var(--ink)}.cupst small{width:10px;opacity:.7}.cupst span{flex:1;text-align:left;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cupst b{font:700 17px "Barlow Condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums}
+.cuplb{list-style:none;margin:0;padding:0;display:grid;gap:3px}.cuplb li{display:flex;align-items:center;gap:10px;padding:2px 9px;height:30px!important;min-height:0!important;border-radius:8px;background:rgba(255,255,255,.05);font-size:13.5px}.cuplb li.me{background:rgba(92,170,255,.2)}.cuplb .n{width:18px;color:var(--dim);font-weight:700}.cuplb .who{flex:1;text-align:left;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cuplb .t{font:700 16px "Barlow Condensed","Arial Narrow",sans-serif}.cuptab .lbh{margin:10px 0 6px;font-size:13.5px}.cuptab:empty,#cupTable:empty{display:none}
 .daily .drow{display:flex;gap:8px;flex-wrap:wrap}.daily .drow .btn{margin-top:4px}
 #dailyBody{display:grid;gap:10px;align-content:start;padding-top:4px}
 .dtoday,.dsel{display:grid;gap:4px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.04)}
@@ -1135,7 +1139,7 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
   <div id="mini" class="glass"><canvas id="miniC" width="340" height="340"></canvas></div>
   <div id="toast" class="glass hide"></div>
   <div id="result" class="glass hide"><div class="rk" id="resKind">Finished</div><h3 id="resTime">0:00.00</h3><div id="resSub" class="muted"></div><div id="resMedal"></div><div id="resParts"></div><div id="resCoach"></div><div id="resDaily"></div><div id="resGroup"></div><div id="resBoard"></div>
-    <div class="row"><button class="btn go hide" id="resNext"></button><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn hide" id="resRace">Race this trail</button><button class="btn" id="resReplay">Watch replay <kbd>V</kbd></button><button class="btn hide" id="resDailyCal">Calendar</button><button class="btn" id="resClose">Close</button></div></div>
+    <div class="row"><button class="btn go hide" id="resNext"></button><button class="btn go hide" id="resCup"></button><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn hide" id="resRace">Race this trail</button><button class="btn" id="resReplay">Watch replay <kbd>V</kbd></button><button class="btn hide" id="resDailyCal">Calendar</button><button class="btn" id="resClose">Close</button></div></div>
   <div id="count" class="hide"></div>
   <div id="peaks" aria-hidden="true"></div>
   <div id="tags"><div id="findZone"></div></div>
@@ -1230,7 +1234,7 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
   <div id="profHint" class="glass"></div>
 </aside>
 <aside id="dailyp" class="panel glass hide" aria-label="Daily">
-  <header><h2>Daily</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
+  <header><h2>Daily and cup</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
   <div class="body" id="dailyBody"></div>
 </aside>
 <aside id="settings" class="panel glass hide">
