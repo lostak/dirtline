@@ -53,5 +53,5 @@ test('a private crew hears it, the public mountain does not, and nobody can fill
 
 test('in the game: a button on the phone and a key, never in a race, and a run is only given up for it after a crash', () => {
   const m = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), h = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(m, /againOffer = \(\) => \{[^\n]*!racing\(\) && \(o\.fell \|\| idle\(r\)\)/); assert.match(m, /const idle = \(r\) => !r \|\| r\.state === 'done' \|\| r\.state === 'gate';/); assert.match(m, /\$\('againGo'\)\.onclick = \(\) => goAgain\(\)/); assert.match(m, /e\.code === 'KeyZ'\) goAgain\(\)/); assert.match(h, /body\.touch #again\{bottom/);
+  assert.match(m, /againOffer = \(\) => \{[^\n]*!racing\(\) && \(o\.fell \|\| idle\(r\)\)/); assert.match(m, /const idle = \(r\) => !r \|\| r\.state === 'done' \|\| r\.state === 'gate';/); assert.match(m, /\$\('againGo'\)\.onclick = \(\) => goAgain\(\)/); assert.match(m, /\bcode === 'KeyZ'\) goAgain\(\)/); assert.match(h, /body\.touch #again\{bottom/);
 });

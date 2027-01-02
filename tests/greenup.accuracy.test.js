@@ -8,8 +8,8 @@ import { coverOf } from '../src/groundcover.js';
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }, lum = ([r, g, b]) => 0.299 * r + 0.587 * g + 0.114 * b;
 const turned = (h, k = 0.85) => [...greenUp(new Uint8ClampedArray([...rgb(h), 255]), k)].slice(0, 3);
 
-test('the parks of rainy countries have it, those of dry ones and the high mountains with summer photos do not', () => {
-  const green = new Set(['killington', 'thunder', 'kingdom', 'mtstanne', 'snowshoe', 'pisgah', 'fortwilliam', 'bpw', 'winterberg', 'rotorua', 'derby', 'bromont', 'highland', 'glentress', 'mountaincreek', 'dyfi', 'nelsonnz']), all = readdirSync(new URL('../data/trails/', import.meta.url)).filter((f) => f.endsWith('.json')); let n = 0;
+test('the parks of rainy countries have it, and the mountains whose photo was taken in autumn; the dry ones and those with a summer photo do not', () => {
+  const green = new Set(['killington', 'thunder', 'kingdom', 'mtstanne', 'snowshoe', 'pisgah', 'fortwilliam', 'bpw', 'winterberg', 'rotorua', 'derby', 'bromont', 'highland', 'glentress', 'mountaincreek', 'dyfi', 'nelsonnz', 'serfaus', 'soelden', 'schladming', 'fujimi', 'crestedbutte', 'trestle', 'keystone', 'angelfire']), all = readdirSync(new URL('../data/trails/', import.meta.url)).filter((f) => f.endsWith('.json')); let n = 0;
   for (const f of all) { const p = JSON.parse(readFileSync(new URL('../data/trails/' + f, import.meta.url))); if (!Number.isFinite(p.lat)) continue; const id = f.slice(0, -5), k = greenAt(p.lat, p.lon); assert.equal(k > 0, green.has(id), `${id} ${k}`); if (k) n++; } assert.equal(n, green.size);
   for (const [, , , , k] of GREENUP.BOXES) assert.ok(k >= 0.4 && k <= 0.9);
 });

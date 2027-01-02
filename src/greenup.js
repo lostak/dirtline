@@ -11,6 +11,13 @@ export const GREENUP = {
     [50, 55, 5.5, 13.5, 0.8],            // Germany's uplands, Denmark
     [-41.8, -34, 172, 179, 0.8],         // New Zealand's North Island
     [-41.9, -40.5, 144.5, 148.6, 0.55],  // the north of Tasmania
+    [46.75, 47.2, 10.1, 11.3, 0.7],      // the west of Tyrol: its high pastures were photographed in September
+    [47.25, 47.5, 13.4, 14.1, 0.7],      // ... and those round Schladming
+    [35.6, 37, 137.3, 139, 0.75],        // the mountains of Nagano, in October
+    [38.82, 38.98, -107.1, -106.85, 0.75], // Crested Butte, in October: in July it is the wildflower capital of Colorado
+    [39.8, 39.95, -105.86, -105.7, 0.6],  // Winter Park, as the snow went
+    [39.5, 39.64, -106.05, -105.86, 0.5], // Keystone
+    [36.3, 36.45, -105.35, -105.2, 0.45], // Angel Fire: greened by the rains of July
   ],
   HUE: [0.965, 1.062, 0.72],             // of its own brightness (sRGB bytes): a meadow in June
   GREEN: [0.99, 1.05],                   // green / the larger of red and blue: brown up to the first, grass already from the second

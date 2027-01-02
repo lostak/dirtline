@@ -12,9 +12,16 @@ const F = {
   billybutton: ['#f0c420', 0.3, 'globe'], snowdaisy: ['#fbfaf4', 0.22, 'daisy'], triggerplant: ['#d8619c', 0.4, 'spike'], bluebell: ['#6f86dc', 0.24, 'cup'], strawflower: ['#f0b428', 0.28, 'daisy', 1],
   russell: ['#8a5cc8', 0.6, 'spike'], russellpink: ['#dd7fb0', 0.58, 'spike'], mountaindaisy: ['#fbfaf3', 0.26, 'daisy'], hawkweed: ['#efc02c', 0.24, 'daisy', 1],
   globemallow: ['#e8743a', 0.4, 'cup'], marigold: ['#f4c622', 0.3, 'daisy', 1], penstemon: ['#cf4a5e', 0.42, 'spike'], rabbitbrush: ['#dcb42a', 0.4, 'brush', 1],
+  mulesears: ['#f5c322', 0.5, 'daisy'], goldpoppy: ['#f28a1c', 0.28, 'cup'], monkeyflower: ['#ea9a48', 0.45, 'cup'], buckwheat: ['#efe2d2', 0.4, 'globe', 1], watsonia: ['#e77a9a', 0.7, 'spike'], capedaisy: ['#f49a2c', 0.24, 'daisy'], sugarbush: ['#d9688a', 0.55, 'globe', 1],
+  daylily: ['#f2b32a', 0.5, 'cup'], burnet: ['#8e2f48', 0.5, 'globe', 1],
 };
 // much: how many of the meadow cells are in flower, against src/grass.js FLOWERS.SHARE (the Rockies'). The first box a place lies in counts: [S, N, W, E]
 export const FLORA = {
+  // (mule's ears by the hillside, and lupine and paintbrush between them: there is no meadow like it)
+  butte: { of: ['mulesears', 'lupine', 'mulesears', 'paintbrush', 'columbine', 'fleabane'], late: ['aster', 'goldenrod'], much: 2.8, box: [38.6, 39.3, -107.4, -106.7] },
+  chaparral: { of: ['goldpoppy', 'monkeyflower', 'lupine', 'buckwheat'], late: ['buckwheat'], much: 0.8, box: [32.3, 36, -121.6, -116.7] },
+  cape: { of: ['watsonia', 'capedaisy', 'sugarbush', 'everlasting'], late: ['sugarbush', 'everlasting'], much: 1, box: [-35, -32, 17.5, 21] },
+  japan: { of: ['daylily', 'bellflower', 'fireweed', 'burnet', 'oxeye'], late: ['burnet', 'scabious'], much: 1.4, box: [33, 46, 129, 146] },
   rockies: { of: ['lupine', 'arnica', 'paintbrush', 'fleabane', 'fireweed'], late: ['aster', 'goldenrod'], much: 1 },
   coast: { of: ['fireweed', 'oxeye', 'lupine', 'paintbrush', 'everlasting'], late: ['everlasting', 'aster'], much: 1, box: [41, 56, -130, -120.5] },
   desert: { of: ['globemallow', 'marigold', 'penstemon', 'paintbrush'], late: ['rabbitbrush', 'marigold'], much: 1, box: [33, 39.5, -114, -108.6] },

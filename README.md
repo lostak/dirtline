@@ -33,6 +33,12 @@ A game controller works too, and with *Rumble* on *Trail* you feel the ground th
 chatters in the brake trigger (where the controller has a motor there), and in the air it goes quiet. A phone ticks at the hard roots. *Landings* keeps to landings
 and crashes (`src/pad.js`, checked in `tests/pad.test.js` and `tests/browser/pad.smoke.mjs`).
 
+**Your controls your way** (Settings, Controls): *Your keys* gives anything you do another key. Press the button, then the key; what that key did changes places with it, so nothing is
+left without one, and a key the browser or Windows keeps for itself is refused with the reason. Every tip, title and list then names your key, and calls it what your keyboard
+has printed on it: a French one reads Z Q S D where an English one reads W A S D. *Steering* is calm, normal or quick: how fast the bars come round, never how far. On a phone the
+*Steering pad* goes under the thumb you like, and the buttons under the other (`src/ownkeys.js`, `src/keypanel.js`, checked in `tests/ownkeys.accuracy.test.js` and
+`tests/browser/keys.smoke.mjs`).
+
 Landing angle matters: match the slope you land on. Trail assist (on by default) helps hold the line on trails;
 auto-level in the air can be turned off for full control. Trees are solid.
 
