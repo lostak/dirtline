@@ -76,7 +76,7 @@ export const FEATURED = [
   { id: 'oakridge', name: 'Oakridge', place: 'Oregon', lat: 43.7550, lon: -122.4600, kind: 'trails', added: '2027-01-11', blurb: 'The Alpine Trail: miles of ribbon through old Douglas firs.' },
   { id: 'laguna', name: 'Laguna Coast', place: 'California', lat: 33.5800, lon: -117.7700, kind: 'trails', added: '2027-01-11', blurb: 'Steep ridges down to the Pacific, in sage scrub and sandstone.' },
   { id: 'tignes', name: "Tignes & Val d'Isère", place: 'Savoie, France', lat: 45.4650, lon: 6.9150, kind: 'park', added: '2027-01-11', blurb: 'High, treeless and wide open: free lifts and long downhill tracks round the lake.' },
-  { id: 'christchurch', name: 'Port Hills', place: 'Christchurch, New Zealand', lat: -43.6000, lon: 172.6600, kind: 'trails', added: '2027-01-11', blurb: "Tussock and lava rock on a crater's rim, with the city on one side and the harbour on the other." },
+  { id: 'christchurch', name: 'Port Hills', place: 'Christchurch, New Zealand', lat: -43.6000, lon: 172.6600, kind: 'trails', added: '2027-01-11', blurb: "Tussock and lava rock on a crater's rim, between the city and the harbour." },
   { id: 'nelsonnz', name: 'Nelson (Codgers & Coppermine)', place: 'New Zealand', lat: -41.3000, lon: 173.3000, kind: 'trails', added: '2027-01-11', blurb: 'Coppermine ridge, beech forest and steep clay above Tasman Bay.' },
   { id: 'stellenbosch', name: 'Jonkershoek', place: 'Stellenbosch, South Africa', lat: -33.9650, lon: 18.9350, kind: 'trails', added: '2027-01-11', blurb: 'Sandstone peaks, fynbos and pine contours above the vineyards.' },
 ];
