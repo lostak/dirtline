@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CROWD, planCrowd, settle, roomFor, watch, neckOf, folkMaterial, PER, Crowd, shapeOf } from '../src/crowd.js';
+import { CROWD, planCrowd, settle, roomFor, watch, neckOf, folkMaterial, PER, Crowd, NO_BIKE, shapeOf } from '../src/crowd.js';
 import { bakeFolk, bakeClose } from '../scripts/bake-folk.mjs';
 import { POSES, RIDE, CLOSE, STRIDE, MM, packFolk, unpackFolk } from '../src/folk.js';
 import { CALL, callGain } from '../src/sound.js';
@@ -102,6 +102,14 @@ test('somebody riding past: one light shape, upright and crouched, wheels on the
   assert.ok(top < hi[1] - 0.05, 'lower when crouched'); near(Math.max(...wheels) - Math.min(...wheels), 1.18 + 0.5, 0.1, 'both wheels, a wheelbase apart');
 });
 
+test('on the judges\' stand without a bike: what lies to the right of whoever films is the bike, whole, and nothing of their own', () => {
+  for (const [name, file] of [['plain', 'folk'], ['near', 'folk-close']]) {
+    const b = readFileSync(new URL(`../data/${file}.bin`, import.meta.url)), F = unpackFolk(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); for (const k of name === 'plain' ? [1, 1 + POSES.length] : [1]) {
+      const g = F[k], right = (i) => g.position[i * 3] > NO_BIKE; for (let t = 0; t < g.index.length; t += 3) assert.ok(right(g.index[t]) === right(g.index[t + 1]) && right(g.index[t]) === right(g.index[t + 2]), 'no face torn in two');
+      let high = 0, own = 0; for (let i = 0; i < g.n; i++) { if (right(i)) { high = Math.max(high, g.position[i * 3 + 1]); assert.equal(g.part[i * 4 + 1], 0, 'no part of a head'); } else own = Math.max(own, g.position[i * 3 + 1]); } assert.ok(high < 1.1 && own > 1.6, `${high.toFixed(2)} ${own.toFixed(2)}`);
+    }
+  }
+});
 test('the file: what is packed comes out again', () => {
   const v = { p: [0.5, 1.25, -0.75], q: [1, 2, -1], n: [0, 1, 0], m: [0, 0, -1], c: [0.25, 1, 2], tint: 2, head: 1 }, o = { ...v, tint: 0, head: 0, p: [0, 0, 0] }, b = packFolk([{ verts: [v, o, o], idx: [0, 1, 2] }, { verts: [o], idx: [0, 0, 0] }]), [g, h] = unpackFolk(b.buffer);
   assert.equal(b.length, 4 + 8 + 3 * STRIDE + 8 + 8 + STRIDE + 8); v.p.forEach((x, i) => near(g.position[i], x, MM)); v.q.forEach((x, i) => near(g.cheer[i], x, MM)); v.c.forEach((x, i) => near(g.color[i], x, 0.03)); assert.deepEqual([...g.normal.slice(0, 3), ...g.cheerNormal.slice(0, 3)], [0, 127, 0, 0, 0, -127]); assert.deepEqual([...g.part.slice(0, 2), ...g.index], [2, 1, 0, 1, 2]); assert.equal(h.n, 1);

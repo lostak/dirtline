@@ -2,6 +2,7 @@
 // doesn't matter which pin or link you came in from); a crew is a private room behind a 6-letter
 // invite code. Riders send where they are as lat/lon + altitude, so two riders whose games were
 // started from different points still line up. Pure module: no DOM, no three.js.
+import { Evening } from './gamenight.js';
 import { MeshTransport, linkTone, linkLabel } from './net/mesh.js';
 import { BIKE, Game, cleanGame } from './bikegame.js';
 import { Jam, cleanJam, canJoinJam } from './jam.js';
@@ -289,6 +290,7 @@ export class Crew {
     this.lastSend = 0; this.lastMoved = 0; this.joining = null;
     this.status = 'off';             // off | joining | live | reconnecting
     this.downSince = 0; this.away = false; this.lastState = null; this.hops = 0; this.known = new Set(); this.knownUntil = 0; this.asked = new Map(); this.linkKept = new Set();
+    this.evening = new Evening(this);
     this.later = opts.later || ((fn, ms) => setTimeout(fn, ms));
     this.ears = new Map();           // room → listen-only transport for a neighbouring public cell
     this.lists = new Map();          // transport → its latest presence list (main + ears, merged in syncPeers)
@@ -434,7 +436,7 @@ export class Crew {
     this.t = null; this.room = null; this.status = 'off';
     if (this.peers.size) { this.known = new Set(this.peers.keys()); this.knownUntil = this.clock() + 15000; this.peers.clear(); this.onChange('peers'); }
   }
-  leave() { this.quitBike(); this.tricks.clear(); this.endDay(); this.leaveRoom(); this.cell = null; this.group = null; }
+  leave() { this.evening.quit(); this.quitBike(); this.tricks.clear(); this.endDay(); this.leaveRoom(); this.cell = null; this.group = null; }
   // who we are, for a rider whose presence list hasn't got us (see 'who')
   card() { const m = this.me; return { name: m.name, frame: m.frame, jersey: m.jersey, helmet: m.helmet, rims: m.rims, you: m.you, bike: m.bike }; }
   ask(id) {
@@ -595,6 +597,8 @@ export class Crew {
       if (p && (p.named || !p.unlisted) && this.together(p)) this.day.hear(this.clock(), p, m);
     } else if (m.type === 'bike' || m.type === 'jam' || m.type === 'fox' || m.type === 'hide' || m.type === 'slalom' || m.type === 'dash' || m.type === 'relay' || m.type === 'show') {
       this.hearBike(m, from, p);
+    } else if (m.type === 'night') {         // a game night (src/gamenight.js)
+      this.evening.hear(m, from, p);
     } else if (m.type === 'vc') {            // voice (src/net/voice.js): private crews only
       if (this.crew) this.onChange('voice', { from, m });
     } else if (m.type === 'react') {
