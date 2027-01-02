@@ -107,9 +107,11 @@ export const GRAIN_MAP = `
 `;
 // ... and from farther off it is the olive of the brush itself, without the blue of the air in the photo: gone over the last of GONE m
 export const BRUSH_FAR = `
+  float brushOn = 0.0;   // (how much of it is brush: under snow it stands out of it, src/winter.js)
   if (brushK > 0.0 && camD > ${COVER.NEAR[0].toFixed(1)}) {
     vec3 pc = diffuseColor.rgb; float lumC = dot(pc, vec3(0.3, 0.59, 0.11));
-    float under = ${BRUSH_GLSL} * ${UNDERBRUSH.FAR_K.toFixed(2)} * (1.0 - smoothstep(${UNDERBRUSH.GONE.map((v) => v.toFixed(1)).join(', ')}, camD));
+    brushOn = ${BRUSH_GLSL};
+    float under = brushOn * ${UNDERBRUSH.FAR_K.toFixed(2)} * (1.0 - smoothstep(${UNDERBRUSH.GONE.map((v) => v.toFixed(1)).join(', ')}, camD));
     diffuseColor.rgb = mix(pc, lumC * ${c3(UNDERBRUSH.FAR)}, under);
   }
 `;

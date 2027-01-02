@@ -26,12 +26,12 @@ export const makeOf = (id = '') => (/054c|sony|dualsense|dualshock|playstation/i
 export class PadMenu {
   // h: { open(): something lies over the ride, or there is none; riding(): on the bike with nothing over it; replay(): one is on; key(id, hold): press the key for that; back(): what Esc does;
   //      panel(name): open it; now(): which of MENU.MAIN is open; home(): the element to start in; map(): { pan(px, py), zoom(k), tap(), x, y } or null; card(): the result card, or null; look(dx, dy); used(make): a controller is what you hold }
-  constructor(h, doc = globalThis.document) { this.h = h; this.doc = doc; this.was = []; this.at = null; this.last = null; this.card = false; this.hush = false; this.t = 0; this.way = null; this.next = 0; this.held = 0; }
+  constructor(h, doc = globalThis.document) { this.h = h; this.doc = doc; this.was = []; this.at = null; this.last = null; this.card = false; this.hush = false; this.t = 0; this.way = null; this.next = 0; this.held = 0; this.c = 0; }   // c: the time by which a held button steps on: a picture that took long counts for 50 ms, or one press would be two steps
   get active() { return this.h.open() || this.card; }
   down(i, gp) { const v = on(gp.buttons[i]), f = v && !this.was[i]; this.was[i] = v; return f; }
   // Once a frame. -> true while the sticks and buttons are the menu's and not the bike's
   tick(gp, now) {
-    const dt = Math.min(0.05, Math.max(0, (now - this.t) / 1000)); this.t = now; if (!gp) { this.hush = false; return false; }
+    const dt = Math.min(0.05, Math.max(0, (now - this.t) / 1000)); this.t = now; now = this.c += dt * 1000; if (!gp) { this.hush = false; return false; }
     const any = gp.buttons.some(on) || gp.axes.some((v) => Math.abs(v) > 0.4); if (any) this.h.used(makeOf(gp.id));
     const p = {}; for (const [k, i] of Object.entries(BTN)) p[k] = this.down(i, gp);
     if (this.card && !this.h.card()) this.card = false;

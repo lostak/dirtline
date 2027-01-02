@@ -11,6 +11,7 @@ export const SNOW = {
   // what lies on the tread itself: snow trodden hard by tyres and boots, grey-brown with the soil they carry into it. Without it the trail was a strip of tar in a
   // white field. SHARE: how much of it on the wheels' line .. beside it; AT: from which share of its noise it lies .. covers; TINT: linear; LEAST: how much soil shows through it at its thickest
   TROD: { TINT: [0.56, 0.53, 0.5], SHARE: [0.46, 1], AT: [0.22, 0.66], LEAST: 0.12 },
+  BRUSH: { OPEN: 0.62, FAR: [150, 480] },   // evergreen brush where its shrubs are drawn no more (src/scrub.js): share of the snow not seen there, m off
   WOODS: 0.3,                            // less of it on the ground under thick crowns
   TREES: [0.035, 0.085],                 // a photo this dark, far away, is forest: it shows through
   FOREST: { FROM: [0.16, 0.42], FAR: [60, 260], OPEN: 0.72, GREY: 0.7, BEHIND: [0.36, 0.37, 0.39], HUE: [1.03, 1, 0.95] },   // the same by its colour (src/decode.js canopy): from what a dot of the photo is woods .. surely; m off; share of the snow that is not seen there: between the trunks it lies in their shade; how much of the leaves' green is gone, and what twigs and bark are instead; BEHIND: what shows through a bare crown far off, snow and other twigs
@@ -69,7 +70,8 @@ export const SNOW_GROUND = `
         if (wetP.w > 0.0) {
           float snowT = (1.0 - smoothstep(${f(SNOW.TREES[0])}, ${f(SNOW.TREES[1])}, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)))) * smoothstep(60.0, 260.0, camD), snowF = snowW * smoothstep(${f(SNOW.FOREST.FAR[0])}, ${f(SNOW.FOREST.FAR[1])}, camD);
           diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * ${v3(SNOW.FOREST.HUE)}, snowF * ${f(SNOW.FOREST.GREY)} * (1.0 - uEver));
-          float snowK = wetP.w * smoothstep(${f(SNOW.STEEP[0])}, ${f(SNOW.STEEP[1])}, wn.y + (dn - 0.5) * 0.3) * (1.0 - max(0.72 * snowT, ${f(SNOW.FOREST.OPEN)} * snowF)) * (1.0 - ${f(SNOW.WOODS)} * duffK * smoothstep(0.4, 0.6, dn));
+          float snowK = wetP.w * smoothstep(${f(SNOW.STEEP[0])}, ${f(SNOW.STEEP[1])}, wn.y + (dn - 0.5) * 0.3) * (1.0 - max(0.72 * snowT, ${f(SNOW.FOREST.OPEN)} * snowF)) * (1.0 - ${f(SNOW.WOODS)} * duffK * smoothstep(0.4, 0.6, dn))
+            * (1.0 - ${f(SNOW.BRUSH.OPEN)} * brushOn * smoothstep(${f(SNOW.BRUSH.FAR[0])}, ${f(SNOW.BRUSH.FAR[1])}, camD) * mix(0.55, 1.0, smoothstep(0.38, 0.6, dn)));
           // (what lies under it still shows a little: hollows, stones and tussocks, or a far hillside is a blank sheet)
           float under = clamp(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * 5.0, 0.0, 1.0);
           // (close by not: blades and needles showed as scratches in it. There it has crumbs of its own, the earth's: sw, src/groundcover.js)
