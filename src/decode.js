@@ -66,6 +66,22 @@ export function canopy(r, g, b) {
   return Math.max(0, Math.min(1, dark * 0.9 + green * 1.5));
 }
 
+// In woods the map knows, more of the photo is trees than canopy can tell by its colour alone: crowns in a low sun are olive and bright, and the
+// shade between them is black. Squamish, photographed in April, rode like a garden with a tree here and there: seven in ten metres of its trails
+// had less than 0.4 of the cover they have. Only what is neither of these, a meadow, rock, a road or a ski run, is a gap then. markCrowns notes
+// it in the photo's alpha (as src/fields.js does for open ground), and everything that reads the photo for trees goes by that.
+export const TREE = 2;
+export const CROWNS = { DARK: 50, LIGHT: 112, GREEN: 0.96, BLUE: 1.1, TINGE: 0.02, LIKELY: 0.6 };   // lum: shade between crowns; the brightest crown; green over red, blue over green, colour it must have (asphalt has none); how sure such a pixel is a tree
+// sunny: no such crowns are looked for in open pine country (src/woods.js PINES: Bend), where what is olive between the trees is brush on dry ground
+export const crownIn = (r, g, b, sunny = true) => { const l = 0.299 * r + 0.587 * g + 0.114 * b; return l < CROWNS.DARK || (sunny && l < CROWNS.LIGHT && g > r * CROWNS.GREEN && b < g * CROWNS.BLUE && g - (r + b) / 2 > l * CROWNS.TINGE); };
+// wood: G x G bytes, 1 = woods on the map (src/woods.js woodMask), or null. -> how many pixels it noted
+export function markCrowns(px, N, wood, sunny = true) {
+  if (!wood) return 0; const G = Math.round(Math.sqrt(wood.length)), at = new Uint16Array(N); let n = 0; for (let i = 0; i < N; i++) at[i] = Math.floor(i * G / N);
+  for (let y = 0, k = 0; y < N; y++) { const row = at[y] * G; for (let x = 0; x < N; x++, k += 4) if (wood[row + at[x]] && px[k + 3] !== OPEN && crownIn(px[k], px[k + 1], px[k + 2], sunny)) { px[k + 3] = TREE; n++; } }
+  return n;
+}
+const isTree = (px, k) => px[k + 3] !== OPEN && (px[k + 3] === TREE || canopy(px[k], px[k + 1], px[k + 2]) > 0.35);
+
 // Woods on a slope that lies in its own shade are nearly black in some photos: too dark to tell a tree by its colour
 // (canopy), so half the trees of Queenstown's shaded side were missing. There a pixel goes by the ones round it that can
 // be told: where most of those are trees it gets the darkest green that still reads as one. Changes px; -> how many.
@@ -118,7 +134,7 @@ export function findTrees(rgba, w, h, spacingPx, max, seed = 1) {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const k = ((py + dy) * w + px + dx) * 4; r += rgba[k]; g += rgba[k + 1]; b += rgba[k + 2];
       }
-      const c = rgba[(py * w + px) * 4 + 3] === OPEN ? 0 : canopy(r / 9, g / 9, b / 9);
+      const note = rgba[(py * w + px) * 4 + 3], c = note === OPEN ? 0 : Math.max(note === TREE ? CROWNS.LIKELY : 0, canopy(r / 9, g / 9, b / 9));
       if (c > 0.35 && rnd() < c) out.push(px / w, py / h, 0.75 + rnd() * 0.6);
     }
   }
@@ -138,7 +154,7 @@ export function groundTint(rgba, w, h, step = 4) {
   for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) {
     const k = (y * w + x) * 4, R = rgba[k], G = rgba[k + 1], B = rgba[k + 2];
     all++;
-    if (rgba[k + 3] !== OPEN && canopy(R, G, B) > 0.35) continue;
+    if (isTree(rgba, k)) continue;
     r += R; g += G; b += B; n++;
   }
   return n > all * 0.08 ? [Math.round(r / n), Math.round(g / n), Math.round(b / n)] : null;
@@ -160,7 +176,7 @@ export function canopyGrid(rgba, w, h, G = 256) {
     for (let b = 0; b < 3; b++) for (let a = 0; a < 3; a++) {
       const px = Math.min(w - 1, Math.floor((i + (a + 0.5) / 3) * sx)), py = Math.min(h - 1, Math.floor((j + (b + 0.5) / 3) * sy));
       const k = (py * w + px) * 4;
-      s += rgba[k + 3] !== OPEN && canopy(rgba[k], rgba[k + 1], rgba[k + 2]) > 0.35 ? 1 : 0;
+      s += isTree(rgba, k) ? 1 : 0;
     }
     out[j * G + i] = Math.round((s / 9) * 255);
   }
@@ -177,7 +193,7 @@ export function coverGrid(rgba, w, h, G = COVER_G) {
     let r = 0, g = 0, b = 0, n = 0, R = 0, V = 0, B = 0;
     for (let q = 0; q < 3; q++) for (let p = 0; p < 3; p++) {
       const k = (Math.min(h - 1, Math.floor((j + (q + 0.5) / 3) * sy)) * w + Math.min(w - 1, Math.floor((i + (p + 0.5) / 3) * sx))) * 4;
-      if (rgba[k + 3] !== OPEN && canopy(rgba[k], rgba[k + 1], rgba[k + 2]) > 0.35) { R += rgba[k]; V += rgba[k + 1]; B += rgba[k + 2]; continue; }
+      if (isTree(rgba, k)) { R += rgba[k]; V += rgba[k + 1]; B += rgba[k + 2]; continue; }
       r += rgba[k]; g += rgba[k + 1]; b += rgba[k + 2]; n++;
     }
     const o = (j * G + i) * 3; const t = tint || [R / 9, V / 9, B / 9]; out[o] = n ? r / n : t[0]; out[o + 1] = n ? g / n : t[1]; out[o + 2] = n ? b / n : t[2];

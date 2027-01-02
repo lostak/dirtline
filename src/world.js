@@ -23,7 +23,7 @@ import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout, again, bytesOf } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
-import { kinAt, birchAt, aspenShare, fernsAt, fernShare, sageShare, mossAt, moorAt, bloomsAt, setBlooms } from './kin.js';
+import { kinAt, birchAt, aspenShare, fernsAt, lushAt, fernShare, sageShare, mossAt, moorAt, bloomsAt, setBlooms } from './kin.js';
 import { leafLight, hazeOnce } from './leaflight.js';
 import { creekMaterial, CREEK, fordFade } from './creek.js';
 import { BASIN, digTile } from './basin.js';
@@ -606,6 +606,7 @@ export class World {
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.center = null; this.disposed = false; SOIL_U.value.fill(1); earthHue(0, EARTH_U.value); STONE_MAP.value = rockTexture(); unseen([]);
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
+    const dryPines = frame && pinesAt(frame.lat0, frame.lon0, 0); this.openWoods = !!dryPines && dryPines.broad < 0.2;   // (by the map alone: the photos are asked for before the ground is here)
     this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; MOOR_U.value.set(frame && !this.fun ? moorAt(frame.lat0, frame.lon0) : [1, 1, 1, 0]); EVER_U.value = frame && leavesStay(frame.lat0, frame.lon0) ? 1 : 0; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; this.fall = frame ? seasonFall(season, frame.lat0, frame.lon0) : null; setFall(this.fall); this.flora = frame ? floraAt(frame.lat0, frame.lon0, !!this.fall) : null; setBlooms(frame && !this.fall && season !== 'winter' ? bloomsAt(frame.lat0, frame.lon0) : []);
     this.taken = { value: new THREE.Vector3() }; this.treeMat = treeMaterial(null, !!quality.post && quality.samples !== 0, quality.forest ? this.taken : null);
     this.ribbonMat = trailMaterial();
@@ -663,7 +664,7 @@ export class World {
     if (this.rocks) this.rocks.known = (x, z) => this.canopyAt(x, z) !== undefined || !!(this.tileOver(x, z) || {}).imgNone;
     // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
     loadClimate();                       // asked for before the first tile arrives; loadWater replants if it came late
-    this.ferny = !!frame && fernsAt(frame.lat0, frame.lon0); this.sagy = !!frame && !this.fun && sageShare(frame.lat0, frame.lon0, 0) > 0;
+    this.ferny = !!frame && fernsAt(frame.lat0, frame.lon0); this.lush = !!frame && lushAt(frame.lat0, frame.lon0); this.sagy = !!frame && !this.fun && sageShare(frame.lat0, frame.lon0, 0) > 0;
     this.forest = quality.forest ? new Forest(this.root, {
       dryAt: (x, z) => this.dryAt(x, z), leafyAt: (x, z, y) => this.leafyAt(x, z, y), tint: this.woods && this.woods.tint, mossy: frame ? mossAt(frame.lat0, frame.lon0) : undefined,
       grove: (x, z) => !!this.groves && this.groves.on(x, z), olives: (...box) => { if (this.groves) this.groves.trees(...box); }, inWall: (...a) => this.inWall(...a),
@@ -1536,7 +1537,7 @@ export class World {
     const mpp = (2 * Math.PI * 6378137 * Math.cos(this.frame.lat0 * Math.PI / 180)) / (256 * 2 ** zi);
     t.imgPending = true;
     this.loader.request({
-      kind: 'image', ...job, woods: this.woodsJob(Z), priority: 15 + t.ring * 10, prio: () => 15 + t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t,
+      kind: 'image', ...job, woods: this.woodsJob(Z), wood: this.openWoods ? 'pines' : true, priority: 15 + t.ring * 10, prio: () => 15 + t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t,
       trees: wantTrees ? { spacing: Math.max(2, this.q.treeSpacing / mpp), max: this.q.treeMax, seed: hashStr(t.key) } : null,
       spires: this.q.spires && (spireN > (t.spireN || 0) || t.imgBare > 0) && !(t.spires && t.ring > 1) ? { n: spireN, seed: hashStr(t.key) + 7 } : null,
     }).then((r) => {

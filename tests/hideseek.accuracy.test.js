@@ -22,7 +22,7 @@ test('ten metres up a bank is not near, two are: and a seeker on the ground find
 });
 test('"Ride to" finds nobody for five seconds, and ends your hiding; a reset beside the trail does not', () => {
   let g = on(['a', 'b']); g.see(A, at({ a: R(0), b: R(150) })); g.see(A + 100, at({ a: R(149, { hops: 1 }), b: R(150) })); assert.equal(g.p.get('b'), 0); g.see(A + 4900, at({ a: R(149, { hops: 1 }), b: R(150) })); assert.equal(g.p.get('b'), 0); g.see(A + 5200, at({ a: R(149, { hops: 1 }), b: R(150) })); assert.ok(g.p.get('b') > 0);
-  g = on(['a', 'b', 'c']); g.see(A, at({ a: R(0), b: R(50), c: R(60) })); g.see(A + 100, at({ a: R(0), b: R(70, { hops: 1 }), c: R(150, { hops: 1 }) })); assert.equal(g.p.get('b'), 0, '20 m'); assert.ok(g.p.get('c') > 0, '90 m'); assert.equal(g.by.get('c'), undefined, 'nobody found her');
+  g = on(['a', 'b', 'c']); g.see(A, at({ a: R(0), b: R(50), c: R(250) })); g.see(A + 700, at({ a: R(0), b: R(50), c: R(60, { hops: -1 }) })); assert.equal(g.p.get('c'), 0, 'word of a hop from before the search began, late on its way'); g.see(A + 2900, at({ a: R(0), b: R(50), c: R(60) })); g.see(A + 3000, at({ a: R(0), b: R(70, { hops: 1 }), c: R(150, { hops: 1 }) })); assert.equal(g.p.get('b'), 0, '20 m'); assert.ok(g.p.get('c') > 0, '90 m'); assert.equal(g.by.get('c'), undefined, 'nobody found her');
 });
 test('too far off, on a lift or gone: a quarter of a minute, then it is over for you', () => {
   for (const r of [R(HIDE.R + 5), R(50, { here: false }), null]) { const g = on(['a', 'b', 'c']), w = (o) => at({ a: R(0), c: R(99), ...(o ? { b: o } : {}) }); g.see(A, w(r)); g.see(A + HIDE.OUT - 100, w(r)); assert.equal(g.p.get('b'), 0); g.see(A + HIDE.OUT, w(r)); assert.ok(g.p.get('b') > 0); }

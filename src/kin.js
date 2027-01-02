@@ -34,7 +34,8 @@ export const BLOOMS = [
   { id: 'wattle', box: [-44, -28, 140, 154], of: [['#efc62b', 0.24], ['#eeeae0', 0.14]] },                      // south-east Australia: and tea tree
   { id: 'kanuka', box: [-41.8, -34, 172.4, 179], of: [['#efeae6', 0.1], ['#ecc21a', 0.03]] },                    // New Zealand's North Island: green, most of it
   { id: 'manuka', box: [-47.5, -34, 166, 179], of: [['#efeae6', 0.26], ['#ecc21a', 0.12]] },                    // New Zealand: and broom
-  { id: 'spirea', box: [44, 56, -128, -114], of: [['#c9688f', 0.14], ['#ece8df', 0.1]] },                       // Pacific Northwest, British Columbia: and thimbleberry
+  { id: 'salal', box: [41.8, 60, -136, -121.7], of: [['#c9688f', 0.06], ['#ece8df', 0.05]] },                      // the wet coast of the north-west: green, nearly all of it; salmonberry, thimbleberry
+  { id: 'spirea', box: [44, 56, -128, -114], of: [['#c9688f', 0.14], ['#ece8df', 0.1]] },                       // inland of it, British Columbia: and thimbleberry
   { id: 'cinquefoil', box: [35.4, 47.5, -114.6, -104], of: [['#ecc83a', 0.17], ['#d98aa6', 0.09]] },            // Rockies: and wild rose
   { id: 'whitethorn', box: [35, 41.5, -122.6, -118], of: [['#b9a9d8', 0.14], ['#e5c33f', 0.1]] },               // Sierra Nevada: and rabbitbrush
 ];
@@ -74,6 +75,8 @@ export const MOORS = [
 export const moorAt = (lat, lon) => { const b = MOORS.find((q) => inside(q, lat, lon)); return b ? [...b[4], b[5]] : [1, 1, 1, 0]; };
 export const MOSS = { REST: 0.72, BOXES: [[-43.8, -40.5, 144.5, 148.6, 1], [-47.5, -34.3, 166, 178.7, 0.95], [44, 61, -135, -121.9, 1], [50, 59, -11, 2, 0.95], [30, 52, -122, -102, 0.16], [32, 42, -124.5, -114, 0.16], [34, 44.6, -10, 28, 0.35]] };
 export const mossAt = (lat, lon) => { const b = MOSS.BOXES.find((q) => inside(q, lat, lon)); return b ? b[4] : MOSS.REST; };
+// rain forest: sword ferns where elsewhere there are bushes (src/understory.js lush)
+export const RAIN_COAST = [41.8, 60, -136, -121.7], lushAt = (lat, lon) => inside(RAIN_COAST, lat, lon) || fernsAt(lat, lon);
 export const fernsAt = (lat, lon) => TREE_FERNS.BOXES.some((b) => inside(b, lat, lon));
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), ss = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 const hash = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
