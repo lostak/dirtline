@@ -1597,8 +1597,8 @@ function liftHud(l, on = !!ride.lift) {
 }
 function liftStep(dt) {
   const L = ride.lift;
-  L.d += dt * L.speed; bike.speed = 0;
-  const seat = L.on && world.liftLines.me === L.on ? world.liftLines.ride(dt) : null; if (L.on && !seat) L.skip = true;
+  const on = L.on && world.liftLines.me === L.on, seat = on ? world.liftLines.ride(dt) : null; if (L.on && !seat) L.skip = true;
+  L.d += on ? L.on.by : dt * L.speed; bike.speed = 0;
   let d = L.d, i = 1;
   for (; i < L.pts.length; i++) { const s = Math.hypot(L.pts[i].x - L.pts[i - 1].x, L.pts[i].z - L.pts[i - 1].z); if (d <= s) break; d -= s; }
   if (i >= L.pts.length || L.d >= L.len || L.skip) {

@@ -5,6 +5,7 @@
 // The scene renders into a half-float target with MSAA; tone mapping and sRGB happen here. Light shafts: below.
 import * as THREE from '../vendor/three.module.min.js';
 import { AO, AO_GLSL, Occlusion } from './ao.js';
+import { LastLook } from './lastlook.js';
 import { RAYS, SPLIT, windowLight, nightTime } from './scene.js';
 import { GRADE_GLSL } from './look.js';
 import { SKY_F } from './sky.js';
@@ -68,7 +69,7 @@ export class Post {
     // nothing reads the depth or stencil after the scene: skip resolving them out of MSAA (about 2 ms a frame of
     // GPU time on a desktop, with not one pixel changed; measured in Kickline, same target)
     this.rt.resolveDepthBuffer = false; this.rt.resolveStencilBuffer = false;
-    if (ao) { this.rt.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType); this.rt.resolveDepthBuffer = true; this.occlusion = new Occlusion(this.rt.depthTexture, SPLIT); }
+    if (ao) { this.rt.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType); this.rt.resolveDepthBuffer = true; this.occlusion = new Occlusion(this.rt.depthTexture, SPLIT); this.look = new LastLook(this.rt.texture, this.rt.depthTexture, SPLIT, SPECK_GLSL); }
     this.mat = new THREE.ShaderMaterial({
       toneMapped: true, depthTest: false, depthWrite: false, defines: { GRADED: 1, ...(ao ? { AO: 1 } : {}) },
       uniforms: { tScene: { value: this.rt.texture }, res: { value: new THREE.Vector3(1, 1, 1) }, blur: { value: 0 }, sun: { value: new THREE.Vector3(0, 0, -1) }, aspect: { value: 1 }, glare: { value: new THREE.Color(1, 0.9, 0.75) }, tShafts: { value: null }, rays: { value: 0 }, tBloom: { value: null }, bloom: { value: 0 }, tAo: { value: ao ? this.occlusion.texture : null } },
@@ -132,7 +133,7 @@ export class Post {
     this.square = (m, to, add = false) => { const was = this.r.autoClear; if (add) this.r.autoClear = false; this.quad.material = m; this.r.setRenderTarget(to); this.r.render(this.scene, this.cam); this.quad.material = this.mat; this.r.autoClear = was; };
   }
   // its own pictures, for their programs to be built beforehand (src/ready.js)
-  passes() { const s = new THREE.Scene(); for (const m of [this.shaftMat, ...this.bloom.mats(), ...(this.occlusion ? [this.occlusion.mat] : [])]) s.add(new THREE.Mesh(this.quad.geometry, m)); return [[this.scene, this.cam, null], [s, this.cam, this.shaftRT]]; }
+  passes() { const s = new THREE.Scene(); for (const m of [this.shaftMat, ...this.bloom.mats(), ...(this.occlusion ? [this.occlusion.mat, this.look.mat] : [])]) s.add(new THREE.Mesh(this.quad.geometry, m)); return [[this.scene, this.cam, null], [s, this.cam, this.shaftRT]]; }
   // shafts are drawn this frame: the preset has them and the sun is ahead
   shaftsOn() { return this.beams && RAYS[0] > 0 && this.mat.uniforms.sun.value.z > 0; }
   // how much of it blooms: as many lamps and windows are lit
@@ -161,9 +162,10 @@ export class Post {
       this.quad.material = this.mat;
     }
     if (this.occlusion) this.occlusion.render(this.square, W, H, camera);
+    if (this.look) this.look.render(this.square, W, H, camera);   // (for the next frame's lakes)
     const glow = this.glows(), ex = r.toneMappingExposure; this.mat.uniforms.bloom.value = glow * BLOOM.GAIN / ex;
     if (glow > 0) this.bloom.render(this.square, W, H, ex, nightTime.value);
     r.setRenderTarget(null); r.render(this.scene, this.cam);
   }
-  dispose() { this.rt.dispose(); this.shaftRT.dispose(); this.mat.dispose(); this.shaftMat.dispose(); this.bloom.dispose(); if (this.occlusion) this.occlusion.dispose(); this.quad.geometry.dispose(); }
+  dispose() { this.rt.dispose(); this.shaftRT.dispose(); this.mat.dispose(); this.shaftMat.dispose(); this.bloom.dispose(); if (this.occlusion) { this.occlusion.dispose(); this.look.dispose(); } this.quad.geometry.dispose(); }
 }

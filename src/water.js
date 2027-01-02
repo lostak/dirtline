@@ -14,6 +14,7 @@ import { VOL_U } from './cloudmarch.js';
 import { Skyline, SKYLINE_GLSL, AFTER_PARS, SKY_THERE_GLSL, skyLevel } from './skyline.js';
 import { POOL, isPool, onRim, poolMaterial, poolMesh } from './pools.js';
 import { TreeMirror, MIRROR_GLSL, noMirror } from './mirror.js';
+import { LOOK_GLSL, LOOK_U, wanted } from './lastlook.js';
 import { Waves } from './waves.js';
 import { FLUID_U, FLUID_PARS } from './stir.js';
 import { joinParts, shoreCells, SHORE } from './basin.js';
@@ -27,6 +28,7 @@ export const WATER = {
   // how much darker the land is that it has wet; how far (m) the water's edge wanders, and the silt it leaves there; a river's bed falls so much a m from its
   // bank (nobody has measured it), and its banks are wet so far up (m)
   BED: [0.17, 0.145, 0.1], MURK: 2.6, LAP: 0.22, DAMP: 0.5, RAG: 1.5, FALL: 0.16, WET: 1.8, SILT: [0.075, 0.062, 0.036],
+  BANKS: [5, 0.1, 0.16, 1.2],   // a lake's banks: so many m past the shore; the share of them that may lie lower; m the water stays under the rest; and m it is lowered for that at most
   LIFT: 0.06,          // surface above the level it was measured at, so the ground never shows through
   STEP: 6,             // sampling step for lake levels (m)
   // rivers: cells of CELL m; up to EDGE[k][0] m from the rider no triangle's edge is longer than EDGE[k][1] m, and the surface is laid
@@ -136,13 +138,26 @@ export const inPoly = (p, x, z) => inRing(p.outer, x, z) && !p.holes.some((h) =>
 
 // The water level of a flat body: the low quarter of the ground sampled inside the shore every WATER.STEP m
 // (up to ~600 samples); shore vertices when it's too thin to hold a sample. A lake cut up by the map's tiles (src/basin.js
-// joinParts) has one level. null while no ground is in, or while ground(x, z) says undefined somewhere: that is on its way.
+// joinParts) has one level. And never over the land that holds it: no higher than the lowest tenth of its banks (WATER.BANKS), or it stood
+// centimetres over a meadow and ended in the air, along the map's straight lines. null while no ground is in, or while ground(x, z) says undefined somewhere: that is on its way.
 export function lakeLevel(p, ground) {
   const all = [];
   for (const q of p.parts || [p]) { const hs = shoreGround(q, ground); if (!hs) return null; for (const h of hs) all.push(h); }
   if (!all.length) return null;
-  all.sort((a, b) => a - b);
-  return all[Math.floor((all.length - 1) * 0.25)];
+  all.sort((a, b) => a - b); const l = all[Math.floor((all.length - 1) * 0.25)]; if (isPool(p) || p.cls === 'ocean') return l;
+  const [out, share, under, most] = WATER.BANKS, by = []; for (const q of p.parts || [p]) { const hs = bankGround(q, p.parts || [p], ground, out); if (!hs) return null; by.push(...hs); } if (by.length < 3) return l;
+  by.sort((a, b) => a - b); return Math.max(l - most, Math.min(l, by[Math.floor((by.length - 1) * share)] - under));
+}
+// the ground `out` m past a part's shore, every so often (not where another part of the lake, or an island's far side, is)
+function bankGround(p, parts, ground, out) {
+  const hs = [], r = p.outer, cut = (a, b) => (p.cuts || []).some(([ax, at]) => Math.abs(a[ax] - at) < 0.05 && Math.abs(b[ax] - at) < 0.05); let round = 0; for (let i = 0; i < r.length; i++) { const a = r[i], b = r[(i + 1) % r.length]; round += Math.hypot(b[0] - a[0], b[1] - a[1]); }
+  const step = Math.max(out, round / 200); let at = step / 2;
+  for (let i = 0; i < r.length; i++) {
+    const a = r[i], b = r[(i + 1) % r.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!l) continue; const nx = (b[1] - a[1]) / l * out, nz = (a[0] - b[0]) / l * out, skip = cut(a, b);
+    for (; at < l; at += step) { if (skip) continue; const x = a[0] + (b[0] - a[0]) * at / l, z = a[1] + (b[1] - a[1]) * at / l, s = inPoly(p, x + nx * 0.1, z + nz * 0.1) ? -1 : 1, px = x + nx * s, pz = z + nz * s; if (parts.some((q) => inPoly(q, px, pz))) continue; const h = ground(px, pz); if (h === undefined) return null; if (h != null) hs.push(h); }
+    at -= l;
+  }
+  return hs;
 }
 function shoreGround(p, ground) {
   const [x0, x1, z0, z1] = boxOf(p), step = Math.max(WATER.STEP, Math.sqrt(((x1 - x0) * (z1 - z0)) / 600)), hs = [];
@@ -270,7 +285,7 @@ export class WaveTexture {
 export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }, zenith = { value: new THREE.Color(0.25, 0.45, 0.75) }, skyline = { ringT: { value: null }, ringC: { value: new THREE.Vector4() }, byYou: { value: new THREE.Vector4() }, ...noMirror(), waveT: { value: null }, waveK: { value: new THREE.Vector4() } }) {
   const m = new THREE.MeshPhongMaterial({ color: 0x1d3a40, specular: 0xffffff, shininess: 180, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.time = time; sh.uniforms.uHorizon = horizon; sh.uniforms.uZenith = zenith; sh.uniforms.wetP = WET_U; Object.assign(sh.uniforms, skyline, FLUID_U, VOL_U);
+    sh.uniforms.time = time; sh.uniforms.uHorizon = horizon; sh.uniforms.uZenith = zenith; sh.uniforms.wetP = WET_U; Object.assign(sh.uniforms, skyline, FLUID_U, VOL_U, LOOK_U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nattribute float sea;\nvarying float vSea;\nattribute vec2 deep;\nvarying vec2 vDeep;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSea = sea; vDeep = deep;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -339,9 +354,10 @@ uniform sampler2D waveT; uniform vec4 waveK;   // src/waves.js: the slopes of th
         // what stands on the skyline over there (src/skyline.js), on Low too. It shows where no ray went, or where one left the land it knows,
         // and it spares a ray that goes well over everything there is
         vec2 ridge = skylineAt(vWP, Rf.xz); float ringed = ringC.w;
-        vec2 hit = vec2(-2.0, 0.0);
+        // (what the last picture shows of the shore comes first: src/lastlook.js. Where that is sure, no ray is sent over the land and no sky is painted)
+        vec2 hit = vec2(-2.0, 0.0); float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(nW, V), 0.0, 1.0), 5.0), much = (1.0 - blur) * min(1.0, (fr - 0.04) * 40.0); vec4 seen = vec4(0.0); if (blur < 1.0 && vSea < 0.1 && fr > 0.04) seen = seenIn(vWP, Rf);
         #ifdef TERRAIN_RAY
-        if (blur < 1.0) hit = ringed > 0.5 && Rf.y > ridge.x * ${SEA_LOOK.OVER[0].toFixed(2)} + ${SEA_LOOK.OVER[1].toFixed(2)} ? vec2(-1.0, 1.0) : terrainRay(vWP, Rf);
+        if (seen.a * much >= 1.0) hit = vec2(1.0, 0.5); else if (blur < 1.0) hit = ringed > 0.5 && Rf.y > ridge.x * ${SEA_LOOK.OVER[0].toFixed(2)} + ${SEA_LOOK.OVER[1].toFixed(2)} ? vec2(-1.0, 1.0) : terrainRay(vWP, Rf);
         #endif
         float edge = mix(${SEA_LOOK.EDGE[0].toFixed(3)}, ${SEA_LOOK.EDGE[1].toFixed(3)}, blur), behind = ringed * smoothstep(0.004, 0.03, ridge.x) * smoothstep(-edge, edge, ridge.x - mix(Rf.y, max(V.y, 0.0) + ${SEA_LOOK.TILT.toFixed(2)}, blur));
         // (a hill's outline is soft in it: the ripples too fine to draw smear it)
@@ -351,7 +367,6 @@ uniform sampler2D waveT; uniform vec4 waveK;   // src/waves.js: the slopes of th
         float asSea = vSea > 0.5 ? 1.0 : hit.x < -1.5 ? ${SEA_LOOK.LAKE.toFixed(2)} * (1.0 - ice) : 0.0;
         asSea = max(asSea * smoothstep(${SEA_LOOK.FROM.toFixed(1)}, ${SEA_LOOK.FULL.toFixed(1)}, eyeD), blur * (1.0 - ice));
         if (asSea < 1.0) {
-          float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(nW, V), 0.0, 1.0), 5.0);
           vec3 sky = onHill < 1.0 ? skyThere(Rf, uHorizon, uZenith) : low; if (onHill < 1.0 && behind < 1.0 && fr > 0.03) sky = heapsIn(sky, Rf);   // (and the clouds in it)
           if (onHill > 0.0) {
             vec3 hill = uHorizon * mix(vec3(${WATER.HILL_SHADE.join(', ')}), vec3(${WATER.HILL_LIT.join(', ')}), hit.x > 0.0 ? hit.y : 0.5);
@@ -362,14 +377,17 @@ uniform sampler2D waveT; uniform vec4 waveK;   // src/waves.js: the slopes of th
           }
           if (hit.x <= 0.0) sky = mix(sky, mount, behind);
           // the trees and houses round it (src/mirror.js)
-          if (blur < 1.0 && vSea < 0.1 && fr > 0.04) { vec4 by = standing(vWP, Rf, uHorizon, low); sky = mix(sky, by.rgb, by.a * (1.0 - blur) * min(1.0, (fr - 0.04) * 40.0)); }
+          if (blur < 1.0 && vSea < 0.1 && fr > 0.04) {
+            if (seen.a >= 0.0 && seen.a < 1.0) { vec4 by = standing(vWP, Rf, uHorizon, low); sky = mix(sky, by.rgb, by.a * much); }
+            sky = mix(sky, seen.rgb, max(seen.a, 0.0) * much);
+          }
           outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.15, 0.0, 0.9) * (1.0 - 0.85 * land) * mix(1.0, ${ICE.SHEEN.toFixed(2)} * (1.0 - drift.x), ice));
         }
         outgoingLight = mix(outgoingLight, uHorizon * 0.85, white);
         if (asSea > 0.0) outgoingLight = mix(outgoingLight, farSea(V.y, low, ${skyLevel('away', SEA_LOOK.UPPER)}, mount, behind), asSea);
       }
       #include <opaque_fragment>`)
-      .replace(AFTER_PARS, AFTER_PARS + SKY_THERE_GLSL + HEAPS_IN_GLSL + MIRROR_GLSL);
+      .replace(AFTER_PARS, AFTER_PARS + SKY_THERE_GLSL + HEAPS_IN_GLSL + MIRROR_GLSL + LOOK_GLSL);
   };
   return m;
 }
@@ -507,7 +525,7 @@ export class Water {
   }
   look(x, z, ground, epoch) { const now = performance.now(); this.skyline.update(Math.min(0.1, (now - (this.looked ?? now)) / 1000), x, z, this.polys, ground, epoch, isPool, now); this.looked = now; }
   // the trees and houses by the water, mirrored in it, for this camera (once a frame, just before it is drawn)
-  reflect(world, camera) { const e = camera.matrixWorld.elements; return this.mirror.update(world, this.polys, camera.position, Math.atan2(e[8], e[10]), 1 - WET[3], isPool); }
+  reflect(world, camera) { const e = camera.matrixWorld.elements, did = this.mirror.update(world, this.polys, camera.position, Math.atan2(e[8], e[10]), 1 - WET[3], isPool); wanted.on = this.mirror.uniforms.mirC.value.w > 0; return did; }
   // sky: the scene's haze colour at the horizon (follows the light presets), deepening to blue overhead
   update(fog) {
     this.time.value = clock.now() / 1000; if (this.polys.length) this.waves.update(clock.now());
