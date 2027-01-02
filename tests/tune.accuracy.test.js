@@ -53,3 +53,7 @@ test('another trail waits for the end of the phrase, the clock does not; a page 
   b.play('A-Line'); go(5); b.play('Dirt Merchant'); go(1); assert.equal(b.tune.name, 'A-Line'); go(8 * 16 * stepOf(b.tune)); assert.equal(b.tune.name, 'Dirt Merchant'); go(3); b.play('Crank It Up', true); assert.equal(b.tune.name, 'Crank It Up'); assert.equal(b.step, 0); go(3);
   const n = c.oscs.length; t += 60; go(0.3); assert.ok(c.oscs.length - n < 60, `${c.oscs.length - n}`); assert.ok(b.next > t - 0.1);
 });
+test('it builds up by its own clock: as soon on a machine with few frames, whose game runs behind', () => {
+  const after = (every, dt) => { const c = new Ctx(), b = new Band(c, c.destination), o = { speed: 12, air: false, calm: false }; b.play('A-Line'); for (let t = 0; t < 20; t += every) { c.currentTime = t; b.frame(dt, o, 2); if (b.now.layers >= 3) return t; } return 99; };
+  const fast = after(1 / 60, 1 / 60), slow = after(1, 0.05); assert.ok(fast < 12, `${fast}`); assert.ok(slow < fast + 2.1, `${slow} s against ${fast} s`);
+});

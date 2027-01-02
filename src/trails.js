@@ -1,5 +1,6 @@
 // Trails, ski runs and lifts from OpenStreetMap (Overpass JSON), in the local frame.
 // Pure module: parsing, difficulty, a spatial index for "nearest trail", and trail features (jumps, rollers).
+import { WIDE, laneFrom } from './city.js';
 import { ownFeatures, wallAmong, inTheWay, wallFrom, piecesFrom } from './pieces.js';
 import { segD2, hashStr, rng } from './geo.js';
 import { bendAll } from './bends.js';
@@ -127,9 +128,9 @@ export function parseArea(elements, frame) {
     trails.push({
       id: `way/${id}`, name, kind, diff, gravity: kind === 'mtb' && (isGravity(tags, tags['dirtline:drawn'] ? '' : name) || !!route && isGravity(route)), ...(route ? { via: true } : {}), ...(late ? { late: true } : {}),   // (via: its name is its route's; late: known here only since Jan 2 2027, src/daily.js)
      
-      width: kind === 'track' ? 3 : run ? 6 : tags.highway === 'cycleway' ? 2.2 : tags['dirtline:jumps'] && tags['mtb:type'] ? 2 : 1.3,
+      width: tags['dirtline:lane'] ? WIDE : kind === 'track' ? 3 : run ? 6 : tags.highway === 'cycleway' ? 2.2 : tags['dirtline:jumps'] && tags['mtb:type'] ? 2 : 1.3,
       oneway: tags.oneway === 'yes' || tags['mtb:oneway'] === 'yes' || tags['piste:type'] === 'downhill',
-      pts, len: polyLen(pts), tags, ...(tags['dirtline:jumps'] ? { build: tags['dirtline:jumps'].split(' ').map(Number) } : {}), ...(tags['dirtline:pieces'] != null ? { own: piecesFrom(tags['dirtline:pieces']) } : {}),   // a made-up trail says what is built on it (src/funmaps.js, src/pieces.js)
+      pts, len: polyLen(pts), tags, ...(tags['dirtline:jumps'] ? { build: tags['dirtline:jumps'].split(' ').map(Number) } : {}), ...(tags['dirtline:lane'] ? { lane: laneFrom(tags['dirtline:lane']) } : {}), ...(tags['dirtline:pieces'] != null ? { own: piecesFrom(tags['dirtline:pieces']) } : {}),   // a made-up trail says what is built on it (src/funmaps.js, src/pieces.js)
     });
   };
   for (const el of elements) {
@@ -489,7 +490,7 @@ export function planFeatures(trails) {
       } else s += 8;
     }
     // berms in the tighter corners of gravity trails
-    if (t.build ? !t.gravity : !gravity) continue;
+    if (t.lane || (t.build ? !t.gravity : !gravity)) continue;
     let k = 0; for (const [best, bt] of apexes(t)) {
       const f = bermAt(t, best, bt, r, crowded); if (!f) continue;
       if (t.own) { const size = wallAmong(t, Math.round(best)); if (size == null && inTheWay(t, best, f.len / 2)) continue; put(Object.assign(f, size == null ? null : wallFrom(t, f, best, size))); continue; }
@@ -498,7 +499,7 @@ export function planFeatures(trails) {
   }
   // hips, in the bends where neither stands (src/hips.js). Last, and by luck of their own: everything else stays where it was
   for (const t of trails) {
-    if (t.kind !== 'mtb' || t.len < 60 || t.build || !(t.gravity || t.diff >= 2)) continue;
+    if (t.kind !== 'mtb' || t.len < 60 || t.build || t.lane || !(t.gravity || t.diff >= 2)) continue;
     const free = (x, z) => { const cx = Math.floor(x / NEAR), cz = Math.floor(z / NEAR); for (let i = cx - 2; i <= cx + 2; i++) for (let j = cz - 2; j <= cz + 2; j++) for (const o of grid.get(i * 73856093 ^ j * 19349663) || []) if (Math.hypot(o.x - x, o.z - z) < HIP.ROOM) return false; return true; };
     const at = (s) => pointAt(t.pts, s); at.walk = () => walker(t.pts);
     for (const f of hipsOn(t, at, (k) => rng(hashStr(`${t.id}/${k}`))(), free)) put(f);
@@ -658,7 +659,7 @@ export class TreadIndex {
   seg(si) {
     const had = this.segs[si]; if (had) return had; const t = this.trails[this.of[si]], i = this.no[si], a = t.pts[i - 1], b = t.pts[i], half = t.width / 2;
     const dx = b.x - a.x, dz = b.z - a.z, L = Math.sqrt(dx * dx + dz * dz) || 1, n = Math.max(1, Math.ceil(L / STATION));
-    const P = this.platforms(this.of[si]); return this.segs[si] = { ax: a.x, az: a.z, L, ux: dx / L, uz: dz / L, half, rut: TREAD.RUT[t.kind] ?? 0, R: half + TREAD.SH, n, st: null, ep: NaN, up: P && P.on.filter((h) => h.s1 > P.S[i - 1] && h.s0 < P.S[i]), s: P ? P.S[i - 1] : 0, ti: this.of[si] };
+    const P = this.platforms(this.of[si]); return this.segs[si] = { ax: a.x, az: a.z, L, ux: dx / L, uz: dz / L, half, rut: t.lane ? 0 : TREAD.RUT[t.kind] ?? 0, R: half + TREAD.SH, n, st: null, ep: NaN, up: P && P.on.filter((h) => h.s1 > P.S[i - 1] && h.s0 < P.S[i]), s: P ? P.S[i - 1] : 0, ti: this.of[si] };
   }
   // the hairpins of a trail that stand on fill: { S: how far along each of its points is, on: [{ s0, s1, a, b (the turn itself), F (m of fill each metre from s0), ep }] }, or null
   platforms(ti) {

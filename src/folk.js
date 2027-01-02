@@ -32,6 +32,16 @@ export function unpackFolk(buf, only = -1) {
       const w = d.getUint8(o + 21); g.part[i * 4] = w & 3; g.part[i * 4 + 1] = w >> 2;
     }
     for (let i = 0; i < m; i++) g.index[i] = d.getUint16(o + i * 2, true); o += Math.ceil(m / 2) * 4;
-    return g;
+    if (BIKES[k]) lying(g); return g;
   });
+}
+// Which of those have their bike lying beside them, by their place in the two files (film, sit). The bike is every piece that hangs on nobody: its corners get a 1 as their part's third, and where
+// somebody has come without one (on a wall, on a stand) the shader leaves it out
+const BIKES = { 1: 1, 2: 1, [POSES.length + 1]: 1, [POSES.length + 2]: 1, [CLOSE + 1]: 1, [CLOSE + 2]: 1 }, BESIDE = 0.34;   // m: a piece whose middle lies further to the side than this
+export function lying(g) {
+  const P = g.position, up = new Uint32Array(g.n).map((_, i) => i), top = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, at = new Map();
+  for (let i = 0; i < g.n; i++) { const key = (Math.round(P[i * 3] * 500) + 2048) * 2 ** 24 + (Math.round(P[i * 3 + 1] * 500) + 2048) * 2 ** 12 + Math.round(P[i * 3 + 2] * 500) + 2048, j = at.get(key); if (j === undefined) at.set(key, i); else up[top(i)] = top(j); }
+  for (let t = 0; t < g.index.length; t += 3) { const a = top(g.index[t]); up[top(g.index[t + 1])] = a; up[top(g.index[t + 2])] = a; }
+  const sum = new Float64Array(g.n), many = new Uint32Array(g.n); for (let i = 0; i < g.n; i++) { const r = top(i); sum[r] += P[i * 3]; many[r]++; }
+  for (let i = 0; i < g.n; i++) { const r = top(i); g.part[i * 4 + 2] = Math.abs(sum[r] / many[r]) > BESIDE ? 1 : 0; }
 }

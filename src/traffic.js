@@ -47,6 +47,8 @@ export function linesOf(pieces, index = null) {
   }
   return out;
 }
+// is a line shut to cars: does a city downhill run down it for a way? shut(x, z, dx, dz): is the street given over to one there (src/world.js streetShut)
+export function shutFor(l, shut) { let n = 0; for (const p of l.parts) for (let i = 1; i < p.pts.length; i++) { const [ax, az] = p.pts[i - 1], dx = p.pts[i][0] - ax, dz = p.pts[i][1] - az, L = Math.hypot(dx, dz); for (let s = 2; s < L; s += 4) if (shut(ax + dx * s / L, az + dz * s / L, dx / L, dz / L) && ++n >= 6) return true; } return false; }
 // the point s m along a road { pts, S }
 function along(r, s) { let i = 1; while (i < r.S.length - 1 && r.S[i] < s) i++; const L = r.S[i] - r.S[i - 1] || 1, t = Math.max(0, Math.min(1, (s - r.S[i - 1]) / L)); return [r.pts[i - 1][0] + (r.pts[i][0] - r.pts[i - 1][0]) * t, r.pts[i - 1][1] + (r.pts[i][1] - r.pts[i - 1][1]) * t]; }
 
@@ -108,7 +110,7 @@ export class Traffic {
   reset() { this.lines = null; this.of = null; this.near = null; this.paths = new Map(); this.state = new Map(); this.cars = []; this.clock = null; this.hoot = null; }
   // the lines that come near you, laid out one a frame
   lay(x, z) {
-    const L = this.o.roads.list; if (this.of !== L || this.count !== L.length) { const yards = this.of === L; this.count = L.length; if (!yards) { this.reset(); this.of = L; this.count = L.length; } if (yards && this.lines) return; this.lines = linesOf(L, this.o.roads.index); this.near = null; return; }
+    const L = this.o.roads.list; if (this.of !== L || this.count !== L.length) { const yards = this.of === L; this.count = L.length; if (!yards) { this.reset(); this.of = L; this.count = L.length; } if (yards && this.lines) return; this.lines = linesOf(L, this.o.roads.index); if (this.o.shut) this.lines = this.lines.filter((l) => !shutFor(l, this.o.shut)); this.near = null; return; }
     if (!this.near || Math.hypot(this.near.x - x, this.near.z - z) > 60) { const N = TRAFFIC.NEAR; this.near = { x, z, a: this.lines.filter((l) => x > l.x0 - N && x < l.x1 + N && z > l.z0 - N && z < l.z1 + N) }; }
     for (const l of this.near.a) if (!this.paths.has(l)) { this.paths.set(l, [false, true].map((b) => pathOf(l, b, this.o.left, this.o.yard))); return; }
   }

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CROWD, planCrowd, settle, roomFor, watch, neckOf, folkMaterial, PER, Crowd, NO_BIKE, shapeOf } from '../src/crowd.js';
+import { CROWD, planCrowd, settle, roomFor, watch, neckOf, folkMaterial, PER, Crowd, shapeOf } from '../src/crowd.js';
 import { bakeFolk, bakeClose } from '../scripts/bake-folk.mjs';
 import { POSES, RIDE, CLOSE, STRIDE, MM, packFolk, unpackFolk } from '../src/folk.js';
 import { CALL, callGain } from '../src/sound.js';
@@ -102,11 +102,11 @@ test('somebody riding past: one light shape, upright and crouched, wheels on the
   assert.ok(top < hi[1] - 0.05, 'lower when crouched'); near(Math.max(...wheels) - Math.min(...wheels), 1.18 + 0.5, 0.1, 'both wheels, a wheelbase apart');
 });
 
-test('on the judges\' stand without a bike: what lies to the right of whoever films is the bike, whole, and nothing of their own', () => {
+test('on the judges\' stand without a bike: the bike beside whoever films or sits is left out whole, and nothing of their own', () => {
   for (const [name, file] of [['plain', 'folk'], ['near', 'folk-close']]) {
-    const b = readFileSync(new URL(`../data/${file}.bin`, import.meta.url)), F = unpackFolk(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); for (const k of name === 'plain' ? [1, 1 + POSES.length] : [1]) {
-      const g = F[k], right = (i) => g.position[i * 3] > NO_BIKE; for (let t = 0; t < g.index.length; t += 3) assert.ok(right(g.index[t]) === right(g.index[t + 1]) && right(g.index[t]) === right(g.index[t + 2]), 'no face torn in two');
-      let high = 0, own = 0; for (let i = 0; i < g.n; i++) { if (right(i)) { high = Math.max(high, g.position[i * 3 + 1]); assert.equal(g.part[i * 4 + 1], 0, 'no part of a head'); } else own = Math.max(own, g.position[i * 3 + 1]); } assert.ok(high < 1.1 && own > 1.6, `${high.toFixed(2)} ${own.toFixed(2)}`);
+    const b = readFileSync(new URL(`../data/${file}.bin`, import.meta.url)), F = unpackFolk(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); for (const k of name === 'plain' ? [1, 2, 1 + POSES.length, 2 + POSES.length] : [1, 2]) {
+      const g = F[k], right = (i) => g.part[i * 4 + 2] === 1, sit = k % POSES.length === 2; for (let t = 0; t < g.index.length; t += 3) assert.ok(right(g.index[t]) === right(g.index[t + 1]) && right(g.index[t]) === right(g.index[t + 2]), 'no face torn in two');
+      let high = 0, own = 0, wide = 0, near1 = 9; for (let i = 0; i < g.n; i++) { if (right(i)) { high = Math.max(high, g.position[i * 3 + 1]); near1 = Math.min(near1, Math.abs(g.position[i * 3])); assert.equal(g.part[i * 4 + 1], 0, 'no part of a head'); } else { own = Math.max(own, g.position[i * 3 + 1]); wide = Math.max(wide, Math.abs(g.position[i * 3])); } } assert.ok(high < 1.1 && own > (sit ? 0.95 : 1.6), `${k} ${high.toFixed(2)} ${own.toFixed(2)}`); assert.ok(wide < 0.4 && near1 > 0.28, `${k} ${wide.toFixed(2)} ${near1.toFixed(2)}`);
     }
   }
 });

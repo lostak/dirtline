@@ -38,7 +38,7 @@ export function areaSteps(area) {
     () => { P.index = new TrailIndex(trails); },
     () => { P.featureList = planFeatures(trails); P.features = new FeatureIndex(P.featureList); },
     () => { const bad = blocking(trails, P.features, P.index); if (bad.size) P.features = new FeatureIndex(P.featureList = P.featureList.filter((f) => !bad.has(f))); },
-    () => { P.detail = new DetailIndex([]).later(trails, clearOf(P.features)); },
+    () => { P.detail = new DetailIndex([]).later(trails.filter((t) => !t.lane), clearOf(P.features)); },
     () => { P.tread = new TreadIndex(trails); area.prepared = P; },
   ];
 }

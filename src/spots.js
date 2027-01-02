@@ -28,6 +28,7 @@ export const FEATURED = [
   { id: 'lenzerheide', name: 'Bike Kingdom Lenzerheide', place: 'Switzerland', lat: 46.7290, lon: 9.5570, kind: 'park', blurb: 'Swiss alpine flow and a World Cup DH.' },
   { id: 'livigno', name: 'Mottolino Bike Park', place: 'Livigno, Italy', lat: 46.5440, lon: 10.1550, kind: 'park', blurb: 'High-altitude Italian gravity.' },
   { id: 'finale', name: 'Finale Ligure', place: 'Liguria, Italy', lat: 44.1890, lon: 8.3440, kind: 'trails', blurb: 'Enduro trails that end at the Mediterranean.' },
+  { id: 'genoa', name: 'Genoa', place: 'Liguria, Italy', lat: 44.4242, lon: 8.9377, kind: 'trails', blurb: 'City downhill: off the old walls, down the stairs and brick lanes to the harbour.' },
   { id: 'les2alpes', name: 'Les 2 Alpes', place: 'France', lat: 45.0090, lon: 6.1240, kind: 'park', blurb: 'Glacier-top starts, 2,300 m of descent.' },
   { id: 'winterberg', name: 'Bikepark Winterberg', place: 'Germany', lat: 51.1940, lon: 8.5320, kind: 'park', blurb: "Germany's busiest bike park." },
   { id: 'fortwilliam', name: 'Nevis Range', place: 'Fort William, Scotland', lat: 56.8450, lon: -5.0050, kind: 'park', blurb: 'The famous Fort William World Cup DH.' },

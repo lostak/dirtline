@@ -34,6 +34,7 @@ import { World, QUALITY } from './world.js';
 import { areaSteps, openSteps } from './area.js';
 import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
 import { areaQuery, parseArea, pointAt, DIFF, stretchesNear, alongAt, cleared, gapAhead, AHEAD, progressAlong } from './trails.js';
+import { withCity } from './city.js';
 import { hipAhead } from './hips.js';
 import { SEESAW, sawAhead } from './seesaw.js';
 import { logAhead } from './logs.js';
@@ -655,7 +656,7 @@ function dressWorld(was = null) {
   if (again('shade')) { groundShade.setQuality(P.shade); groundShade.reset(); }
   if (again('life')) { for (const o of [wildlife, crowd, walkers]) { o.setQuality(P.life); o.reset(); } if (world && ride && ride.listed) { crowd.meet(ride.listed); dressCourses(); } }
   if (rider) recut(rider, riderDetail());
-  if (world && again('towns')) for (const o of [world.buildings.dress, world.buildings.boards, world.eaves, world.pave, world.banks, world.street, world.courts, world.graves, world.wayside, world.rail, world.golf, world.hay, world.groves, world.steam, world.boats]) if (o) o.setQuality(P.towns);
+  if (world && again('towns')) for (const o of [world.buildings.dress, world.buildings.boards, world.eaves, world.pave, world.banks, world.lanes, world.street, world.courts, world.graves, world.wayside, world.rail, world.golf, world.hay, world.groves, world.steam, world.boats]) if (o) o.setQuality(P.towns);
 }
 // a change in the settings: all that can be is changed at once; the land, the trees and the shadows on them want the place built anew (applyGraphics)
 function changeGraphics() {
@@ -759,7 +760,7 @@ async function startRide(p) {
   // trails in early make every height lookup, mesh and tree on the way dearer, and the load 1-2 s slower).
   // What needs no ground (parsing, berms and jumps, lookups) is worked out while the ground downloads.
   // one step a frame, so the ground's tiles keep coming in between steps
-  const ways = () => [...(osm && osm.elements || []), ...ride.drawn.map(wayOf)];
+  const ways = () => [...withCity(osm && osm.elements || [], spot && spot.id), ...ride.drawn.map(wayOf)];
   // worked out beforehand for this very place, and nobody has drawn a trail of their own here (src/headstart.js)
   const planOf = ({ plan }) => { if (!plan || ride.drawn.length || plan.at[0] !== frame.lat0 || plan.at[1] !== frame.lon0) return false; const area = {}; ride.parsed = { osm, area, steps: openSteps(plan, area) }; return true; };
   const prepare = () => {

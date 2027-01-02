@@ -92,13 +92,14 @@ export function ridThrough(list, index) {
   const out = [], T = THROUGH, C = index.cell;
   for (const b of list) {
     const [x0, x1, z0, z1] = boxOf(b); let of = null;
-    for (let i = Math.floor(x0 / C); i <= x1 / C; i++) for (let j = Math.floor(z0 / C); j <= z1 / C; j++) { const a = index.map.get(i * 73856093 ^ j * 19349663); if (a) for (let k = 0; k < a.length; k += 2) { const t = index.trails[a[k]]; if (t.kind !== 'mtb') continue; of ||= new Map(); let q = of.get(t); if (!q) of.set(t, (q = new Set())); q.add(a[k + 1]); } }
+    for (let i = Math.floor((x0 - 2) / C); i <= (x1 + 2) / C; i++) for (let j = Math.floor((z0 - 2) / C); j <= (z1 + 2) / C; j++) { const a = index.map.get(i * 73856093 ^ j * 19349663); if (a) for (let k = 0; k < a.length; k += 2) { const t = index.trails[a[k]]; if (t.kind !== 'mtb') continue; of ||= new Map(); let q = of.get(t); if (!q) of.set(t, (q = new Set())); q.add(a[k + 1]); } }
     if (!of) continue; const inside = (x, z) => x > x0 && x < x1 && z > z0 && z < z1 && within(b.outer, x, z) && !(b.holes || []).some((h) => within(h, x, z));
     for (const [t, q] of of) {
-      let pts = null, s = 0, first = 0, end = false, last = -1; const stop = (at, atEnd) => { if (pts && at - first >= (end || atEnd ? T.END : T.LEAST)) out.push({ b, pts }); pts = null; };
+      // (a stone lane, src/city.js, is free for the whole of its width, however short the corner that stands in it)
+      let pts = null, s = 0, first = 0, end = false, last = -1; const wide = t.lane ? t.width / 2 + 0.2 : 0, stop = (at, atEnd) => { if (pts && at - first >= (end || atEnd ? T.END : wide ? 0 : T.LEAST)) out.push({ b, pts }); pts = null; };
       for (const i of [...q].sort((a, c) => a - c)) {
         const a = t.pts[i - 1], c = t.pts[i], l = Math.hypot(c.x - a.x, c.z - a.z), n = Math.max(1, Math.ceil(l / T.STEP)); if (i !== last + 1) stop(s, false); last = i;
-        for (let k = i === 1 ? 0 : 1; k <= n; k++) { const at = s + l * k / n, x = a.x + (c.x - a.x) * k / n, z = a.z + (c.z - a.z) * k / n; if (!inside(x, z)) { stop(at, false); continue; } if (!pts) { pts = []; first = at; end = i === 1 && k === 0; } pts.push([x, z]); }
+        for (let k = i === 1 ? 0 : 1; k <= n; k++) { const at = s + l * k / n, x = a.x + (c.x - a.x) * k / n, z = a.z + (c.z - a.z) * k / n; if (!inside(x, z) && !(wide && (inside(x - (c.z - a.z) / l * wide, z + (c.x - a.x) / l * wide) || inside(x + (c.z - a.z) / l * wide, z - (c.x - a.x) / l * wide)))) { stop(at, false); continue; } if (!pts) { pts = []; first = at; end = i === 1 && k === 0; } pts.push([x, z]); }
         s += l;
       }
       stop(s, last === t.pts.length - 1);
@@ -120,7 +121,7 @@ export function cutBack(b, pts) {
 // the houses with every bike trail free
 export function freeTrails(list, index) {
   let look = list; for (let n = 0; n < 3 && look.length; n++) {
-    const of = new Map(); for (const { b, pts } of ridThrough(look, index)) if (!of.has(b)) { const r = n < 2 && cutBack(b, pts); of.set(b, r ? { ...b, outer: r } : null); } if (!of.size) break;
+    const of = new Map(); for (const { b, pts } of ridThrough(look, index)) if (!of.has(b)) { const r = n < 2 && cutBack(b, pts); of.set(b, r ? { ...b, outer: r, trades: null, wall: undefined } : null); } if (!of.size) break;   // (its walls are others now: what is sold there is found anew)
     list = list.flatMap((b) => (!of.has(b) ? [b] : of.get(b) ? [of.get(b)] : [])); look = [...of.values()].filter(Boolean);   // (only what was cut is looked at again: another trail may run through it)
   }
   return list;
@@ -265,7 +266,7 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null, 
   const h = Math.max(b.known ? Math.max(b.h - rise * 0.8, b.h * 0.6, 2.4) : b.h, clear), S = styleOf(place, b, area, h), top = base + h, bot = base - BUILDING.SINK;
   const kind = pitched && wings ? (S.gable ? 'gable' : 'hip') : pitched && area <= BUILDING.HIP_MAX_AREA && convex(r) ? 'pyramid' : 'flat';
   const big = b.big = kind === 'flat' && isBigBox(S, r, area, h, b) ? restyleBox(S, b.id) : null;   // (a store, a school: src/bigbox.js)
-  const second = !big && kind === 'flat' && isHotel(S, r, area, { place, church: b.church }) ? restyle(S, b.id) : null, W = r.map((p, i) => baysOf(Math.hypot(r[(i + 1) % n][0] - p[0], r[(i + 1) % n][1] - p[1]), S.hut));   // (a hotel: src/hotel.js)
+  const second = !big && kind === 'flat' && isHotel(S, r, area, { place, church: b.church }) ? restyle(S, b.id, place) : null, W = r.map((p, i) => baysOf(Math.hypot(r[(i + 1) % n][0] - p[0], r[(i + 1) % n][1] - p[1]), S.hut));   // (a hotel: src/hotel.js)
   // (in the mountains a house too crooked or too tall for a gable has the same skirt of roof, and nothing else of a hotel's)
   const crooked = kind === 'flat' && !second && !big && wearsSkirt(S, place, area, b), skirted = (second || crooked) && skirtOf(r, S, b.id, top, place, b.deck, crooked ? 1 : undefined), wtop = kind === 'flat' && !skirted ? top + (S.hut ? 0.1 : BUILDING.PARAPET) : top;
   // a wall ends under the roof: where the outline stands out a little past the box its roof is laid over, the slope is already below

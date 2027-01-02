@@ -92,17 +92,16 @@ export function watch(p, riders, dt) {
   return began;
 }
 
-// at: x, y, z, size. pose: which way they face (sin, cos), look, cheer. lie: the rise of the ground to their right and behind them, their own place in time, how far over they lean.
+// at: x, y, z, size. pose: which way they face (sin, cos), look, cheer. A size below zero: they came without a bike (src/folk.js lying). lie: the rise of the ground to their right and behind them, their own place in time, how far over they lean.
 // Two shapes a corner, and the shader goes from one to the other; the head turns about the neck
-export const NO_BIKE = 0.3;   // m: whoever films has the bike lying further to the right than this, and nothing of their own; a size below zero leaves it out
 export function folkMaterial(U, neck) {
   const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), NECK = { value: new THREE.Vector4(...neck.flat()) };   // (not written into the shader: all of them share one program)
   m.onBeforeCompile = (sh) => {
     sh.uniforms.crowdT = U; sh.uniforms.neckA = NECK; sh.uniforms.wetP = WET_U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-      attribute vec3 cheer, cheerNormal, hue; attribute vec2 part; attribute vec4 at, pose; attribute vec4 lie; attribute vec3 kitA, kitB, kitC; uniform float crowdT; uniform vec4 neckA; uniform vec4 wetP; varying vec3 vHue;`)
+      attribute vec3 cheer, cheerNormal, hue; attribute vec3 part; attribute vec4 at, pose; attribute vec4 lie; attribute vec3 kitA, kitB, kitC; uniform float crowdT; uniform vec4 neckA; uniform vec4 wetP; varying vec3 vHue;`)
       .replace('#include <beginnormal_vertex>', `
-        float hop = lie.w == 0.0 ? pose.w : 0.0, t = crowdT * 9.0 + lie.z * 6.28, up = pose.w - hop * (0.07 - 0.07 * sin(t * 1.7)); vec3 q = at.w < 0.0 && position.x > ${NO_BIKE.toFixed(2)} ? vec3(0.0) : mix(position, cheer, up), objectNormal = normalize(mix(normal, cheerNormal, up) + vec3(0.0, 1e-4, 0.0));
+        float hop = lie.w == 0.0 ? pose.w : 0.0, t = crowdT * 9.0 + lie.z * 6.28, up = pose.w - hop * (0.07 - 0.07 * sin(t * 1.7)); vec3 q = at.w < 0.0 && part.z > 0.5 ? vec3(0.0) : mix(position, cheer, up), objectNormal = normalize(mix(normal, cheerNormal, up) + vec3(0.0, 1e-4, 0.0));
         if (part.y > 0.5) { float c = cos(pose.z), s = sin(pose.z); mat2 r = mat2(c, -s, s, c); vec2 o = mix(neckA.xy, neckA.zw, up); q.xz = o + r * (q.xz - o); objectNormal.xz = r * objectNormal.xz; }
         q.y += 0.035 * hop * abs(sin(t * 0.8)) * step(0.35, q.y);
         q.y += lie.x * q.x + lie.y * q.z; q.x += lie.w * q.y;
@@ -113,7 +112,7 @@ export function folkMaterial(U, neck) {
     lightOnce(sh, true); hazeOnce(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHue;').replace('#include <color_fragment>', 'diffuseColor.rgb = vHue;');
   };
-  m.customProgramCacheKey = () => 'dirtline-crowd5';
+  m.customProgramCacheKey = () => 'dirtline-crowd6';
   return m;
 }
 export const PER = { at: 4, pose: 4, lie: 4, kitA: 3, kitB: 3, kitC: 3 };
@@ -122,7 +121,7 @@ export function neckOf(g) { const o = [[0, 0], [0, 0]]; let n = 0; for (let i = 
 function folkMesh(g, U, max, name) {
   const G = new THREE.InstancedBufferGeometry(), byte = (a) => { const b = new THREE.InterleavedBuffer(a, 4); return new THREE.InterleavedBufferAttribute(b, 3, 0, true); };
   G.setAttribute('position', new THREE.BufferAttribute(g.position, 3)); G.setAttribute('cheer', new THREE.BufferAttribute(g.cheer, 3)); G.setAttribute('normal', byte(g.normal)); G.setAttribute('cheerNormal', byte(g.cheerNormal)); G.setAttribute('hue', new THREE.BufferAttribute(g.color, 3));
-  G.setAttribute('part', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(g.part, 4), 2, 0, false)); G.setIndex(new THREE.BufferAttribute(g.index, 1));
+  G.setAttribute('part', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(g.part, 4), 3, 0, false)); G.setIndex(new THREE.BufferAttribute(g.index, 1));
   for (const k in PER) { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * PER[k]), PER[k]); a.setUsage(THREE.DynamicDrawUsage); G.setAttribute(k, a); }
   G.instanceCount = 0; const m = new THREE.Mesh(G, folkMaterial(U, neckOf(g))); m.name = name; m.frustumCulled = false; m.matrixAutoUpdate = false; m.visible = false; return overShade(m);
 }
@@ -164,7 +163,7 @@ export class Crowd {
     if (!folk) { loadFolk(); return; }
     this.T.value = (this.T.value + dt) % 1000; const { R, MAX } = this.q;
     if (this.world !== world) { this.world = world; this.land = { ...landOf(world), trunk: (x, z, r) => world.trunkNear(x, z, r), road: (x, z) => !!world.roads.at(x, z) }; }
-    const folk0 = world.bases ? world.bases.folk : null; if (!this.plan || folk0 !== this.base) { this.base = folk0; this.plan = planCrowd(this.runs, world.featureList).concat(folk0 || [], this.more); this.near = []; this.cx = Infinity; }
+    const folk0 = world.bases ? world.bases.folk : null, lane0 = world.lanes ? world.lanes.folk : null; if (!this.plan || folk0 !== this.base || lane0 !== this.lane) { this.base = folk0; this.lane = lane0; this.plan = planCrowd(this.runs, world.featureList).concat(folk0 || [], lane0 || [], this.more); this.near = []; this.cx = Infinity; }
     if (!((at.x - this.cx) ** 2 + (at.z - this.cz) ** 2 < CROWD.STEP ** 2)) {
       this.cx = at.x; this.cz = at.z; const far = (R + CROWD.STEP) ** 2;
       this.near = this.plan.filter((p) => (p.x - at.x) ** 2 + (p.z - at.z) ** 2 < far);

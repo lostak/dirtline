@@ -49,7 +49,7 @@ export const shareAt = (lat, lon, treeless = false) => (treeless ? 0 : lat > L.C
 export function planLadders(trails, features, index, share) {
   const out = [], coast = +(share >= L.SHARE.coast); if (!(share > 0)) return out;
   for (const t of trails) {
-    if (t.kind !== 'mtb' || t.build || t.len < 120) continue; const g = t.tags || {}, d = Math.max(0, Math.min(4, t.diff < 0 ? 1 : t.diff));
+    if (t.kind !== 'mtb' || t.build || t.lane || t.len < 120) continue; const g = t.tags || {}, d = Math.max(0, Math.min(4, t.diff < 0 ? 1 : t.diff));
     if (wooden(g) || (g.highway && g.highway !== 'path') || L.SMOOTH.test(t.name || '')) continue;
     const r = rng(hashStr(`ladder/${t.id}`)); if (r() >= share * (t.diff < 0 ? L.UNSAID : 1)) continue;
     const half = L.HALF[d], high = L.HIGH[0] + (L.HIGH[1] - L.HIGH[0]) * Math.max(0.15, Math.min(1, d / 3)), n = Math.min(L.MOST[coast], 1 + Math.floor(t.len / L.GAP[coast] * r()));

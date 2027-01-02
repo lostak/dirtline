@@ -29,7 +29,8 @@ export class Band {
   static ahead(slow) { return Math.max(BAND.AHEAD[0], Math.min(BAND.AHEAD[1], slow * 2.5)); }
   // every frame. o: src/tune.js Energy.step; level: 1 soft, 2 full; quiet: a share of it (somebody talks, a menu)
   frame(dt, o, level, quiet = 1) {
-    if (!this.tune) return; const c = this.c, t = c.currentTime, e = this.e.step(dt, o), G = this.out.gain; this.now = e; const gap = this.last == null ? 0 : t - this.last; this.last = t; this.slow = Math.max(Math.min(gap, 1), (this.slow || 0) * 0.97); const ahead = Band.ahead(this.slow);
+    if (!this.tune) return; const c = this.c, t = c.currentTime, gap = this.last == null ? 0 : t - this.last, e = this.e.step(Math.max(dt, Math.min(gap, 2)), o), G = this.out.gain; this.now = e; this.last = t;   // (by the music's own clock: on a slow machine the game's runs behind it)
+    this.slow = Math.max(Math.min(gap, 1), (this.slow || 0) * 0.97); const ahead = Band.ahead(this.slow);
     G.cancelScheduledValues(t); G.setTargetAtTime((BAND.LEVEL[level] || 0) * quiet * (o.calm ? BAND.CALM : 1), t, 0.15); G.setTargetAtTime(0, t + ahead + BAND.LEASE, 0.15);
     this.lid.frequency.setTargetAtTime(e.drums ? BAND.OPEN[Math.min(4, e.layers)] : BAND.FLY, t, e.drums ? 0.12 : 0.25); if (e.landed && e.layers >= 2) this.crash(t + 0.01, 0.5);
     this.write(t + ahead, e.layers, e.drums);
