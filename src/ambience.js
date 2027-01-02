@@ -44,6 +44,7 @@ export function cricketLoop(rate, C = CRICKETS) {
 
 // A campfire near by: a low flutter under it and, over that, twigs that snap, in bursts and never in step
 export const CRACKLE = { SECS: 7, GAIN: 0.34, SNAPS: 95 };
+export const lavaGain = (loud) => 1.4 * clamp(loud, 0, 1);   // (a lake of lava: most of it is under what a small speaker plays)
 export const crackleGain = (loud) => CRACKLE.GAIN * clamp(loud, 0, 1);
 export function crackleLoop(rate, C = CRACKLE) {
   const n = Math.round(rate * C.SECS), out = new Float32Array(n), h = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233 + 9.7) * 43758.5453; return v - Math.floor(v); };

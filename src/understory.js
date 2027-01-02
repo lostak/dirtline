@@ -264,7 +264,7 @@ export class Understory {
       ground: (x, z) => world.ground(x, z),
       normalY: (x, z) => world.normal(x, z).y, tilt: (x, z) => world.normal(x, z),
       trailEdge: (x, z) => { const n = world.index.nearest(x, z, PLANT.TRAIL_STRIP + 4, (t) => t.kind !== 'run'); return n ? n.dist - n.trail.width / 2 : Infinity; },
-      blocked: (x, z) => (world.features && world.features.height(x, z) > 0.01) || world.wet(x, z) || (world.bareRock && world.bareRock(x, z) > 0.35) || world.nearLift(x, z, 6) || (world.tableNear && world.tableNear(x, z)) || !!(world.bridges && world.bridges.on(x, z, BRIDGE.RAMP + 0.4))
+      blocked: (x, z) => (world.features && world.features.height(x, z) > 0.01) || world.wet(x, z) || (world.bareRock && world.bareRock(x, z) > 0.35) || (world.barren && world.barren(x, z, lot(Math.round(x * 3), Math.round(z * 3)))) || world.nearLift(x, z, 6) || (world.tableNear && world.tableNear(x, z)) || !!(world.bridges && world.bridges.on(x, z, BRIDGE.RAMP + 0.4))
         || (!!world.lawn && world.lawn(x, z) && lot(Math.round(x * 3), Math.round(z * 3)) > GARDEN * 0.25)   // (a bed here and there)
         || (!!world.mown && world.mown(x, z) && lot(Math.round(x * 3), Math.round(z * 3)) > GARDEN),
     };

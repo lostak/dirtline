@@ -318,6 +318,7 @@ export class Grass {
       if (world.bridges && world.bridges.on(gx, gz, BRIDGE.RAMP + 0.2)) continue;     // nor up through a deck or its ramps
       if (world.wet && world.wet(gx, gz)) continue;                     // no meadow on a lake
       if (world.bareRock && world.bareRock(gx, gz) > 0.35) continue;    // nor on bare rock
+      if (world.barren && world.barren(gx, gz, hash(i + 17, j - 71))) continue;   // nor on ash
       if (world.lawn && world.lawn(gx, gz)) continue;                   // (a lawn of its own: src/lawns.js)
       const mown = !!world.mown && world.mown(gx, gz); if (mown && hash(i - 83, j + 41) > LAWN.LEFT) continue;   // a lawn: a tuft left standing here and there
       // the ground's own colour here: how thick the grass is, and what colour

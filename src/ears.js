@@ -25,7 +25,7 @@ export class Ears {
 
 // The sound of a film (src/filming.js): while its pictures are drawn, whatever the game would play is written down with the picture it
 // belongs to, and played afterwards in one go, into a file instead of the speakers.
-const PLAYED = ['update', 'event', 'thud', 'flop', 'splash', 'plank', 'slap', 'friends', 'car', 'rails', 'horn', 'thunder', 'bell', 'hoot', 'brook', 'crickets', 'crackle', 'call', 'space'];
+const PLAYED = ['update', 'event', 'thud', 'flop', 'splash', 'plank', 'slap', 'friends', 'car', 'rails', 'horn', 'thunder', 'bell', 'hoot', 'brook', 'crickets', 'crackle', 'lava', 'call', 'space'];
 const SET = ['planks', 'loam', 'snow', 'rainLevel'];
 const copy = (a) => (Array.isArray(a) ? a.map(copy) : a && typeof a === 'object' ? { ...a } : a);
 export class Tape {

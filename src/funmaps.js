@@ -23,6 +23,7 @@ const hills = (x, z, m, seed = 0) => noise(x / m + seed, z / m - seed) * 0.6 + n
 const isle = (x, z, a, b) => 1 - ss(0.72, 1.2, (Math.abs(x) / a) ** 2.6 + (Math.abs(z) / b) ** 2.6 + (hills(x, z, 420, 3) - 0.5) * 0.5);
 const pipeAt = (z) => 95 * Math.sin(z / 165) + 26 * Math.sin(z / 71 + 1);   // where the canyon's floor runs
 
+const CRATER = { x: 0, z: 0, r: 34, y: 294 };   // the lake of lava: its middle, how far out it reaches and its level (m)
 // Heights in metres round each map's middle: x east, z south. Shapes are 20 m and more across, so the ~8 m height tiles hold them.
 const LAND = {
   // one long even slope to the south from a steep roll-in, hills either side
@@ -30,8 +31,8 @@ const LAND = {
     + 13 * (1 - ss(-860, -765, z)) + 125 * ss(330, 720, Math.abs(x)) * hills(x, z, 300, 11) + 5 * hills(x, z, 150, 5)) * isle(x, z, 1150, 1500),
   // a volcano with a crater in it
   cinder: (x, z) => {
-    const r = Math.hypot(x, z), a = Math.atan2(z, x), out = 372 * Math.exp(-Math.max(0, r - 170) / 780), rim = r < 170 ? -78 * (1 - (r / 170) ** 2) ** 2 : 0;
-    return (out + rim + 9 * Math.sin(a * 11 + 3 * hills(x, z, 500, 2)) * ss(260, 620, r) + 7 * hills(x, z, 160, 8)) * isle(x, z, 1500, 1500);
+    const r = Math.hypot(x, z), a = Math.atan2(z, x), out = 372 * Math.exp(-Math.max(0, r - 170) / 780), rim = r < 170 ? -78 * (1 - (r / 170) ** 2) ** 2 : 0, deep = 1 - ss(CRATER.r * 0.72, CRATER.r * 1.5, r);   // (a lake of lava lies in the bottom of it)
+    if (deep >= 1) return CRATER.y - 5; const h = (out + rim + 9 * Math.sin(a * 11 + 3 * hills(x, z, 500, 2)) * ss(260, 620, r) + 7 * hills(x, z, 160, 8)) * isle(x, z, 1500, 1500); return deep > 0 ? mix(h, CRATER.y - 5, deep) : h;
   },
   // red mesas with a round-bottomed canyon winding down through them
   sidewinder: (x, z) => {
@@ -48,10 +49,11 @@ const LAND = {
 const height = (id, x, z) => { const h = LAND[id](x, z); return h > 0.35 ? h : 0; };
 
 // ---------- the maps ----------
+// ash: volcanic ground (src/ash.js); soil: the colour of its dirt (linear), where the picture from above can't tell it; lava: a lake of it (src/lava.js)
 // lat, lon: the pin, which is the middle of the land. trail: the one you start on. dry: 0 green .. 1 desert (src/climate.js)
 export const FUN = [
   { id: 'fun-airtime', land: 'airtime', name: 'Airtime Island', look: 'Jump lines', lat: 30, lon: -148.5, trail: 'First Flight', dry: 0.1, blurb: 'One long slope and four jump lines that keep getting bigger. Take the chair back up and go again.' },
-  { id: 'fun-cinder', land: 'cinder', name: 'Cinder Cone', look: 'Volcano', lat: 30, lon: -144.5, trail: 'Lava Snake', dry: 0.35, blurb: 'Drop off the crater rim of a volcano, down black ash toward the sea.' },
+  { id: 'fun-cinder', land: 'cinder', name: 'Cinder Cone', look: 'Volcano', lat: 30, lon: -144.5, trail: 'Lava Snake', dry: 0.35, ash: 1, soil: [0.088, 0.05, 0.037], lava: CRATER, blurb: 'Drop off the crater rim of a volcano, past a lake of lava and down black ash toward the sea.' },
   { id: 'fun-sidewinder', land: 'sidewinder', name: 'Sidewinder Canyon', look: 'Natural halfpipe', lat: 33.5, lon: -148.5, trail: 'The Pipe', dry: 1, slab: { much: 0.3, hue: [1.5, 0.88, 0.54], light: 0.33, kind: 'sand' }, blurb: 'A two-kilometre red rock halfpipe. Swing from wall to wall all the way down.' },
   { id: 'fun-corkscrew', land: 'corkscrew', name: 'Corkscrew Peak', look: 'Berm mountain', lat: 33.5, lon: -144.5, trail: 'Berm Factory', dry: 0, blurb: 'Corner after corner of tall berms through the forest, off a peak you can circle.' },
 ].map((m) => ({ ...m, kind: 'fun', place: 'Fun map', added: '2026-12-24' }));
@@ -84,7 +86,7 @@ export function funHeights(z, tx, ty, n = 256) {
 // colours (sRGB): open ground, bare ground where it is steep, forest. woods: the share of forest. line: m above which nothing grows
 const LOOK = {
   airtime: { open: [126, 141, 72], bare: [150, 126, 92], woods: 0.42, wood: [40, 60, 30], clear: 265 },
-  cinder: { open: [57, 56, 59], bare: [86, 58, 50], woods: 0.5, wood: [42, 62, 32], line: 90 },
+  cinder: { open: [47, 45, 47], bare: [80, 47, 38], woods: 0.5, wood: [42, 62, 32], line: 46 },
   sidewinder: { open: [186, 112, 74], bare: [160, 78, 48], woods: 0 },
   corkscrew: { open: [112, 134, 66], bare: [132, 116, 88], woods: 0.72, wood: [36, 56, 28] },
 };
@@ -103,7 +105,13 @@ export function paintFun(px, n, [z, tx, ty]) {
       const beach = 1 - ss(3, 8, h), bare = ss(0.42, 0.75, slope + (noise(x / 30, y / 30) - 0.5) * 0.25);
       const band = m.land === 'sidewinder' ? 0.86 + 0.28 * noise(h / 5, 3) : m.land === 'cinder' ? 0.85 + 0.35 * noise(x / 90, y / 90) : 0.9 + 0.2 * noise(x / 70, y / 70);
       col = [0, 1, 2].map((q) => mix(mix(L.open[q], L.bare[q], bare) * band, SAND[q], beach));
-      if (m.land === 'cinder') { const green = 1 - ss(60, 130, h + 40 * (noise(x / 120, y / 120) - 0.5)); col = col.map((v, q) => mix(v, mix([104, 124, 66][q], SAND[q], beach), green * (1 - bare))); }
+      if (m.land === 'cinder') {
+        // rust-red cinder in drifts, most of it high up; old flows of black lava down the sides, with ragged edges; sulphur at the crater; and green only at the foot
+        const r = Math.hypot(x, y), a = Math.atan2(y, x), ragged = (noise(x / 26, y / 26) - 0.5) * 0.5 + (noise(x / 9, y / 9) - 0.5) * 0.22;
+        const red = ss(0.5, 0.64, hills(x, y, 210, 41) + ragged * 0.35 + 0.1 * ss(120, 330, h)) * 0.85, flow = ss(0.6, 0.68, 0.5 + 0.5 * Math.sin(a * 7 + 1.3 * hills(x, y, 380, 5) * 4) + ragged) * ss(185, 260, r), yellow = ss(0.55, 0.72, noise(x / 17 + 5, y / 17) + ragged * 0.5) * ss(CRATER.r * 1.1, CRATER.r * 1.4, r) * (1 - ss(70, 120, r));
+        col = col.map((v, q) => mix(mix(mix(v, [88, 51, 42][q], red * (1 - beach)), [31, 30, 33][q], flow * (1 - beach)), [132, 118, 70][q], yellow * 0.6));
+        const green = 1 - ss(22, 58, h + 26 * (noise(x / 120, y / 120) - 0.5)); col = col.map((v, q) => mix(v, mix([104, 124, 66][q], SAND[q], beach), green * (1 - bare)));
+      }
       wood = L.woods ? ss(1 - L.woods - 0.06, 1 - L.woods + 0.06, 0.5 + (hills(x, y, 170, 17) - 0.5) * 1.9) * (1 - beach) * (1 - bare) : 0;
       if (L.line) wood *= 1 - ss(L.line, L.line + 40, h);
       if (L.clear) wood *= ss(L.clear, L.clear + 60, Math.abs(x + 20));
@@ -162,6 +170,7 @@ const TRAILS = {
     { name: 'Ash Chute', diff: 3, jumps: [1.4, 2.2, 90, 130, 0], pts: trace('cinder', [-180, -40], { grade: 0.26, swing: 60, len: 1500, R: 12 }) },
     { name: 'Cinder Spiral', diff: 0, jumps: [0.4, 0.8, 30, 60, 1], pts: trace('cinder', [150, -105], { grade: 0.085, len: 3800, side: -1 }) },
     { lift: 'Crater Chair', pts: [[1130, 20], [186, 20]] },
+    { name: 'Devil\'s Bowl', diff: 2, jumps: [0.9, 1.6, 42, 64, 0.2], pts: trace('cinder', [-128, 74], { grade: 0.145, len: 900, side: 1, R: 12, stop: CRATER.y + 10 }) },   // down the inside of the crater, round the lava
   ],
   sidewinder: () => [
     { name: 'The Pipe', diff: 1, jumps: [0.8, 1.4, 60, 100, 0.5], pts: run(-960, 960, (z) => pipeAt(z) + 17 * Math.sin(z / 27)) },
@@ -176,6 +185,11 @@ const TRAILS = {
     { lift: 'Summit Chair', pts: [[1020, -60], [70, -10]] },
   ],
 };
+// where the ground steams (src/steam.js): round the lava, on the crater's wall and here and there on the way down. [{ id, kind, x, z, r }]
+export function funVents(m) {
+  if (!m.lava) return []; const L = m.lava;
+  return Array.from({ length: 26 }, (_, i) => { const a = i * 2.39996, r = i < 9 ? L.r * (1.5 + 0.5 * cell(i, 7)) : i < 17 ? 110 + 75 * cell(i, 8) : 230 + 420 * cell(i, 9); return { id: 7001 + i * 977, kind: 0, x: L.x + Math.cos(a) * r, z: L.z + Math.sin(a) * r, r: 0.4 + 0.5 * cell(i, 3) }; });
+}
 // the map's trails and lift as Overpass elements (src/trails.js parseArea reads them like any others)
 const areas = new Map();
 export function funArea(m) {

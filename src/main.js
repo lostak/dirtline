@@ -56,6 +56,7 @@ import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { byArea, homeArea } from './areas.js';
 import { measure as inUnits, wordsIn } from './measure.js';
+import { lavaHeard } from './ash.js';
 import { FUN, FUN_START, findFun, funAt, funArea } from './funmaps.js';
 import { Sound, TRAIN_HEARD } from './sound.js';
 import { SPACE, heardAt } from './space.js';
@@ -918,7 +919,7 @@ function pickStart(p, at = null) {
 function exitRide() {
   closeReplay();
   if (ride) ride.token = null; document.body.classList.remove('lifting');
-  together.stop(); stages.quit();
+  together.stop(); stages.quit(); if (turns) { turns.T = null; turns.h.kit(null); }
   peakLabels.set([]);
   ride = null;
   if (world) { world.dispose(); world = null; } birds.hide();
@@ -937,8 +938,8 @@ $('loadBack').onclick = exitRide;
 let openPanel = null, trailTab = 'mtb', trailSort = 'near', trailQ = '';
 function togglePanel(id) {
   if (openPanel && openPanel !== id) $(openPanel).classList.add('hide');
-  openPanel = openPanel === id ? null : id;
-  $(id).classList.toggle('hide', openPanel !== id);
+  const shut = openPanel === 'turnsp'; openPanel = openPanel === id ? null : id;
+  $(id).classList.toggle('hide', openPanel !== id); if (shut && openPanel !== 'turnsp') turnsClosed();
   document.body.classList.toggle('dopen', openPanel === 'dailyp');
   if (openPanel === 'trails') { renderTrails(); tutEvent({ type: 'trails' }); }
   if (openPanel === 'settings') gfxPanel.draw();
@@ -985,7 +986,7 @@ function renderRunMedals(run) {
 // the three goals of a bike trail (src/goals.js), once its ground is measured: what stands on it then is where it stays
 const goalsFor = (r) => { if (!r || !r.statsOk || !world || r.kind !== 'mtb') return null; if (!r._goals || r._goals.of !== world.featureList) { world.knownDrops(); r._goals = goalsOf(r, world.featureList, (x, z) => world.ground(x, z)); r._goals.of = world.featureList; } return r._goals; };
 const spoken = (kmh) => (settings.units === 'imperial' ? `${Math.round(kmh / 1.609344)} mph` : `${Math.round(kmh)} km/h`);
-function chaseGoals(run) { const g = !run.judge && !run.chase && goalsFor(run.route); if (g) run.chase = new Tally(g, progress.goalsOf(trailId(run.route))); showGoals(run); }
+function chaseGoals(run) { const g = !run.judge && !run.turn && !run.chase && goalsFor(run.route); if (g) run.chase = new Tally(g, progress.goalsOf(trailId(run.route))); showGoals(run); }
 // the line under the clock: what is done, and how far you are with what isn't. Written only when it changes
 function showGoals(run) {
   const c = run.chase, el = $('runGoals'); if (!c) { el.innerHTML = ''; run.goalSaid = ''; return; } const done = c.done(), key = `${done}/${c.falls > 0}/${c.g.need ? c.flown.size : Math.round(c.fast / 2)}/${c.points}`; if (key === run.goalSaid) return; run.goalSaid = key;
@@ -1108,11 +1109,21 @@ $('replayTut').onclick = () => { togglePanel('settings'); startTutorial(); };
 
 // ---------- runs ----------
 // a trail picked from a list or the map: a run down it, or the first stage of an enduro
-function rideTrail(r) { if (settings.race === '2' && stages.start(r)) return; teleportToRoute(r); }
+function rideTrail(r) { if (settings.race === '4') { needTurns().then((t) => { if (ride && world) t.open(r, routeKey(r)); }).catch(() => toast('That could not be loaded. Are you online?', 3000)); return; } if (settings.race === '2' && stages.start(r)) return; teleportToRoute(r); }
 // another trail may lie on the mountain's other side: the low sun goes with you
 function sunTo(r) {
   const L = S.LIGHTS[S.light], f = L && ride.place && skySet().light !== 'live' && fallAlong(r); if (!f) return; const lat = ride.place.lat, was = sunOver(L.dir, lat, sideFall()); sunFall = f; const now = sunOver(L.dir, lat, sideFall()); if (now[0] !== was[0]) setLight(ride.place);
 }
+// several riders on this one device (src/turns.js), loaded when somebody first asks for it
+let turns = null, turnsMod = null, wearing = null;
+const needTurns = () => (turnsMod ||= import('./turnsui.js').then((M) => (turns = new M.TurnsUi({
+  $, fmt: fmtTime, me: () => settings.rider || '', chime: (good) => sound.chime(good), ride: (r) => { $('result').classList.add('hide'); teleportToRoute(r); },
+  show: (on) => { if (on === (openPanel === 'turnsp')) return; if (on && tmap.isOpen) toggleMap(); togglePanel('turnsp'); },
+  kit: (jersey) => { if (jersey === wearing) return; wearing = jersey; dress(); },
+  names: () => ({ names: String(settings.turnNames || '').split('\n').filter(Boolean), rounds: +settings.turnRounds || 1 }), keep: (names, n) => { settings.turnNames = names.join('\n'); settings.turnRounds = String(n); saveSettings(); },
+}))).catch((e) => { turnsMod = null; throw e; }));
+// the card was closed: a game that is over is over, any other waits
+function turnsClosed() { const T = turns && turns.T; if (!T || T.over) { if (turns) { turns.T = null; turns.h.kit(null); } return; } if (turns.step === 'next') toast(`It is still ${T.name}'s turn. Pick the trail again to go on.`, 4200); }
 function teleportToRoute(r) {
   closeReplay(); sunTo(r);
   const a = r.pts[0], b = r.pts[Math.min(r.pts.length - 1, 3)];
@@ -1167,24 +1178,26 @@ function prepareRun(r, countdown) {
   run.cup = cupRun(r); run.season = countdown ? seasonRun(r) : null;
   run.late = !!run.daily && run.daily !== dayKey();   // a past daily rides as practice: no streak, no daily board
   const mine = bestOf(r);
-  run.best = (mine || {}).time || 0;
-  run.ownLine = run.ghostData = (mine || {}).ghost || null; run.ghostLook = (mine || {}).look || '';
+  run.turn = countdown && !ride.groupAt && turns ? turns.at(routeKey(r)) : null; if (run.turn) run.daily = run.cup = run.season = null;
+  run.best = run.turn ? 0 : (mine || {}).time || 0;
+  run.ownLine = run.ghostData = run.turn ? null : (mine || {}).ghost || null; run.ghostLook = (mine || {}).look || '';
   if (ride.place.challenge && (ride.place.trail === r.id || ride.place.trail === r.name)) { run.rival = ride.place.challenge; }
   if (ride.nextRival && ride.nextRival.route === r) { run.rival = ride.nextRival; ride.nextRival = null; }
+  if (run.turn) { const l = run.turn.lead; run.rival = l && l.line ? { ghost: l.line, time: l.time, name: l.name, look: lookCode({ ...kitIds(), jersey: turns.kitOf(l.i) }) } : null; }
   if (run.season) { const b = run.season.beat; run.rival = b ? { ghost: ghostOn(r, b.time, b.id), time: b.time, name: b.name, flat: true } : null; if (b) world.groundLine(run.rival.ghost).catch(() => {}); run.ghostData = null; }
-  run.splits = new Splits(r); run.against = againstOf(run, mine); showSplit(null); if (countdown && !run.against) setTimeout(() => { if (ride && ride.run === run) run.against ||= goldOf(run); }, 1200);   // (in the quiet of the countdown)
+  run.splits = new Splits(r); run.against = againstOf(run, run.turn ? null : mine); showSplit(null); if (countdown && !run.against) setTimeout(() => { if (ride && ride.run === run) run.against ||= goldOf(run); }, 1200);   // (in the quiet of the countdown)
   dressGhost(run.rival ? lookCode(run.rival.look || run.rival.ghost.look) : run.ghostLook);
   judgeRun(run, r); ride.run = run;
   const grp = countdown && ride.groupAt && ride.groupAt.key === routeKey(r) ? ride.groupAt : null; setRace(run, grp, countdown);
   $('result').classList.add('hide');
-  $('runBox').classList.remove('hide');
+  $('runBox').classList.remove('hide'); $('runBox').classList.toggle('turning', !!run.turn);
   $('runTime').textContent = '0:00.00';
   const held = together.holder(crewKey(r), run.best || null), info = (rec) => `${run.daily ? `<b class="dly">DAILY #${dailyNumber(run.daily)}${run.late ? ' · PRACTICE' : ''}</b> ` : run.cup ? `<b class="dly">CUP ${run.cup.i + 1} OF ${CUP.STAGES}</b> ` : run.season ? `<b class="dly">${run.season.run === 'q' ? 'QUALIFYING' : 'FINAL'}</b> ` : ''}${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${stages.at(r) ? ` · stage ${stages.e.i + 1} of ${stages.e.stages.length}` : run.race && !grp ? ` · race of ${run.race.length + 1}` : run.rival ? run.season ? '' : ` · beat ${run.rival.real ? 'your real self ' : run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${held && !held.you && !run.rival && !run.race ? ` · ${esc(held.name)} ${fmtTime(held.secs)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
-  $('runInfo').innerHTML = info(null);
+  $('runInfo').innerHTML = run.turn ? `<b class="dly">${esc(run.turn.name.toUpperCase())}</b><span>${run.rival ? `beat ${esc(run.rival.name)} ${fmtTime(run.rival.time)}` : 'sets the first time'}</span>` : info(null);
   if (run.judge) { $('runInfo').innerHTML = `${SHOW.NAME} · ${run.judge.jumps.length} jumps, a trick off each · gold is ${SHOW_MEDALS.gold}`; $('runMedals').innerHTML = ''; $('runTime').textContent = '0.0'; } else renderRunMedals(run);
   run.goalTold = 0; chaseGoals(run);
   // the trail record, when the leaderboard answers
-  if (!run.judge) board.top(...boardOf(run), 1).then((rows) => { if (ride && ride.run === run && rows[0]) $('runInfo').innerHTML = info(rows[0]); }).catch(() => {});
+  if (!run.judge && !run.turn) board.top(...boardOf(run), 1).then((rows) => { if (ride && ride.run === run && rows[0]) $('runInfo').innerHTML = info(rows[0]); }).catch(() => {});
   if (countdown) {
     ride.count = 3.2; ride.dropAt = 0; ride.fair = null;
     if (grp) { ride.gateAt = Math.max(Date.now() + 600, ride.groupAt.at); ride.count = (ride.gateAt - Date.now()) / 1000; ride.groupAt = null; const g = together.crew && together.crew.group; if (g && g.fair && g.at === grp.at) ride.fair = { g, at: ride.gateAt, said: false }; } else ride.gateAt = 0;
@@ -1302,11 +1315,13 @@ function startRun(dt) {
   recorder.tick(dt - late, then); recorder.mark(then); run.recFrom = recorder.t; recorder.tick(late, s);   // (you were through a part of this picture ago)
 }
 function restartRun() {
+  const T = ride && ride.run && ride.run.state === 'running' && ride.run.turn; if (T) { if (!T.again()) { finishRun('left'); return; } toast(`${T.name}'s fresh start. There is one a turn.`, 3000); }
   if (ride && stages.on && !stages.over && stages.done === stages.e.i && (!ride.run || ride.run.state === 'done')) { stages.next(); return; }   // this stage is ridden: on to the next
   const r = ride && (ride.run ? ride.run.route : ride.again || (ride.lastRun && ride.lastRun.route)); if (r) teleportToRoute(r);
 }
 function finishRun(res) {
   const run = ride.run; if (run.judge) { judged(run, res); return; }
+  if (run.turn) { ride.run = null; ride.again = run.route; $('runBox').classList.add('hide'); ghostModel.visible = false; recorder.mark(recState()); turns.done(res === 'finished' ? run.t : 0, run.ghost.slice()); if (run.turn.over && PORTAL) portalSdk.happy(); return; }   // (somebody else may be riding: nothing of it is yours)
   if (res === 'finished') {
     const pk = placeOf(run.route), rk = routeKey(run.route);
     if (!records.get(pk, rk)) { const leg = records.get(ride.placeKey, rk); if (leg) records.submit(pk, rk, leg.time, leg.ghost || [], leg.look); }   // carry an old pin-keyed best over
@@ -1618,7 +1633,7 @@ function raceOrder(run) {
 }
 // the same trail the other way: a race, or you and the clock
 $('resRace').onclick = () => { if (!ride || !ride.lastRun) return; if (stages.over) { const r = ride.lastRun.route, on = stages.crewed; $('result').classList.add('hide'); adBreak(() => { if (ride) stages.start(r, on); }); return; } settings.race = ride.lastRun.race && (settings.race === '1' || settings.race === '3') ? '0' : '1'; saveSettings(); renderRaceMode(); $('result').classList.add('hide'); const r = ride.lastRun.route; adBreak(() => { if (ride) teleportToRoute(r); }); };
-const RACE_SAYS = ['You, the clock and your best line.', 'Five riders set off with you. Where others have been down the trail, up to four of them ride their own run again, from its leaderboard.', 'Three trails, one after the other, against five riders. The lowest total time wins.', `${FIELD.MASS.N} riders set off with you, and you start behind them all, up to ten of them real ones from the leaderboard. On trails shorter than ${FIELD.MASS.LEN} m there are five.`];
+const RACE_SAYS = ['You, the clock and your best line.', 'Five riders set off with you. Where others have been down the trail, up to four of them ride their own run again, from its leaderboard.', 'Three trails, one after the other, against five riders. The lowest total time wins.', `${FIELD.MASS.N} riders set off with you, and you start behind them all, up to ten of them real ones from the leaderboard. On trails shorter than ${FIELD.MASS.LEN} m there are five.`, 'Two to six of you on this one device, one after the other. The best time wins.'];
 const renderRaceMode = () => { $('raceSay').textContent = RACE_SAYS[settings.race] || RACE_SAYS[0]; $('raceMode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.race)); };
 $('raceMode').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; settings.race = b.dataset.v; saveSettings(); renderRaceMode(); };
 renderRaceMode();
@@ -2473,7 +2488,7 @@ function frameBody(now, ms, dt) {
   }
   // the creek beside the trail, from its own side; crickets after dark
   { const cp = S.camera.position, e = S.camera.matrixWorld.elements; brookT -= dt; if (brookT <= 0) { brookT = BROOK.EVERY; brook = soundWanted() ? brookAt(world.water.creeks.around(cp.x, cp.z, BROOK.REACH, (x, z) => (world.terrain.has(x, z) ? world.terrain.ground(x, z) : null), WET[0]), cp.x, cp.z) : null; }
-    if (brook) brook.pan = brookPan(brook, cp.x, cp.z, e[0], e[2]); sound.brook(brook); sound.crickets(S.lamp * (1 - WET[3]));
+    if (brook) brook.pan = brookPan(brook, cp.x, cp.z, e[0], e[2]); sound.brook(brook); sound.crickets(S.lamp * (1 - WET[3]) * (world.lava ? 0 : 1)); sound.lava(soundWanted() ? lavaHeard(world.lava, cp.x, cp.y, cp.z, e[0], e[2]) : null);
     // the land throws the ride's sounds back (src/space.js)
     spaceT -= dt; if (spaceT <= 0) { spaceT = SPACE.EVERY; if (soundWanted()) { const s = heardAt(cp.x, cp.y, cp.z, (x, z) => (world.terrain.has(x, z) ? world.terrain.ground(x, z) : NaN), (x, z) => world.canopyAt(x, z)); s.pan = s.way[0] * e[0] + s.way[1] * e[2]; sound.space(s); } } }
   S.camera.updateMatrixWorld(); lookThrough(S.camera, replay || camMode || ride.lift ? null : (together.watchTarget() || bike).p);   // (nothing parked hides you: src/seethrough.js)
@@ -3074,7 +3089,7 @@ function ghostTag() {
   const [who, far] = ghostEl.firstChild.children, name = by.name, way = d > FIND.NEAR ? fmtNear(d) : ''; if (who.textContent !== name) who.textContent = name; if (far.textContent !== way) far.textContent = way;
   ghostEl.style.display = ''; ghostEl.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
 }
-function dress() { if (rider) { const vis = rider.visible; S.scene.remove(rider); disposeRider(rider); rider = buildRider({ ...lookOf(settings), grime, detail: riderDetail() }); rider.visible = vis; S.scene.add(rider); } if (bike) Object.assign(bike, { kind: cleanBike(settings.bike) }, setupOf()); }
+function dress() { if (rider) { const vis = rider.visible; S.scene.remove(rider); disposeRider(rider); rider = buildRider({ ...lookOf(wearing ? { ...settings, jersey: wearing } : settings), grime, detail: riderDetail() }); rider.visible = vis; S.scene.add(rider); } if (bike) Object.assign(bike, { kind: cleanBike(settings.bike) }, setupOf()); }
 function equip(kind, id) {
   const sets = kind === 'tyres' || kind === 'springs';   // (src/setup.js)
   if (!sets && kind !== 'you' && kind !== 'bike' && !progress.has(kind, id)) return;   // (you: who is under the helmet, src/person.js; bike: src/bikes.js)
