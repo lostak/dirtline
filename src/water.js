@@ -91,6 +91,31 @@ function clipSeg(a, b, E) {
   return [P(t0), P(t1), t1 < 1];
 }
 
+// A pond as the map has it is eight straight lines with corners between them. No shore is: a corner is rounded off (CUT m along either side at most, and no more
+// than SHARE of it), and a straight shore longer than EVERY m swings in and out by up to SWAY m. Only what nature or a digger has shaped (KEEP: what was
+// built), and only where the map is coarse (a ring of MOST points and more is drawn finely already). fixed[i]: where a map tile cuts it, the next tile goes on from that very spot
+export const CURVE = { CUT: 9, SHARE: 0.46, LEAST: 0.7, TURN: 0.14, STEP: 0.3, EVERY: 5, SWAY: 0.45, MOST: 160, KEEP: new Set(['ocean', 'swimming_pool', 'dock']) };
+const swayAt = (x, z) => 0.6 * Math.sin(x * 0.61 + 1.7 * Math.sin(z * 0.37)) + 0.4 * Math.sin(z * 0.83 - x * 0.29 + 2.1);   // (by the place, so the same from either side)
+export function roundShore(r, fixed = []) {
+  const n = r.length, { CUT, SHARE, LEAST, TURN, STEP, EVERY, SWAY } = CURVE; if (n < 3 || n > CURVE.MOST) return r; const out = [];
+  const side = r.map((a, i) => { const b = r[(i + 1) % n]; return Math.hypot(b[0] - a[0], b[1] - a[1]); });
+  const cut = r.map((p, i) => {   // how far from the corner its curve begins, 0: it stays a corner
+    const a = r[(i + n - 1) % n], b = r[(i + 1) % n], la = side[(i + n - 1) % n], lb = side[i]; if (fixed[i] || !la || !lb) return [0, 0];
+    const turn = Math.abs(Math.atan2((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]), (p[0] - a[0]) * (b[0] - p[0]) + (p[1] - a[1]) * (b[1] - p[1]))), d = Math.min(CUT, SHARE * la, SHARE * lb); return turn < TURN || d < LEAST ? [0, 0] : [d, turn];
+  });
+  for (let i = 0; i < n; i++) {
+    const p = r[i], a = r[(i + n - 1) % n], b = r[(i + 1) % n], la = side[(i + n - 1) % n], lb = side[i], [d, turn] = cut[i]; let from = p;
+    if (!d) out.push(p); else {
+      const A = [p[0] + (a[0] - p[0]) * d / la, p[1] + (a[1] - p[1]) * d / la], B = [p[0] + (b[0] - p[0]) * d / lb, p[1] + (b[1] - p[1]) * d / lb], k = Math.max(2, Math.min(7, Math.ceil(turn / STEP)));
+      for (let q = 0; q <= k; q++) { const t = q / k, u = 1 - t; out.push([u * u * A[0] + 2 * u * t * p[0] + t * t * B[0], u * u * A[1] + 2 * u * t * p[1] + t * t * B[1]]); } from = B;
+    }
+    // the straight on from here, but not along the edge of a map tile
+    const e = cut[(i + 1) % n][0], L = lb - d - e; if (L < EVERY || fixed[i] && fixed[(i + 1) % n]) continue; const k = Math.ceil(L / EVERY) , nx = (b[1] - p[1]) / lb, nz = -(b[0] - p[0]) / lb, ux = (b[0] - p[0]) / lb, uz = (b[1] - p[1]) / lb;
+    for (let q = 1; q < k; q++) { const t = (L * q) / k, x = from[0] + ux * t, z = from[1] + uz * t, w = SWAY * swayAt(x, z) * Math.min(1, 2 * Math.min(q, k - q) / k + 0.3); out.push([x + nx * w * Math.sign(nx || nz || 1), z + nz * w * Math.sign(nx || nz || 1)]); }
+  }
+  return out;
+}
+
 // One decoded tile -> { polys: [{ cls, flat, outer: [[x, z]...], holes: [[[x, z]...]] }], lines: [{ cls, w, pts }] }
 // in the local frame. (tx, ty): the tile at zoom z.
 export function waterFromTile(layers, z, tx, ty, frame) {
@@ -102,14 +127,14 @@ export function waterFromTile(layers, z, tx, ty, frame) {
     for (const f of wl.features) {
       if (f.type !== 3) continue;
       const cls = f.tags.class || 'lake', flat = WATER.FLAT.has(cls) || cls !== 'river';
-      let cur = null;
+      let cur = null; const shore = (c) => (CURVE.KEEP.has(cls) ? c.map(L) : roundShore(c.map(L), c.map((p) => p[0] <= 0 || p[1] <= 0 || p[0] >= E || p[1] >= E)));
       for (const ring of f.geom) {
         const a = ringArea(open(ring));
         if (Math.abs(a) < 1e-9) continue;
         const c = clipRing(ring, E);
         if (c.length < 3 || Math.abs(ringArea(c)) < 1) { if (a > 0) cur = null; continue; }
-        if (a > 0) { cur = { cls, flat, outer: c.map(L), holes: [] }; polys.push(cur); }
-        else if (cur) cur.holes.push(c.map(L));
+        if (a > 0) { cur = { cls, flat, outer: shore(c), holes: [] }; polys.push(cur); }
+        else if (cur) cur.holes.push(shore(c));
       }
     }
   }
