@@ -1,6 +1,7 @@
 // Riding together, in the game: other riders' bikes and name tags, the Riders panel (public room,
 // private crews, invite links, reactions, group runs) and the group-run banner. The networking
 // itself is crew.js; this file only draws and wires buttons. main.js hands in what it owns.
+import { Doings, tabOf, whyNot } from './doings.js';
 import { NIGHT, PLAY, nightHow, nightNews, nightWords } from './gamenight.js';
 import { Voice, canTalk, micError } from './net/voice.js';
 import * as THREE from '../vendor/three.module.min.js';
@@ -49,6 +50,8 @@ const MARK_M = 60;        // tyre tracks of other riders are laid within this
 const TAG_M = 450;        // name tags out to here (a crew's: as far as they are drawn)
 
 const VOICE_SAYS = { talking: '🎙 Talking', on: '🎙 Voice on', muted: 'Muted', calling: 'Connecting voice…', failed: 'Voice could not connect' };
+// the crew's games: which tile calls each (src/doings.js), and its name in a sentence
+const KINDS = { bike: ['crewBike', 'game of B-I-K-E'], jam: ['crewJam', 'trick jam'], fox: ['crewFox', 'game of Foxtail'], hide: ['crewHide', 'hide and seek'], slalom: ['crewSlalom', 'dual slalom'], dash: ['crewDash', 'race to a spot'], relay: ['crewRelay', 'relay'], show: ['crewShow', 'slopestyle contest'] };
 export class Together {
   // h: { scene, camera, colors, settings, getRide, getBike, getWorld, toast, pop, fmtNear, fmtTime, routeKey,
   //      routeForKey, currentRoute, rideRoute(route, at), teleport(x, z, yaw), isOpen(id), togglePanel(id) }
@@ -506,7 +509,7 @@ export class Together {
     $('crewBests').onclick = (e) => { const b = e.target.closest('[data-cb]'); if (b) this.raceBest(b.dataset.cb); };
     $('crewJoin').onclick = () => this.joinCode($('crewCode').value);
     // Enter in the code box presses Join crew (keys.js submitFor), so no separate Enter handler here
-    $('crewReact').innerHTML = REACTIONS.map((e) => `<button class="rx" data-e="${e}" aria-label="React ${e}">${e}</button>`).join('');
+    this.doings = new Doings($('crewDo')); $('crewReact').innerHTML = REACTIONS.map((e) => `<button class="rx" data-e="${e}" aria-label="React ${e}">${e}</button>`).join('');
     $('crewSay').innerHTML = SAYINGS.map((t, i) => `<button class="sx" data-i="${i}"${this.h.touch ? '' : ` title="Key ${i + 1}"`}>${esc(t)}</button>`).join('');
     $('crewSay').onclick = (e) => { const b = e.target.closest('.sx'); if (b) this.say(Number(b.dataset.i)); };
     $('crewReact').onclick = (e) => { const b = e.target.closest('.rx'); if (b && this.crew) { this.signal(b.dataset.e); } };
@@ -537,7 +540,7 @@ export class Together {
     $('wbNext').onclick = () => this.nextWatch();
     $('wbRide').onclick = () => this.stopWatch();
     $('gbJoin').onclick = () => this.joinGroup();
-    for (const [id, kind] of [['crewBike', 'bike'], ['crewJam', 'jam'], ['crewFox', 'fox'], ['crewHide', 'hide'], ['crewSlalom', 'slalom'], ['crewDash', 'dash'], ['crewRelay', 'relay'], ['crewShow', 'show']]) $(id).onclick = () => { const c = this.crew; if (!c) return; if (c.inBike()) c.quitBike(); else if (c.canJoin()) c.joinBike(); else if (kind === 'slalom') this.callSlalom(); else if (kind === 'dash') this.callDash(); else if (kind === 'relay') this.callRelay(); else if (kind === 'show') this.callShow(); else c.callBike(kind); if (this.h.isOpen('crew')) this.h.togglePanel('crew'); };
+    for (const [kind, [id]] of Object.entries(KINDS)) $(id).onclick = () => { const c = this.crew; if (!c) return; if (c.inBike()) c.quitBike(); else if (c.canJoin()) c.joinBike(); else if (kind === 'slalom') this.callSlalom(); else if (kind === 'dash') this.callDash(); else if (kind === 'relay') this.callRelay(); else if (kind === 'show') this.callShow(); else c.callBike(kind); if (this.h.isOpen('crew')) this.h.togglePanel('crew'); };
     $('bkJoin').onclick = () => { if (this.nightUp()) { const E = this.crew.evening; if (E.night.game) E.go(); else E.join(); } else if (this.nextSpot()) this.callDash(); else if (this.crew) this.crew.joinBike(); this.renderBike(); };
     $('bkQuit').onclick = () => { if (this.nightUp()) this.crew.evening.quit(); else if (this.crew) this.crew.quitBike(); };
     $('crewNight').onclick = () => { const E = this.crew && this.crew.evening; if (!E) return; if (E.mine) E.quit(); else if (E.on) E.join(); else E.call(); if (this.h.isOpen('crew')) this.h.togglePanel('crew'); this.renderBike(); };
@@ -643,23 +646,12 @@ export class Together {
     $('crewLeave').classList.toggle('hide', !c.crew);
     $('crewVoice').classList.toggle('hide', !c.crew || !this.canTalk());
     const route = this.h.currentRoute();
-    $('crewGroupGo').disabled = $('crewFair').disabled = !route || !c.joined;
-    $('crewEnduro').disabled = !route || !c.joined;
-    $('crewGroupGo').textContent = route ? `Group run: ${route.name}` : 'Group run (ride near a trail first)';
-    const on = c.bike && c.bike.s.ph !== 'over' ? c.gameKind() : null, state = (kind, leave, join, call) => (on !== kind ? call : c.inBike() ? leave : c.canJoin() ? join : call);
-    $('crewNote').classList.toggle('hide', !this.crew.crew); $('crewPhoto').classList.toggle('hide', !this.crew.crew); $('crewPhoto').disabled = !this.crew.peers.size;
-    $('crewBike').textContent = state('bike', 'Leave the game', 'Join the game of B-I-K-E', 'Play B-I-K-E'); $('crewJam').textContent = state('jam', 'Leave the jam', 'Join the trick jam', 'Trick jam, 90 s'); $('crewShow').textContent = state('show', 'Leave the contest', 'Join the slopestyle', 'Slopestyle, 2 runs');
-    $('crewPump').textContent = this.h.myPump && this.h.myPump() ? 'Take the pump track down' : 'Set up a pump track';
-    $('crewBag').textContent = this.h.myBag && this.h.myBag() ? 'Take the air bag down' : 'Put up an air bag';
-    $('crewFox').textContent = state('fox', 'Leave Foxtail', 'Join Foxtail', 'Foxtail, 2 min');
-    $('crewHide').textContent = state('hide', 'Leave hide and seek', 'Join hide and seek', 'Hide and seek');
-    $('crewSlalom').textContent = state('slalom', 'Leave the slalom', 'Join the dual slalom', 'Dual slalom, 2 runs');
-    $('crewDash').textContent = state('dash', 'Leave the race', 'Join the race to a spot', this.spots.map.has('me') ? 'Race to your mark' : 'Race to a spot');
-    $('crewRelay').textContent = state('relay', 'Leave the relay', 'Join the relay', 'Relay');
-    const E = c.evening; $('crewNight').textContent = E.mine ? 'Leave the game night' : E.on ? 'Join the game night' : `Game night, ${NIGHT.GAMES} games`;
-    const alone = !c.joined || ![...c.peers.values()].some((p) => c.together(p));
-    for (const [id, kind] of [['crewJam', 'jam'], ['crewBike', 'bike'], ['crewFox', 'fox'], ['crewHide', 'hide'], ['crewSlalom', 'slalom'], ['crewDash', 'dash'], ['crewRelay', 'relay'], ['crewShow', 'show']]) $(id).disabled = on ? on !== kind || !(c.inBike() || c.canJoin()) : E.mine || kind !== 'jam' && kind !== 'show' && kind !== 'slalom' && kind !== 'dash' && (alone || (kind === 'relay' && !route));   // (these four you can ride on your own)
-    $('crewNight').disabled = !E.on && (alone || !!on);
+    const on = c.bike && c.bike.s.ph !== 'over' ? c.gameKind() : null, E = c.evening, D = this.doings, alone = !c.joined || ![...c.peers.values()].some((p) => c.together(p)), o = { joined: c.joined, alone, crew: !!c.crew, route: !!route, night: E.mine, other: on && !(c.inBike() || c.canJoin()) ? KINDS[on][1] : null };
+    D.face('crewGroupGo', { line: route ? route.name || 'This trail' : undefined, off: whyNot('crewGroupGo', o) }); for (const id of ['crewFair', 'crewEnduro', 'crewPhoto', 'crewNote', 'crewFire']) D.face(id, { off: whyNot(id, o) });
+    D.face('crewPump', this.h.myPump && this.h.myPump() ? { name: 'Pump track', line: 'Take it down again', live: true } : {}); D.face('crewBag', this.h.myBag && this.h.myBag() ? { name: 'Air bag', line: 'Take it down again', live: true } : {});
+    for (const [kind, [id, what]] of Object.entries(KINDS)) { const live = on === kind && (c.inBike() || c.canJoin()); D.face(id, live ? { line: c.inBike() ? `Leave the ${what}` : `Join the ${what}`, live } : { name: kind === 'dash' && this.spots.map.has('me') ? 'Race to your mark' : undefined, off: whyNot(id, { ...o, other: on ? KINDS[on][1] : null }) }); }
+    D.face('crewNight', E.on ? { line: E.mine ? 'Leave the game night' : 'Join the game night', live: true } : { off: whyNot('crewNight', { ...o, other: on ? KINDS[on][1] : null }) });
+    D.begin(alone ? 'race' : 'play'); const call = E.on && !E.mine ? E.night.s.id : on && c.canJoin() ? c.bike.s.id : null; if (call && call !== this.calledBy) { this.calledBy = call; D.picked = true; D.show(tabOf(E.on && !E.mine ? 'crewNight' : KINDS[on][0])); }   // (somebody calls one: that tab)
     this.renderGoals(); this.renderTricks(); this.renderBests(); this.renderDay();
     const list = this.local.slice(), hs = this.hideOn();
     for (const p of c.peers.values()) if (!list.some((x) => x.id === p.id)) list.push({ id: p.id, name: p.name, d: Infinity });
