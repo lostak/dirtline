@@ -37,6 +37,7 @@ const TOUCH_FOR = {
   KeyM: '#mini', KeyT: '#bTrails', KeyB: '#bProf', KeyP: '#bCrew', KeyC: '#bCam', KeyG: '#chatBtn', KeyX: '#chatBtn', KeyQ: '#ballBtn',
   KeyE: '#promptGo',                                  // ride the lift; on the lift the same button skips it (checked below)
   KeyZ: '#againGo',                                   // the jump or the crash once more (checked below; tests/browser/gap.smoke.mjs rides it)
+  KeyO: '#resOn',                                     // the card after a run: on to the next trail
   KeyR: '#bTrails',                                   // restart the run: tap the trail in Trails (the same teleport), or Ride it again on the result card
   KeyN: '#micBtn',                                    // mute (the microphone button, on screen while voice is on)
   KeyV: '#bReplay',                                   // replay (also "Watch replay" on the result card)
@@ -377,7 +378,7 @@ try {
     });
     ok(!earned.length, view, '#achToast', earned.join('; '));
     for (const sel of new Set(Object.values(TOUCH_FOR))) {
-      if (sel === '#promptGo' || sel === '#againGo') continue;   // shows at a lift, after a jump: checked below
+      if (sel === '#promptGo' || sel === '#againGo' || sel === '#resOn') continue;   // shows at a lift, after a jump, after a run: checked below
       // the chat button is there while somebody is near. Shown in the same breath as it is looked at: the game hides it again when the connection's state changes
       const b = await page.evaluate((s) => { if (s === '#chatBtn' || s === '#ballBtn') document.querySelector(s).classList.remove('hide'); return window.__probe(s); }, sel); ok(!b.length, view, `${sel} (touch way for a hotkey)`, b.join('; '));
     }
@@ -544,8 +545,10 @@ try {
       document.getElementById('resSub').innerHTML = 'A-Line · best 2:41.37<br>3 of 40 trails ridden here';
       document.getElementById('resMedal').innerHTML = '<span class="medal">Gold</span>';
       document.getElementById('resBoard').innerHTML = '<ol class="lb">' + Array.from({ length: 5 }, (_, i) => `<li><span class="n">${i + 1}</span><span class="who">Rider ${i}</span><span class="t">2:4${i}.00</span><button class="btn sm">Race</button></li>`).join('') + '</ol>';
+      const on = document.getElementById('resOn'); on.innerHTML = 'Next: <span class="dif d3"></span> Entre les Deux Lacs de la Grande Rochette <kbd>O</kbd>'; on.classList.remove('hide');   // (as long as names get)
       document.getElementById('result').classList.remove('hide');
     });
+    const way = await page.evaluate(() => { const e = document.getElementById('resOn'); e.scrollIntoView({ block: 'center' }); const p = window.__probe('#resOn'); if (e.scrollWidth > e.clientWidth + 1) p.push('its name is cut off'); document.getElementById('result').scrollTop = 0; return p; }); ok(!way.length, view, '#resOn (touch way for O)', way.join('; '));
     const rr = await page.evaluate(() => { const r = document.getElementById('result').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); });
     ok(rr[0] >= ins.sal && rr[1] >= ins.sat && rr[2] <= (await page.evaluate(() => innerWidth)) - ins.sar && rr[3] <= (await page.evaluate(() => innerHeight)) - ins.sab, view, '#result card', `box ${rr} not inside the safe area`);
     await reach(page, view, '#result', '#result');
