@@ -30,6 +30,7 @@ export const BUILT = {
   ROLLER: [0.55, 6, 6.4],      // m: how high one is, how long, from one to the next
   BRIDGE: [0.62, 0.72],        // m: how high, from its middle to its edge
   WALL: 7, BEND: 14,           // m: half of what a wall takes of the trail; how far off a bend may be for a wall to go to it
+  TOWN: 1.35,                  // m: half as wide as a lane leaves room for
   SNAP: 24,                    // m along the trail that a piece looks for a place where it fits
   FILL: [14, 34],              // m between two of those that come by themselves
 };
@@ -58,14 +59,14 @@ export const piecesFrom = (s) => String(s || '').split(' ').filter(Boolean).map(
 // ---- in the world ----
 // what src/trails.js planFeatures builds of them (t.own: the trail's pieces); the walls are its berms' (wallAmong)
 export function ownFeatures(t) {
-  const out = []; let tables = 0;
+  const out = []; let tables = 0; const town = !!t.lane, W = (w) => (town ? BUILT.TOWN : w);   // (on a town's stone everything is of planks: src/city.js)
   for (const p of t.own) {
-    const kind = id(p), at = pointAt(t.pts, p.s), put = (f, q = at) => out.push(Object.assign(f, { x: q.x, z: q.z, dx: q.dx, dz: q.dz, trail: t.id }));
+    const kind = id(p), at = pointAt(t.pts, p.s), put = (f, q = at) => out.push(Object.assign(f, { ...(town && { town }), x: q.x, z: q.z, dx: q.dx, dz: q.dz, trail: t.id }));
     if (kind === 'jump' || kind === 'gap') {
-      const h = sizeOf(p), ramp = rampOf(h), deck = deckOf(p), wood = woodKind(t.id, tables++), gap = kind === 'gap';
-      put({ kind: 'table', h, ramp, len: 2 * ramp + deck, halfW: 1.9, wood: gap && wood === 1 ? 0 : wood, gap: gap ? Math.min(GAP.DEEP * h, GAP.STEEP * (deck - 2 * GAP.LIP) / Math.PI) : 0 });
+      const h = sizeOf(p), ramp = rampOf(h), deck = deckOf(p), wood = town ? 1 : woodKind(t.id, tables++), gap = kind === 'gap';
+      put({ kind: 'table', h, ramp, len: 2 * ramp + deck, halfW: W(1.9), wood: gap && wood === 1 ? 0 : wood, gap: gap ? Math.min(GAP.DEEP * h, GAP.STEEP * (deck - 2 * GAP.LIP) / Math.PI) : 0 });
     } else if (kind === 'kicker') { const h = sizeOf(p), K = kickerOf(h); put({ kind: 'table', h, ramp: K.ramp, land: K.land, len: kickerLong(h), halfW: 2, wood: 0, gap: 0 });
-    } else if (kind === 'rollers') { const n = sizeOf(p); for (let i = 0; i < n; i++) put({ kind: 'roller', h: B.ROLLER[0], len: B.ROLLER[1], halfW: 1.5 }, pointAt(t.pts, p.s + (i - (n - 1) / 2) * B.ROLLER[2])); } else if (kind === 'drop') put({ kind: 'roller', h: 0.5, len: 6, halfW: 1.5, step: Math.max(0.001, sizeOf(p)) });
+    } else if (kind === 'rollers') { const n = sizeOf(p); for (let i = 0; i < n; i++) put({ kind: 'roller', h: B.ROLLER[0], len: B.ROLLER[1], halfW: 1.5 }, pointAt(t.pts, p.s + (i - (n - 1) / 2) * B.ROLLER[2])); } else if (kind === 'drop') put({ kind: 'roller', h: 0.5, len: 6, halfW: W(1.5), ...(town && { wood: 1 }), step: Math.max(0.001, sizeOf(p)) });
   }
   return out;
 }

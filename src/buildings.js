@@ -121,7 +121,7 @@ export function cutBack(b, pts) {
 // the houses with every bike trail free
 export function freeTrails(list, index) {
   let look = list; for (let n = 0; n < 3 && look.length; n++) {
-    const of = new Map(); for (const { b, pts } of ridThrough(look, index)) if (!of.has(b)) { const r = n < 2 && cutBack(b, pts); of.set(b, r ? { ...b, outer: r } : null); } if (!of.size) break;
+    const of = new Map(); for (const { b, pts } of ridThrough(look, index)) if (!of.has(b)) { const r = n < 2 && cutBack(b, pts); of.set(b, r ? { ...b, outer: r, trades: null, wall: undefined } : null); } if (!of.size) break;   // (its walls are others now: what is sold there is found anew)
     list = list.flatMap((b) => (!of.has(b) ? [b] : of.get(b) ? [of.get(b)] : [])); look = [...of.values()].filter(Boolean);   // (only what was cut is looked at again: another trail may run through it)
   }
   return list;

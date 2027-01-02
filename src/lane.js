@@ -16,7 +16,7 @@ export const LANE = {
   BRICK: 0.42,                              // m, half the strip of brick
   WALL: { OFF: 0.34, THICK: 0.34, HIGH: [1.5, 2.6], RUN: [14, 34], LOOK: 2, SINK: 0.5, LEVEL: 4, HIT: 0.24 },   // m: from the tread's edge to its face; ...; one is so long and of one make; the map is asked every LOOK m; its top goes level for LEVEL m
   GRIP: 1.0, ROLL: 0.011, ROUGH: [0.16, 0.5],   // of the paving; rough: flat, on steps
-  CHUNK: 48, R: { low: 130, medium: 220, high: 340 },
+  CHUNK: STAIR.TREAD * 34, R: { low: 130, medium: 220, high: 340 },
 };
 const L = LANE, c01 = (v) => Math.max(0, Math.min(1, v));
 // The walls beside one lane: [{ sd: -1 | 1, id, high, at: [{ x, z, ox, oz (away from the lane), s }] }]. free(x, z, sd): may one stand there?
@@ -45,12 +45,14 @@ export function* paving(g, t, a, b, ground, road = null) {
   const row = (s, off) => { const p = pointAt(t.pts, s), R = []; for (const w of W) { const x = p.x - p.dz * w, z = p.z + p.dx * w, h = ground(x, z); if (h == null) return null; R.push([x, h + up + off, z]); } return { s, R, off, p }; };
   const join = (A, B, kd, n) => { for (let i = 0; i < W.length - 1; i++) quad(g, [A.R[i], A.R[i + 1], B.R[i + 1], B.R[i]], n || nrm, [[W[i], A.s], [W[i + 1], A.s], [W[i + 1], B.s], [W[i], B.s]], kd); };
   const sides = (A, B) => { for (const [i, sd] of [[0, -1], [W.length - 1, 1]]) { const P = A.R[i], Q = B.R[i], D = L.DOWN + L.RISE, n = [-A.p.dz * sd, 0, A.p.dx * sd], V = [P, [P[0], P[1] - D, P[2]], [Q[0], Q[1] - D, Q[2]], Q]; quad(g, sd > 0 ? V : [V[3], V[2], V[1], V[0]], n, sd > 0 ? [[0, A.s], [D, A.s], [D, B.s], [0, B.s]] : [[0, B.s], [D, B.s], [D, A.s], [0, A.s]], [1, 0]); } };
+  // one tread, from s to e: its two rows
+  const tread = (s, e) => { const i = Math.floor(s / L.TREAD + 1e-6), h0 = row(s, 0), h1 = row(e - 0.005, 0); if (!h0 || !h1) return null; const dir = h0.R[2][1] >= h1.R[2][1] ? 1 : -1, c = Math.min(1, Math.abs(h0.R[2][1] - h1.R[2][1]) / (L.RISE * 1.3)), off = (x) => dir * c * L.RISE * (c01(x / L.TREAD - i) - 0.5); return [row(s, off(s)), row(e - 0.005, off(e - 0.005))]; };   // (where the hill is flatter than its steps they are lower)
+  if (a > L.TREAD && kindAt(t.lane, a - 0.05) === 's') { const q = tread(a - L.TREAD, a); last = q && q[1]; }   // (the step down from the stretch before this one)
   for (let s = a; s < b - 0.01;) {
     let k = kindAt(t.lane, s + 0.05); if (road) { const q = pointAt(t.pts, Math.min(b, s + 0.5)), on = road(q.x, q.z, k !== 'r'); if (k === 'r' ? !on : on) k = k === 'r' ? 'p' : 'r'; } if (k === 'r') { last = null; s = Math.min(b, s + 1); continue; }
     if (k === 's') {
-      const i = Math.floor(s / L.TREAD + 1e-6), e = Math.min(b, (i + 1) * L.TREAD), h0 = row(s, 0), h1 = row(e - 0.005, 0); if (!h0 || !h1) { last = null; s = e; continue; } const dir = h0.R[2][1] >= h1.R[2][1] ? 1 : -1, c = Math.min(1, Math.abs(h0.R[2][1] - h1.R[2][1]) / (L.RISE * 1.3));   // (where the hill is flatter than its steps they are lower)
-      const off = (x) => dir * c * L.RISE * (c01(x / L.TREAD - i) - 0.5), A = row(s, off(s)), B = row(e - 0.005, off(e - 0.005)); if (last && Math.abs(last.R[2][1] - A.R[2][1]) > 0.004) join(last, A, [1, 1], [(last.R[2][1] > A.R[2][1] ? 1 : -1) * A.p.dx, 0, (last.R[2][1] > A.R[2][1] ? 1 : -1) * A.p.dz]); join(A, B, [0, 1]); sides(A, B); last = B; s = e;
-    } else { const e = Math.min(b, s + 1.5), A = row(s, 0), B = row(e, 0); if (!A || !B) { last = null; s = e; continue; } if (last && Math.abs(last.R[2][1] - A.R[2][1]) > 0.004) join(last, A, [1, 1], [(last.R[2][1] > A.R[2][1] ? 1 : -1) * A.p.dx, 0, (last.R[2][1] > A.R[2][1] ? 1 : -1) * A.p.dz]); join(A, B, [0, 0]); sides(A, B); last = B; s = e; }
+      const e = Math.min(b, (Math.floor(s / L.TREAD + 1e-6) + 1) * L.TREAD), q = tread(s, e); if (!q) { last = null; s = e; continue; } const [A, B] = q; if (last && (last.s < A.s - 0.001 || Math.abs(last.R[2][1] - A.R[2][1]) > 0.004)) join(last, A, [1, 1], [(last.R[2][1] > A.R[2][1] ? 1 : -1) * A.p.dx, 0, (last.R[2][1] > A.R[2][1] ? 1 : -1) * A.p.dz]); join(A, B, [0, 1]); sides(A, B); last = B; s = e;
+    } else { const e = Math.min(b, s + 1.5), A = row(s, 0), B = row(e, 0); if (!A || !B) { last = null; s = e; continue; } if (last && (last.s < A.s - 0.001 || Math.abs(last.R[2][1] - A.R[2][1]) > 0.004)) join(last, A, [1, 1], [(last.R[2][1] > A.R[2][1] ? 1 : -1) * A.p.dx, 0, (last.R[2][1] > A.R[2][1] ? 1 : -1) * A.p.dz]); join(A, B, [0, 0]); sides(A, B); last = B; s = e; }
     yield;
   }
 }
@@ -106,7 +108,7 @@ export function laneMaterial() {
 }
 
 export class Lanes {
-  // o: { ground(x, z) -> m or null (as it is ridden), free(x, z): may a wall stand there, shadows }
+  // o: { ground(x, z) -> m or null (as it is ridden, but for the jumps on it), free(x, z): may a wall stand there, shadows }
   constructor(root, o) { this.root = root; this.o = o; this.list = []; this.parts = []; this.q = 'high'; this.grid = new Map(); }
   setQuality(q) { this.q = L.R[q] ? q : 'high'; }
   set(trails) { const own = trails.filter((t) => t.lane); if (own.length === this.list.length && own.every((t, i) => t === this.list[i])) return; this.dispose(); this.list = own; this.walls = null; this.parts = own.flatMap((t) => { const out = []; for (let a = 0; a < t.len; a += L.CHUNK) { const b = Math.min(t.len, a + L.CHUNK), p = pointAt(t.pts, (a + b) / 2); out.push({ t, a, b, x: p.x, z: p.z, mesh: null }); } return out; }); }

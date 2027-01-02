@@ -9,6 +9,8 @@ import { makeFrame, tileAt, unpackPark } from '../src/geo.js';
 import { FEATURED } from '../src/spots.js';
 import { newBike, step } from '../src/bike.js';
 import { shutFor } from '../src/traffic.js';
+import { BUILT, fits, ownFeatures } from '../src/pieces.js';
+import { placeTrades } from '../src/trades.js';
 import { freeTrails } from '../src/buildings.js';
 import { TrailIndex } from '../src/trails.js';
 
@@ -38,11 +40,13 @@ test('the ground is put right near the lines and nowhere else, the tile and the 
 const hill = (x, z) => 200 - 0.16 * Math.hypot(x, z) * 0.9 - 0.02 * x, line = (kinds = 'p0 s40 r110 p130') => { const pts = Array.from({ length: 41 }, (_, i) => ({ x: i * 4, z: 10 * Math.sin(i / 7) })); let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); return { id: 'way/1', name: 'T', kind: 'mtb', width: WIDE, pts, len, lane: laneFrom(kinds) }; };
 const mesh = () => ({ pos: [], nor: [], uv: [], kd: [], ix: [] }), facing = (g) => { let bad = 0; for (let i = 0; i < g.ix.length; i += 3) { const [a, b, c] = [0, 1, 2].map((k) => g.pos.slice(g.ix[i + k] * 3, g.ix[i + k] * 3 + 3)), u = b.map((v, k) => v - a[k]), w = c.map((v, k) => v - a[k]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], q = g.nor.slice(g.ix[i] * 3, g.ix[i] * 3 + 3), L = Math.hypot(...n); if (L > 1e-5 && (n[0] * q[0] + n[1] * q[1] + n[2] * q[2]) / L < 0.2) bad++; } return bad; };
 test('the stones: as wide as the lane, over the ground and under no tyre, none on a street, every face seen from outside', () => {
-  const t = line(), g = mesh(); for (const _ of paving(g, t, 0, t.len, hill)); assert.ok(g.ix.length > 3000); assert.equal(facing(g), 0);
+  const t = line(), g = mesh(); for (let a = 0; a < t.len; a += LANE.CHUNK) for (const _ of paving(g, t, a, Math.min(t.len, a + LANE.CHUNK), hill)); assert.ok(Math.abs(LANE.CHUNK / STAIR.TREAD % 1) < 1e-9 || LANE.CHUNK / STAIR.TREAD % 1 > 1 - 1e-9, 'a stretch ends where a tread does'); assert.ok(g.ix.length > 3000); assert.equal(facing(g), 0);
   const seat = LANE.LIFT + LANE.RISE / 2; let steps = 0, street = 0, wide = 0; for (let i = 0; i < g.pos.length / 3; i++) {
     if (g.kd[i * 2] !== 0) continue; const [x, y, z] = g.pos.slice(i * 3, i * 3 + 3), s = g.uv[i * 2 + 1], up = y - hill(x, z), k = kindAt(t.lane, s - 0.01); assert.ok(up > 0.02 && up < LANE.LIFT + LANE.RISE + 0.02, `${up} at ${s}`); wide = Math.max(wide, Math.abs(g.uv[i * 2]));
     if (k === 'r' && s > 111 && s < 129) street++; if (k === 's' && s > 42) steps = Math.max(steps, Math.abs(up - seat)); if (k === 'p' && s < 39) assert.ok(Math.abs(up - seat) < 1e-6);
   }
+  // no slit between two treads, whatever the slope: each row along the middle begins where one ends
+  const mid = []; for (let i = 0; i < g.ix.length; i += 6) { const S = [0, 1, 2, 3].map((k) => g.uv[(g.ix[i] + k) * 2 + 1]), x = g.uv[g.ix[i] * 2]; if (g.kd[g.ix[i] * 2] < 2 && Math.abs(x) < 1e-9) mid.push([Math.min(...S), Math.max(...S)]); } mid.sort((p, q) => p[0] - q[0]); let end = mid[0][0]; for (const [u, v] of mid) { if (!(u > 111 && u < 131)) assert.ok(u <= end + 1e-6, `a slit at ${u}`); end = Math.max(end, v); }
   assert.equal(street, 0); assert.ok(steps > LANE.RISE * 0.35, `${steps}`); assert.ok(Math.abs(wide - WIDE / 2 - LANE.OUT) < 1e-9);
   // where the map's street is not to be seen it is paved too, and a street it runs across is left alone
   const all = mesh(), none = mesh(); for (const _ of paving(all, t, 110, 130, hill, () => false)); for (const _ of paving(none, t, 0, t.len, hill, () => true)); assert.ok(all.ix.length > 100); assert.equal(none.ix.length, 0);
@@ -60,5 +64,16 @@ test('no house stands in a lane: a corner that reaches into it is cut off, and o
   const box = (x0, x1, z0, z1) => ({ id: 1, outer: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], holes: [] }), road = (o) => ({ id: 'way/1', kind: 'mtb', width: WIDE, len: 100, pts: [{ x: 0, z: 0 }, { x: 50, z: 0 }, { x: 100, z: 0 }], ...o });
   for (const [b, lane, cut] of [[box(40, 60, 1.2, 15), true, true], [box(40, 60, 1.2, 15), false, false], [box(40, 60, 2.3, 15), true, false], [box(40, 60, -15, -1), true, true]]) {
     const out = freeTrails([b], new TrailIndex([road(lane ? { lane: laneFrom('p0') } : {})])); assert.equal(out.length, 1); if (!cut) { assert.equal(out[0], b); continue; } assert.ok(out[0].outer.every(([, z]) => Math.abs(z) >= WIDE / 2 + 0.2), JSON.stringify(out[0].outer));
+  }
+});
+test('a house that is cut back has its shops found anew: their walls are not the old ones', () => {
+  const b = { id: 7, outer: [[40, 1.2], [60, 1.2], [60, 15], [40, 15]], holes: [] }, tr = [{ kind: 'food', name: 'Bar', x: 41, z: 8 }], none = () => false, at = (h) => (x, z) => (x > 40 && x < 60 && z > 0 && z < 15 ? h : null); placeTrades(tr, at(b), none); assert.equal(b.trades.length, 1); b.trades[0].i = 9;
+  const t = { id: 'way/1', kind: 'mtb', width: WIDE, len: 100, lane: laneFrom('p0'), pts: [{ x: 0, z: 0 }, { x: 50, z: 0 }, { x: 100, z: 0 }] }, [c] = freeTrails([b], new TrailIndex([t])); assert.notEqual(c, b); assert.equal(c.trades, null); placeTrades(tr, at(c), none); assert.ok(c.trades.length === 1 && c.trades[0].i < c.outer.length);
+  const w = readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'); assert.match(w, /this\.setHouses\(\); if \(this\.houses && this\.buildings\.index\) \{ if \(this\.trades && this\.trades\.length\) this\.openShops\(\); this\.setTables\(\)/, 'when the trails come after the houses');
+});
+test('the ramps: of planks, where the lane is straight and no street is, with room beside them, and apart', () => {
+  for (const t of own()) {
+    assert.ok(t.own.length >= 6); t.own.forEach((p, i) => { assert.equal(fits(t, p, t.own.filter((_, k) => k !== i)), '', `${t.name} ${p.s}`); for (const q of [-5, 0, 5]) assert.notEqual(kindAt(t.lane, p.s + q), 'r', `${t.name} ${p.s}: on a street`); });
+    const F2 = ownFeatures(t); assert.equal(F2.length, t.own.length); for (const f of F2) { assert.equal(f.wood, 1); assert.ok(f.town); assert.equal(f.halfW, BUILT.TOWN); assert.ok(f.halfW < t.width / 2); } assert.ok(ownFeatures({ ...t, lane: undefined }).every((f) => !f.town && f.halfW > BUILT.TOWN));
   }
 });

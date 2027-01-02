@@ -877,7 +877,7 @@ export class World {
     // re-dress tiles that are already up, and re-mesh them around the new trails
     this.trailsVer = (this.trailsVer || 0) + 1;
     for (const t of this.tiles.values()) if (t.mesh) { this.dressTile(t); this.queueBuild(t); }
-    this.liftLines.clear(); this.bases.clear(); this.setHouses(); if (this.houses && this.buildings.index) { this.setTables(); this.pave.set(this.buildings.list); this.gardens.set(this.buildings.list); if (this.courts) this.courts.set(); if (this.graves) this.graves.set(); if (this.rail) this.rail.set(); if (this.wayside) { this.wayside.set(); this.tellSigns(); } this.banks.set(); this.buildings.dress.renew(this.buildings.list); } if (this.hay) this.hay.set();
+    this.liftLines.clear(); this.bases.clear(); this.setHouses(); if (this.houses && this.buildings.index) { if (this.trades && this.trades.length) this.openShops(); this.setTables(); this.pave.set(this.buildings.list); this.gardens.set(this.buildings.list); if (this.courts) this.courts.set(); if (this.graves) this.graves.set(); if (this.rail) this.rail.set(); if (this.wayside) { this.wayside.set(); this.tellSigns(); } this.banks.set(); this.buildings.dress.renew(this.buildings.list); } if (this.hay) this.hay.set();
     this.liftsDue = true;
     if (this.forest) this.forest.reset();
     if (this.crags) this.crags.reset();
@@ -886,7 +886,7 @@ export class World {
   // the stone lanes of a city downhill (src/lane.js), where there is one; its walls once the houses are known
   laidLanes() {
     const own = this.trails.some((t) => t.lane); if (!own && !this.lanes) return; const go = (M) => {
-      if (this.disposed) return; this.laneM = M; this.lanes ||= new M.Lanes(this.root, { ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.height(x, z) : null), free: (x, z) => this.wallRoom(x, z), road: (x, z, over) => (over ? this.laneOver(x, z) : this.laneRoad(x, z)) });
+      if (this.disposed) return; this.laneM = M; this.lanes ||= new M.Lanes(this.root, { ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.base(x, z) : null), free: (x, z) => this.wallRoom(x, z), road: (x, z, over) => (over ? this.laneOver(x, z) : this.laneRoad(x, z)) });
       this.lanes.setQuality(this.laneQ); this.lanes.set(this.trails); if (this.laid) this.lanes.stand();
     }; if (this.laneM) go(this.laneM); else import('./lane.js').then(go).catch(() => { /* bare ground, then */ });
   }
@@ -1005,7 +1005,7 @@ export class World {
       const o = { onTrail: on, grip: on ? 1.05 : 0.88, roll: on ? 0.014 : 0.04, rough, dir: n.dir, dist: n.dist, cx: n.x, cz: n.z, trail: n.trail };
       if (on && n.trail.lane && this.laneM) {
         const A = this.laneM.LANE, s = alongAt(n.trail.pts, n.seg - 1) + n.t * Math.hypot(n.trail.pts[n.seg].x - n.trail.pts[n.seg - 1].x, n.trail.pts[n.seg].z - n.trail.pts[n.seg - 1].z), k0 = kindAt(n.trail.lane, s), k = k0 === 'r' && !this.laneRoad(x, z) ? 'p' : k0, st = k === 's';
-        if (k !== 'r') { Object.assign(o, { grip: A.GRIP, roll: A.ROLL, rough: A.ROUGH[st ? 1 : 0], paved: true }); if (st) o.bumps = { k: 1, s, stair: true }; return o; }
+        if (k !== 'r') { Object.assign(o, { grip: A.GRIP, roll: A.ROLL, rough: A.ROUGH[st ? 1 : 0], paved: true }); if (st && !(this.features && this.features.height(x, z) > 0.03)) o.bumps = { k: 1, s, stair: true }; return o; }
       }
       if (on && n.trail.kind === 'mtb' && n.trail.pts) { const s = alongAt(n.trail.pts, n.seg - 1) + n.t * Math.hypot(n.trail.pts[n.seg].x - n.trail.pts[n.seg - 1].x, n.trail.pts[n.seg].z - n.trail.pts[n.seg - 1].z), k = this.bumpAt(n.trail, s) * across(n.dist, n.trail.width / 2); if (k > 0.01) { o.bumps = { k, s }; o.rough = Math.min(1, rough + BUMPS.ROUGH * k); } }
       return o;
@@ -1234,7 +1234,7 @@ export class World {
       const [courts, wayside, rails, graves, piers] = await Promise.all([this.laidCourts(ground), this.stoodWayside(ground), this.laidRails(ground), this.laidGraves(ground), this.laidPiers(ground), loadClimate(), golf, groves]);
       if (this.disposed) return;
       this.water.set({ polys, lines }); this.houses = untangle(houses); this.setHouses(); ROAD_U.yellow.value = yellowLines(lon) ? 1 : 0; this.roads.set(roads); this.waterEpoch = -1;
-      if (trades.length && this.buildings.index) { placeTrades(trades, (x, z) => this.buildings.index.at(x, z), (x, z) => !!this.roads.mapped(x, z, 1)); this.buildings.boards.set(this.buildings.list); this.setTables(); }
+      this.trades = trades; if (trades.length && this.buildings.index) { this.openShops(); this.setTables(); }
       PAVE_U.slabs.value = yellowLines(lon) || lat < 0 ? 1 : 0; this.pave.set(this.buildings.list); if (this.graves) this.graves.set(graves); this.gardens.set(this.buildings.list); if (this.courts) this.courts.set(courts); if (this.rail) this.rail.set(rails); if (this.wayside) { this.wayside.set(wayside); this.tellSigns(); } if (this.hay) this.hay.set(); this.banks.set();
       if (roads.length) growTar(this.loader);
       if (piers) this.standPiers(piers);
@@ -1814,6 +1814,8 @@ export class World {
   treeCount() { return this.stats.trees + (this.forest ? this.forest.count + this.forest.lone[0].full.n + this.forest.lone[1].full.n : 0); }
   // round the ends of a lift that takes bikes: no trees, no crags, room for its yard (src/base.js). (Told by the map alone, so it
   // is the same for everybody)
+  // what is sold in which house (src/trades.js): once the map has said, and again when the trails have cut a house back
+  openShops() { placeTrades(this.trades, (x, z) => this.buildings.index.at(x, z), (x, z) => !!this.roads.mapped(x, z, 1)); this.buildings.boards.set(this.buildings.list); }
   // tables before the cafés (src/base.js), where they stand in nobody's way; no tree grows there
   setTables() {
     const at = (b, t) => { const r = windOf(b), A = r[t.i], B = r[(t.i + 1) % r.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]), ux = (B[0] - A[0]) / L, uz = (B[1] - A[1]) / L, s = L / 2 + t.s; return { x: A[0] + ux * s, z: A[1] + uz * s, nx: -uz, nz: ux, ux, uz }; };
@@ -2216,7 +2218,7 @@ export class World {
         if ((f.gap || f.kind === 'drop') && !far) gapStakes(timber ||= parts(), f, base, (x, z) => featureHeight(f, x, z, base, epoch));
         if (f.wall) woodWall(timber ||= parts(), f, gr, base, far);
         if (timber) { const w1 = timber.pos.length / 3; if (w1 > w0) beams.push({ start: w0, count: w1 - w0, ...ballOf(timber.pos, w0, w1) }); }
-        const hid = f.wall ? (k) => planks(f, gr.as[k], gr.ls[k] * f.w) : span && ((k) => Math.abs(gr.ls[k]) < 1.001 && gr.as[k] >= span[0] && gr.as[k] <= span[1]);
+        const hid = f.town ? () => true : f.wall ? (k) => planks(f, gr.as[k], gr.ls[k] * f.w) : span && ((k) => Math.abs(gr.ls[k]) < 1.001 && gr.as[k] >= span[0] && gr.as[k] <= span[1]);
         featureCells(gr, v0, fi, hid); turf.push([f, gr.hs.length]);
         for (let k = 0; k < gr.hs.length; k++) {
           const x = gr.xs[k], z = gr.zs[k], hgt = span ? featureHeight(f, x, z, base, epoch) : gr.hs[k];
