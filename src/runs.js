@@ -83,6 +83,7 @@ export function listRoutes(routes, heightAt, hasAt, drops) {
 // ground every phone waits for (onStart: src/headstart.js's nine tiles), and it goes by the drop that came with the park's trails, or
 // else one measured on that ground alone. Which other ground is in by then is a matter of how fast it came: going by that, two
 // friends with one link started on trails 2 km apart, and a drop guessed from half a trail beat the measured ones
+// (and one the map has a name for before one it has none for, unless that is much the better trail)
 export const START_NEAR = 2600;   // m
 export function startRoute(listed, onStart = () => true) {
   const drop = (r) => r.fall ?? r.drop, near = listed.filter((r) => r.kind === 'mtb' && drop(r) > 20 && Math.hypot(r.pts[0].x, r.pts[0].z) < START_NEAR);
@@ -90,7 +91,7 @@ export function startRoute(listed, onStart = () => true) {
   // (nobody rated it: by how steep it is on the whole, its steepest 50 m taken for twice that: they are only known once all its
   // ground is here)
   const hard = (r) => (r.diff >= 0 && !r.diffEst ? r.diff : gradeOf(160 * drop(r) / (r.len || 1)));
-  const score = (r) => [200, 300, 150][hard(r)] || 50, id = (r) => String(r.id), all = (r) => score(r) + Math.min(400, drop(r)) + Math.min(200, r.len / 8) + (r.gravity ? 150 : 0);
+  const score = (r) => [200, 300, 150][hard(r)] || 50, id = (r) => String(r.id), all = (r) => score(r) + Math.min(400, drop(r)) + Math.min(200, r.len / 8) + (r.gravity ? 150 : 0) - (r.nameless ? 150 : 0);
   return (sure.length ? sure : near).sort((a, b) => all(b) - all(a) || (id(a) < id(b) ? -1 : 1))[0] || null;
 }
 
