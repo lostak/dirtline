@@ -86,7 +86,7 @@ it: who joins starts half a lap from the other, and whoever closes the gap has c
 
 ## Progress and gear
 
-Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 103 achievements across runs,
+Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 105 achievements across runs,
 trails, vertical, air, tricks, lifts, places, skill and riding together, and rider levels from XP. Achievements and
 levels unlock gear in the **Garage** (B): frames (incl. raw alloy, gold, chrome), jerseys, helmets and rims.
 Saved in this browser; shaped to sync to an account once sign-in lands.
@@ -176,6 +176,7 @@ each other; who has handed over is set down at their next flags (`src/relay.js`,
 ## Data (same open sources GeoPeaks credits for ski mountains)
 
 - Trails, MTB routes, ski runs, lifts: © OpenStreetMap contributors (ODbL), via the Overpass API, cached in the browser. When the public Overpass servers are busy, paths, tracks and lifts come from [OpenFreeMap](https://openfreemap.org) vector tiles (OpenMapTiles schema) instead, and a late Overpass answer upgrades them between runs
+- A bike trail without a name on the map goes by the bike route it is part of, or by the lift it starts or ends at ("Mont Chéry trail 1"); the daily and the cup keep to trails with a name of their own (`src/runs.js mergeRoutes`, `tests/routes.accuracy.test.js`)
 - Ski area index: [OpenSkiMap](https://openskimap.org) (OSM-derived), rebuilt monthly by `.github/workflows/index.yml`
 - Terrain: Terrarium tiles from AWS Open Data (Mapzen/Tilezen: SRTM, USGS 3DEP, Copernicus and national lidar)
 - Imagery: Esri World Imagery (free for non-commercial use), or Sentinel-2 cloudless by EOX (settings)
@@ -239,6 +240,8 @@ frame, every network call has a timeout, and the ride starts as soon as the grou
 ### Races
 
 Any bike trail of 200 m or more can be raced: **Race** in the Trails panel (or on a result card) puts five riders on the grid in front of you, and the timer shows your place and the gaps as you go. `src/field.js` works out each rider's whole run before the gate drops, from the same pace model as the medal times and a seed: two of them a little quicker than your best on that trail and three slower, or spread round the medals where you have no time yet, and none faster than the trail can be ridden. Everything they do on the way (room to the side, tucking in behind, flying the jumps) is for the eye only and never changes their time. In a **group run** the call carries the seed, so everybody races the same riders, metre for metre, without a message sent about them (off in Settings: Racers in your group runs). A replay of a race shows them too. Only the nearest are drawn in full (two on Low); the others use the light shape of the people by the trail.
+
+**Mass start** beside it is the Megavalanche way to race: 29 riders stand three abreast on the trail before you (`FIELD.MASS`, trails of 500 m or more), the quickest at the front, and you set off behind them all. They find their way past one another by the side with the least in it (`Racer.gap`), the trail's name board and the start tape are away for it, and the card says how many you passed. For friends it is under Settings, *Racers in your group runs*: everybody in the group run has the same pack. Checked in `tests/field.accuracy.test.js` and `tests/browser/mass.smoke.mjs`.
 
 **Enduro** in the same place makes the trail you pick the first of three timed stages, all against the same riders; the lowest total time wins. In the Riders panel **Enduro, 3 stages** asks everybody in the room along.
 

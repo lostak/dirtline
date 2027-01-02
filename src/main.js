@@ -103,7 +103,7 @@ import { TRAIN, Train, trainLine, trainOver } from './train.js';
 import { WAKE, easeTo, shelter, shown } from './slipstream.js';
 import { RUB, rub, rubbed } from './elbow.js';
 import { Line } from './trace.js';
-import { Plan, Field, FIELD, canRace, drawField, fieldRows, inOrder, nth } from './field.js';
+import { Plan, Field, FIELD, canRace, drawField, fieldRows, howMany, inOrder, nth } from './field.js';
 import { LINE_PX } from './slender.js';
 import { lightSward } from './sward.js';
 import { Strew } from './strew.js';
@@ -309,7 +309,7 @@ function feel(ev) {
 }
 const records = new Records(), sketches = new Sketchbook();
 // records follow a trail's name, so they survive switching between map sources (ids differ)
-const routeKey = (r) => (r.name && !isDrawn(r.id) ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
+const routeKey = (r) => (r.name && !isDrawn(r.id) && !r.via && !r.nameless ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
 const spray = new Dust(S.scene, 200), dust = new Dust(S.scene, 160, spray); spray.setKind(WATER); spray.points.name = 'spray'; spray.points.visible = false;
 const air = new Dust(S.scene, 90); air.setKind(STEAM); air.points.name = 'breath'; air.points.visible = false;   // breath in the cold (src/breath.js)
 const chin = new THREE.Vector3(), breath = (m, yaw, speed, dt) => steam(air, m.userData, () => m.userData.head.getWorldPosition(chin), yaw, speed, dt, WET[3]);
@@ -701,7 +701,7 @@ async function startRide(p) {
     else area = parseArea(ways(), frame);
     layArea(area);
   };
-  const layArea = (area) => { mildNames(area); world.setArea(area); ride.routes = mergeRoutes(area.trails); ride.lifts = area.lifts; };
+  const layArea = (area) => { mildNames(area); world.setArea(area); ride.routes = mergeRoutes(area.trails, 4, area.lifts); ride.lifts = area.lifts; };
   const t0 = performance.now();
   await new Promise((resolve) => {
     const tick = () => {
@@ -1138,9 +1138,9 @@ function riding() {
   return drill && drill.on && drill.line ? { line: drill.line.ghost, every: drill.line.every, t: Math.max(0, drill.theirs - drill.line.first), of: drill, name: drill.who === 'your best' ? GHOST.OWN : drill.who } : null;
 }
 function setRace(run, grp, countdown) {
-  field.clear(); run.race = null; showPlace(null); $('runBox').classList.remove('racing'); const r = run.route, g = grp && together.crew && together.crew.group, st = countdown && stages.at(r) ? stages : null, f = grp ? g && g.key === grp.key && g.field : st ? st.field : countdown && settings.race === '1' && !run.daily && !run.cup && !run.rival ? { n: FIELD.N, ...lieOn(r), seed: Math.random().toString(36).slice(2, 12) } : null;
-  if (!f || !canRace(r) || !(f.ref > 5)) return;
-  run.race = drawField({ ...f, best: grp || (st && st.crewed) ? 0 : run.best, kits: CROWD.KITS.length, stage: st ? st.e.i : null }); field.meet(r, run.race, fallsAs(f.lie || lieOn(r).lie, r.len)); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
+  field.clear(); run.race = null; showPlace(null); $('runBox').classList.remove('racing'); const r = run.route, g = grp && together.crew && together.crew.group, st = countdown && stages.at(r) ? stages : null, f = grp ? g && g.key === grp.key && g.field : st ? st.field : countdown && (settings.race === '1' || settings.race === '3') && !run.daily && !run.cup && !run.rival ? { n: howMany(r, 1, settings.race === '3'), ...lieOn(r), seed: Math.random().toString(36).slice(2, 12) } : null;
+  if (!f || !canRace(r) || !(f.ref > 5)) { world.signs.pack(null); return; }
+  run.race = drawField({ ...f, best: grp || (st && st.crewed) ? 0 : run.best, kits: CROWD.KITS.length, stage: st ? st.e.i : null }); field.meet(r, run.race, fallsAs(f.lie || lieOn(r).lie, r.len)); world.signs.pack(run.race.length >= FIELD.MASS.FROM ? r : null); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
 }
 // a fair start (src/fair.js): your gate drops as much later as you are quicker. How much is known once everybody has said how they ride
 function fairGate() {
@@ -1193,7 +1193,7 @@ function finishRun(res) {
     $('resDailyCal').classList.toggle('hide', !dr); $('resCup').classList.toggle('hide', !cr || cr.next === null); $('resChallenge').classList.toggle('go', !cr || cr.next === null); if (cr && cr.next !== null) $('resCup').textContent = `Next: ${ride.cup[cr.next].name}`;
     award(progress.finished({ daily: !!run.daily && !run.late, trailKey: trailId(run.route), diff: run.route.diff, clean: !run.crashed, best: r.best && r.prev > 0, placeKey: cellOf(ride.place.lat, ride.place.lon), placeTrails: [...new Set(named.map(trailId))], medal }));
     if (grp) { award(progress.group(false)); checkGroupWin(); }
-    if (order) award(progress.raced(place, order.length));
+    if (order) award(progress.raced(place, order.length, run.race.length >= FIELD.MASS.FROM));
     if (staged) { $('resKind').textContent = stages.over || !place ? stages.title() : `${stages.title()} · ${nth(place)} here`; if (stages.over) award(progress.enduro(stages.place().place, stages.e.riders.size)); stages.tick(true, false); }
     $('resGroup').innerHTML = staged ? stages.html() : grp || order ? together.standingsHtml(order) : ''; if (!staged) $('resGroup').innerHTML += crewHtml;
     $('resRace').classList.toggle('hide', !canRace(run.route) || !!run.daily || !!run.cup); $('resRace').textContent = staged ? 'Another enduro' : run.race && !grp ? 'Against the clock' : 'Race this trail';
@@ -1376,8 +1376,8 @@ function raceOrder(run) {
   return inOrder([{ id: 'you', name: 'You', you: true, done: true, time: run.t }, ...friends.map((x) => ({ ...x, done: true })), ...run.race.map((w) => ({ id: w.id, name: w.name, bot: true, done: true, time: w.time }))]);
 }
 // the same trail the other way: a race, or you and the clock
-$('resRace').onclick = () => { if (!ride || !ride.lastRun) return; if (stages.over) { const r = ride.lastRun.route, on = stages.crewed; $('result').classList.add('hide'); adBreak(() => { if (ride) stages.start(r, on); }); return; } settings.race = ride.lastRun.race && settings.race === '1' ? '0' : '1'; saveSettings(); renderRaceMode(); $('result').classList.add('hide'); const r = ride.lastRun.route; adBreak(() => { if (ride) teleportToRoute(r); }); };
-const RACE_SAYS = ['You, the clock and your best line.', 'Five riders set off with you.', 'Three trails, one after the other, against five riders. The lowest total time wins.'];
+$('resRace').onclick = () => { if (!ride || !ride.lastRun) return; if (stages.over) { const r = ride.lastRun.route, on = stages.crewed; $('result').classList.add('hide'); adBreak(() => { if (ride) stages.start(r, on); }); return; } settings.race = ride.lastRun.race && (settings.race === '1' || settings.race === '3') ? '0' : '1'; saveSettings(); renderRaceMode(); $('result').classList.add('hide'); const r = ride.lastRun.route; adBreak(() => { if (ride) teleportToRoute(r); }); };
+const RACE_SAYS = ['You, the clock and your best line.', 'Five riders set off with you.', 'Three trails, one after the other, against five riders. The lowest total time wins.', `${FIELD.MASS.N} riders set off with you, and you start behind them all. On trails shorter than ${FIELD.MASS.LEN} m there are five.`];
 const renderRaceMode = () => { $('raceSay').textContent = RACE_SAYS[settings.race] || RACE_SAYS[0]; $('raceMode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.race)); };
 $('raceMode').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; settings.race = b.dataset.v; saveSettings(); renderRaceMode(); };
 renderRaceMode();
@@ -2961,7 +2961,7 @@ const together = new Together({
   joinLift: (seat) => { const l = ride && ride.lifts && ride.lifts.find((x) => x.id === seat.P.id); if (!l || bike.crashed) return false; closeReplay(); offLift(); recorder.cut(true); camInit = true; ride.hold = false; rideLift(l, seat); return true; },
   // riders to race besides, when you call a group run: enough to make a race of it
   expect,
-  raceField: (route, riders) => (settings.field === '1' && canRace(route) ? { n: Math.max(FIELD.WITH, FIELD.N + 1 - riders), ...lieOn(route), seed: Math.random().toString(36).slice(2, 12) } : null),
+  raceField: (route, riders, mass = settings.field === '2') => (settings.field !== '0' && canRace(route) ? { n: howMany(route, riders, mass), ...lieOn(route), seed: Math.random().toString(36).slice(2, 12) } : null),
   enduro: (route) => stages.start(route, true),
   isOpen: (id) => openPanel === id, togglePanel,
   myBests, trailNames, lineOf, raceLine, mySky: () => [settings.light, settings.season], crewSky, keepFall, flewFar: friendFlew, friendDrew, friendPlans: (d) => { if (ride && ride.frame) planning.hear(d); }, friendAgain, writeNote, friendNotes, tellNotes, lightFire, friendFire, pumpUp, friendPump, friendLap, myPump: () => { const b = pumps.mine('me', fireSecs()), g = b && ride && ride.frame.toGeo(b.x, b.z); return g ? { lat: g.lat, lon: g.lon, yaw: b.yaw, s: b.till - fireSecs() } : null; }, bagUp, friendBag, myBag: () => { const b = bags.mine('me', fireSecs()), g = b && ride && ride.frame.toGeo(b.x, b.z); return g ? { lat: g.lat, lon: g.lon, yaw: b.yaw, run: b.run, s: b.till - fireSecs() } : null; }, myFire: () => { const f = fires.mine(fireSecs()).at(-1), g = f && ride && ride.frame.toGeo(f.x, f.z); return g ? { lat: g.lat, lon: g.lon, s: f.s } : null; }, pose: startPose, ballFrom, ballHit, landedBy: (d) => company.note(d.id, recorder.t, d.secs, d.text, d.points),
@@ -2994,7 +2994,7 @@ $('dayShare').onclick = async () => {
 // several stages in a row (src/stages.js)
 const stages = new Stages({
   crew: () => together.crew, routes: () => (ride ? ride.listed.filter((r) => !isDrawn(r.id) || !(together.crew && together.crew.peers.size)) : []), routeKey, routeForKey: together.h.routeForKey, startOf: together.h.startOf, toast, fmtTime, pause: adBreak,
-  fieldFor: (route, riders, seed) => { const f = riders ? together.h.raceField(route, riders) : canRace(route) ? { n: FIELD.N, ...lieOn(route) } : null; return f && { ...f, seed }; },
+  fieldFor: (route, riders, seed) => { const f = riders ? together.h.raceField(route, riders, false) : canRace(route) ? { n: FIELD.N, ...lieOn(route) } : null; return f && { ...f, seed }; },
   ride: (route, at) => { if (!ride) return; if (at) together.h.rideRoute(route, at); else { closeReplay(); closeOver(); teleportToRoute(route); } },
 });
 // another rider on the trail when nobody else is there (src/locals.js), where they are now, and what is heard of them

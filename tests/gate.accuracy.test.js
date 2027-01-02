@@ -50,3 +50,10 @@ test('light, whole and let go of: under 3000 corners, one mesh and a clock, the 
   const [a, b] = S.gates; assert.equal(a.clock.text, '0:00.0'); S.time('0:12.3', 0, 0); assert.equal(a.clock.text, '0:12.3'); assert.equal(b.clock.text, '0:00.0', 'far off: not painted for nobody'); S.time('1:02.3', 0, -360); assert.equal(b.clock.text, '1:02.3'); assert.equal(b.clock.show('1:02.3'), false, 'nor twice');
   assert.ok(a.clock.mesh.position.y > ARCH.HIGH + ARCH.BAND + 0.2); let gone = 0; a.clock.map.addEventListener('dispose', () => gone++); S.run(null); assert.equal(kids.size, 0); assert.equal(gone, 1); assert.equal(S.gates.length, 0);
 });
+
+test('a mass start has room: that trail\'s board and the tape past its gate are away for it, and back after', () => {
+  const kids = new Set(), S = new Signs({ add: (m) => kids.add(m), remove: (m) => kids.delete(m) }, { ground: () => 5, has: () => true, trail: () => 5, clear: () => true }), r = route(Array.from({ length: 40 }, (_, i) => ({ x: 0, z: -i * 10 })));
+  S.set([r]); S.run(r); for (let i = 0; i < 5; i++) S.update(0, 0); const names = () => [...kids].map((m) => m.name).sort().join(), all = names(), size = () => S.gates[0].mesh.geometry.attributes.position.count, was = size(); assert.ok(all.includes('sign'));
+  S.pack(r); for (let i = 0; i < 5; i++) S.update(0, 0); assert.ok(!names().includes('sign')); assert.ok(size() < was, 'no tape'); assert.ok(S.gates[0].mesh && S.gates[1].mesh);
+  S.pack(null); for (let i = 0; i < 5; i++) S.update(0, 0); assert.equal(names(), all); assert.equal(size(), was);
+});

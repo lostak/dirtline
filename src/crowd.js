@@ -24,7 +24,7 @@ export const CROWD = {
   LEN: 150,                         // m: shorter trails have nobody
   OFF: 1.35, SIDE: 0.9,             // m from a trail's edge to who waits there, and from the foot of a jump's bank to who watches it
   FLAT: 0.82, ROOM: 1.5,            // how level the ground (its normal's y), m to the nearest trunk
-  PASSING: 8,                       // riders going by, over and above those
+  PASSING: 30,                      // riders going by, over and above those
   FADE: 14, STEP: 20,               // m over which they come up far off; m ridden before who is near is gone through again
   LOOK: 45, TURN: 1.2,              // m from which they follow you with their eyes; how far a head turns (rad)
   AIR: [26, 0.25], PASS: [11, 7],   // cheering: this near when you have been in the air so long (m, s); passing this near this fast (m, m/s)

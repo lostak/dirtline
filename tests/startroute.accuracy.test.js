@@ -43,7 +43,8 @@ test('at every featured park: by the drops that came with it, a start on that gr
     }
     assert.equal(new Set(picks).size, 1, `${f.id}: ${picks}`);
   }
-  assert.ok(n > 34 && best > n * 0.85, `${n} parks, ${best} at the very best trail near`);
+  // (since the trails without a name count too, two more parks have a better one just past the first ground: Livigno, Verbier)
+  assert.ok(n > 34 && best > n * 0.8, `${n} parks, ${best} at the very best trail near`);
 });
 
 test('no trail whole on that ground: the best there is; none at all: none', () => {
@@ -51,4 +52,9 @@ test('no trail whole on that ground: the best there is; none at all: none', () =
   assert.equal(startRoute([b, a], () => false), a); assert.equal(startRoute([b, a].map((r) => ({ ...r, statsOk: r.id === 'b' })), () => true).id, 'b', 'measured before guessed');
   assert.equal(startRoute([]), null); assert.equal(startRoute([{ ...a, kind: 'run' }, { ...a, drop: 5 }, { ...a, pts: p(5000) }]), null);
   assert.equal(startRoute([{ ...a, id: 'z' }, { ...a, id: 'c' }]).id, 'c', 'a tie goes by the trail, not by the order they were listed in');
+});
+
+test('a trail the map has no name for is where you start only where it is much the better one', () => {
+  const r = (id, fall, len, o = {}) => ({ id, kind: 'mtb', diff: 1, len, fall, pts: [{ x: 0, z: 0 }, { x: 0, z: -len }], ...o }), named = r('way/1', 200, 1500), bare = (fall) => r('way/2', fall, 1500, { nameless: true });
+  assert.equal(startRoute([named, bare(300)]).id, 'way/1'); assert.equal(startRoute([named, bare(380)]).id, 'way/2'); assert.equal(startRoute([bare(90)]).id, 'way/2'); assert.equal(startRoute([named, r('way/3', 210, 1500, { via: true })]).id, 'way/3', 'one named by its route is as good as any');
 });

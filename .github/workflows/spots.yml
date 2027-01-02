@@ -2,7 +2,7 @@ name: Bake featured spots
 on:
   workflow_dispatch:
     inputs:
-      spots: { description: 'Comma-separated spot ids (blank = all)', required: false, default: '' }
+      spots: { description: 'Comma-separated spot ids (blank = all; routes = only the bike routes'' ways, for the files there are)', required: false, default: '' }
   schedule:
     - cron: '41 5 * * 1'     # weekly
   push:

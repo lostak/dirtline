@@ -114,10 +114,12 @@ export const ACH = [
   A('daily2', 'Daily', 'Habit forming', 'Finish 10 daily trails', 'daily', 10, 500),
   A('cup1', 'Daily', 'Cup rider', 'Ride all three stages of a weekly cup', 'cups', 1, 300),
   A('cup2', 'Daily', 'A whole season', 'Ride all three stages of 8 weekly cups', 'cups', 8, 1000),
-  A('race1', 'Racing', 'Mass start', 'Finish a race', 'races', 1, 100),
+  A('race1', 'Racing', 'Wheel to wheel', 'Finish a race', 'races', 1, 100),
   A('race2', 'Racing', 'Podium', 'Finish a race in the top three', 'racePodiums', 1, 200),
   A('race3', 'Racing', 'First across the line', 'Win a race', 'raceWins', 1, 300),
   A('race4', 'Racing', 'Race winner', 'Win 10 races', 'raceWins', 10, 800),
+  A('mass1', 'Racing', 'Through the pack', 'Pass 20 riders in one mass start', 'massPassed', 20, 300),
+  A('mass2', 'Racing', 'Hole shot', 'Win a mass start', 'massWins', 1, 800),
   A('parts1', 'Racing', 'Clean sweep', 'Beat your best in every part of a trail', 'sweeps', 1, 300),
   A('parts2', 'Racing', 'Broom wagon', 'Beat your best in every part of a trail 10 times', 'sweeps', 10, 700),
   A('enduro1', 'Racing', 'All day long', 'Ride every stage of an enduro', 'enduros', 1, 200),
@@ -165,7 +167,7 @@ export function levelOf(xp) {
   return { level: L, into: xp - levelXp(L), need: levelXp(L + 1) - levelXp(L) };
 }
 
-const STATS = { nights: 0, nightWins: 0, cups: 0, hides: 0, hideWins: 0, seekWins: 0, finds: 0, shows: 0, showBest: 0, showWins: 0, relays: 0, relayWins: 0, relayGold: 0, handBest: 0, drills: 0, noses: 0, pumpLaps: 0, pumpGold: 0, pumpBest: 0, pumpCatches: 0, dashes: 0, dashWins: 0, fires: 0, thanked: 0, sweeps: 0, dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, barspins: 0, tailwhips: 0, supermans: 0, nohanders: 0, bigManual: 0, bigLine: 0, ladders: 0, gaps: 0, drops: 0, hips: 0, walls: 0, lakes: 0, jamBest: 0, jamWins: 0, jams: 0, foxBest: 0, foxWins: 0, foxes: 0, fives: 0, crewGoals: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0, towed: 0, slaloms: 0, slalomWins: 0 };
+const STATS = { masses: 0, massPassed: 0, massWins: 0, nights: 0, nightWins: 0, cups: 0, hides: 0, hideWins: 0, seekWins: 0, finds: 0, shows: 0, showBest: 0, showWins: 0, relays: 0, relayWins: 0, relayGold: 0, handBest: 0, drills: 0, noses: 0, pumpLaps: 0, pumpGold: 0, pumpBest: 0, pumpCatches: 0, dashes: 0, dashWins: 0, fires: 0, thanked: 0, sweeps: 0, dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, barspins: 0, tailwhips: 0, supermans: 0, nohanders: 0, bigManual: 0, bigLine: 0, ladders: 0, gaps: 0, drops: 0, hips: 0, walls: 0, lakes: 0, jamBest: 0, jamWins: 0, jams: 0, foxBest: 0, foxWins: 0, foxes: 0, fives: 0, crewGoals: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0, towed: 0, slaloms: 0, slalomWins: 0 };
 
 // XP from the counts alone (the profile page computes a public rider's level the same way)
 export function xpFrom({ stats = {}, trails = 0, places = 0, medals = {}, unlocked = [] }) {
@@ -367,7 +369,7 @@ export class Progress {
   }
   together(dt) { this.stats.rodeWith += dt; this.dirty = true; }
   // a race with a field of riders (src/field.js): your place, of how many
-  raced(place, of) { const s = this.stats; s.races++; if (of > 3 && place <= 3) s.racePodiums++; if (of > 1 && place === 1) s.raceWins++; this.dirty = true; return this.check(); }
+  raced(place, of, mass = false) { const s = this.stats; s.races++; if (of > 3 && place <= 3) s.racePodiums++; if (of > 1 && place === 1) s.raceWins++; if (mass) { s.masses++; s.massPassed = Math.max(s.massPassed, of - place); if (place === 1) s.massWins++; } this.dirty = true; return this.check(); }
   // a train that is over (src/train.js): was it your longest?
   trained(T) { const s = this.stats, best = s.trains > 0 && T.m > s.trainBest; s.trains++; s.trainBest = Math.max(s.trainBest, T.m); s.trainMost = Math.max(s.trainMost, T.most); s.trainJumps += T.jumps; s.trainPoints += T.points; this.dirty = true; return best; }
   // an enduro ridden to its end (src/enduro.js)

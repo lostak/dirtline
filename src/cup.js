@@ -37,7 +37,7 @@ export function cupSpot(week, spots) {
 }
 // its three trails, the easiest first, the same on every device (by the drop that came with the park's trails); null where there are not three
 export function cupStages(week, routes) {
-  const byName = new Map(), fit = routes.filter((r) => r.kind === 'mtb' && r.name && r.len <= CUP.LONG && !CUP.DULL.test(r.name)), tiers = CUP.FALL.flatMap(([fall, len]) => [[fall, len, 1], [fall, len, 0]]);   // (the easiest of all, and the plain ones, only where there is nothing else)
+  const byName = new Map(), fit = routes.filter((r) => r.kind === 'mtb' && r.name && !r.via && !r.nameless && r.len <= CUP.LONG && !CUP.DULL.test(r.name)), tiers = CUP.FALL.flatMap(([fall, len]) => [[fall, len, 1], [fall, len, 0]]);   // (the easiest of all, and the plain ones, only where there is nothing else)
   tiers.forEach(([fall, len, easy], tier) => {
     if (byName.size >= CUP.STAGES) return;
     for (const r of fit) { const o = byName.get(r.name); if ((r.fall ?? r.drop ?? 0) >= fall && r.len >= len && !(easy && (r.diff === 0 || CUP.PLAIN.test(r.name))) && !(o && (o.tier < tier || o.r.len >= r.len))) byName.set(r.name, { r, tier }); }

@@ -31,7 +31,7 @@ import { HIDE, hideWords, hideNews, hideRows, secretOf, isHidden, shutEyes, rung
 import { GAME_RIDER, slalomNews, slalomRows, slalomWords, timeText } from './slalom.js';
 import { RELAY, legAfter, relayNews, relayRows, relayTeam, relayTime, relayWords } from './relay.js';
 import { DASH, dashNews, dashRows, dashTime, dashWords } from './dash.js';
-import { FIELD } from './field.js';
+import { FIELD, packWords, shortList } from './field.js';
 import { FoxBrush } from './foxbrush.js';
 import { inOrder } from './field.js';
 import { SPOT, Spots, pointAt, spotWords, makeShaft, tintShaft, dropShaft, shaftWide } from './spot.js';
@@ -878,6 +878,7 @@ export class Together {
   standingsHtml(race = null) {
     const rows = race || (this.crew ? this.crew.standings() : []);
     if (!rows.length) return '';
-    return `<p class="lbh">${race ? 'Race' : this.crew && this.crew.group && this.crew.group.fair ? 'Group run, fair start' : 'Group run'}</p><ol class="lb">${rows.map((r, i) => `<li class="${r.you ? 'me' : ''}"><span class="n">${i + 1}</span><span class="who">${esc(r.you ? 'You' : r.name)}${r.late ? ` <small>${r.late.toFixed(1)} s later</small>` : ''}</span><span class="t">${this.h.fmtTime(r.time)}</span>${!r.you && r.ghost ? `<button class="btn sm" data-gr="${esc(r.id)}" title="Ride this trail against ${esc(r.name)}'s line">Race</button>` : ''}</li>`).join('')}</ol>`;
+    const say = (r, i) => `<li class="${r.you ? 'me' : ''}"><span class="n">${i + 1}</span><span class="who">${esc(r.you ? 'You' : r.name)}${r.late ? ` <small>${r.late.toFixed(1)} s later</small>` : ''}</span><span class="t">${this.h.fmtTime(r.time)}</span>${!r.you && r.ghost ? `<button class="btn sm" data-gr="${esc(r.id)}" title="Ride this trail against ${esc(r.name)}'s line">Race</button>` : ''}</li>`;
+    return `<p class="lbh">${race ? packWords(rows) : this.crew && this.crew.group && this.crew.group.fair ? 'Group run, fair start' : 'Group run'}</p><ol class="lb">${shortList(rows).map((i) => (i < 0 ? '<li class="gap" aria-hidden="true"></li>' : say(rows[i], i))).join('')}</ol>`;
   }
 }
