@@ -48,6 +48,12 @@ function railway(g, l, view, px) {
 export const DROPS_FROM = 0.16;   // px a metre
 export const dropMark = (f, px) => { const w = 5 * px, n = 8 * px, a = f.run - f.len / 2, x = f.x + f.dx * a, z = f.z + f.dz * a; return [[x - f.dz * w, z + f.dx * w], [x + f.dz * w, z - f.dx * w], [x + f.dx * n, z + f.dz * n]]; };
 
+// an eye, s wide to each side, filled or only its outline, where the pen stands
+export function eyeMark(g, s, full) {
+  g.lineJoin = 'round'; const lid = () => { g.beginPath(); g.moveTo(-s, 0); g.quadraticCurveTo(0, -s * 1.25, s, 0); g.quadraticCurveTo(0, s * 1.25, -s, 0); g.closePath(); };
+  lid(); g.lineWidth = s * 0.55; g.strokeStyle = 'rgba(8,14,12,.9)'; g.stroke(); g.fillStyle = full ? '#8fe0ff' : 'rgba(8,14,12,.9)'; g.fill(); g.lineWidth = s * 0.2; g.strokeStyle = '#8fe0ff'; g.stroke();
+  g.beginPath(); g.arc(0, 0, s * 0.3, 0, 7); g.fillStyle = full ? '#0c1411' : '#8fe0ff'; g.fill();
+}
 export class TrailMap {
   constructor(root, canvas, { onPick, onHold } = {}) {
     this.root = root; this.cv = canvas; this.g = canvas.getContext('2d'); canvas.addEventListener('contextrestored', () => { this.land = null; if (this.isOpen) this.draw(); });   // (emptied when the graphics crashed)
@@ -79,8 +85,8 @@ export class TrailMap {
     addEventListener('resize', () => { if (this.isOpen) this.draw(); });
   }
   get isOpen() { return !this.root.classList.contains('hide'); }
-  open({ routes, lifts, trails, bike, run, frame, imagery, baked = null, ridden = null, others = [], peaks = [], fmtAlt = (m) => `${Math.round(m)} m`, imperial = false, limit = 0, height = null, rails = [], drops = [] }) {
-    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, baked, ridden, others, peaks, fmtAlt, imperial, limit, height, rails, drops }); this.land = null; this.pen = null; this.penDown = null;
+  open({ routes, lifts, trails, bike, run, frame, imagery, baked = null, ridden = null, others = [], peaks = [], fmtAlt = (m) => `${Math.round(m)} m`, imperial = false, limit = 0, height = null, rails = [], drops = [], views = [] }) {
+    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, baked, ridden, others, peaks, fmtAlt, imperial, limit, height, rails, drops, views }); this.land = null; this.pen = null; this.penDown = null;
     this.cx = bike.p.x; this.cz = bike.p.z; this.sel = null;
     this.root.classList.remove('hide');
     this.draw();
@@ -251,6 +257,8 @@ export class TrailMap {
         g.fillStyle = done ? '#9be38c' : '#f2efe8'; g.fillText(label, sx, sy - 10);
       }
     }
+    // the viewpoints: an eye, filled once you have been there
+    for (const o of this.views || []) { const [x, y] = this.toScreen(o.x, o.z); if (x < -20 || y < -20 || x > r.width + 20 || y > r.height + 20) continue; g.save(); g.translate(x, y); eyeMark(g, 10, o.found); g.restore(); }
     // other riders
     g.font = '600 11px Inter, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
     for (const o of this.others || []) {

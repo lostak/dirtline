@@ -266,6 +266,10 @@ export class Wayside {
     if (got) { const L = sortOut(got); this.raw = [...L.filter((a) => a.kind !== 'camp'), ...allPitches(L.filter((a) => a.kind === 'camp'), this.o.land)]; } this.list = this.raw.map((a) => ({ ...a, spot: undefined })); this.cells = new Map(); const C = WAYSIDE.CELL;
     for (const a of this.list) { const k = Math.floor(a.x / C) * 65536 + Math.floor(a.z / C); if (this.cells.has(k)) this.cells.get(k).push(a); else this.cells.set(k, [a]); } this.clear();
   }
+  // more of them, later (the benches with the best views: src/lookout.js)
+  add(items) { this.raw.push(...items); this.set(); }
+  // where one stands: its own place or the nearest free one; null: nowhere
+  stands(a) { return a.spot === undefined ? (a.spot = standAt(a, this.o.free)) : a.spot; }
   // the names the signs may tell of (src/peaks.js, the lifts, the trails)
   tell(names) { this.names = names.map((n) => ({ ...n, name: plainName(n.name) })); for (const a of this.list) a.plates = a.seen = undefined; this.clear(); }
   *near(x, z, r) { const C = WAYSIDE.CELL, m = r + 6, snow = !!this.o.snow && this.o.snow(); for (let i = Math.floor((x - m) / C); i <= Math.floor((x + m) / C); i++) for (let j = Math.floor((z - m) / C); j <= Math.floor((z + m) / C); j++) for (const a of this.cells.get(i * 65536 + j) || []) { if (a.spot === undefined) a.spot = a.kind === 'gate' || a.kind === 'bar' ? this.o.across ? hang(a, this.o.across, this.o.free) : null : standAt(a, this.o.free); if (a.spot && !(snow && THINGS[a.kind].summer) && Math.hypot(a.spot.x - x, a.spot.z - z) < r) yield a; } }

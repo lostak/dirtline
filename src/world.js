@@ -77,6 +77,8 @@ import { rootsToStones, rootCover } from './detail.js';
 import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { Signs } from './signs.js';
 import { Traps } from './radar.js';
+import { VIEWS, viewFrom, lookouts, shutsView, before as beforeBench } from './lookout.js';
+import { isDrawn } from './drawnid.js';
 import { BUMPS, BUMPS_LAY, BUMPS_LEAN, BUMPS_PARS, across, depthFor, stretches, swell, wave } from './brakebumps.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, WAY_OPEN, WAY_DUST, woodsRound, stony } from './treadface.js';
 import { DROP, FACED, LEDGE_JUMP, LEDGE_SNOW, edgeOf } from './drops.js';
@@ -686,7 +688,7 @@ export class World {
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 5, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 1.7) return false;
-        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !this.bridges.on(x, z, BRIDGE.TREES) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z) && !(this.buildings && this.buildings.walled(x, z)) && !(this.gardens && this.gardens.on(x, z, 0.9)) && !(this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9));
+        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !this.bridges.on(x, z, BRIDGE.TREES) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z) && !(this.buildings && this.buildings.walled(x, z)) && !(this.gardens && this.gardens.on(x, z, 0.9)) && !(this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9)) && !this.inView(x, z);
       },
     }, quality.forest, { ...treeGeometries(), treeFern: shared(treeFernGeometry()), treeFernFar: shared(treeFernGeometry(true)), snag: snagGeometry(), log: logGeometry(), boulder: rockGeometry(), boulderClose: quality.fine > 1 ? rockGeometry(quality.fine) : null, feet: this.treeSorts() }, (edge) => treeMaterial(edge, !!quality.post && quality.samples !== 0)) : null;
     // rock breaking out of the steep faces around the rider (src/crags.js); none in forest (where the imagery
@@ -1150,7 +1152,7 @@ export class World {
   }
   // signposts, bus stops, viewpoints and so on, where the map has them: src/wayside.js, which comes the same way
   async stoodWayside(tiles) {
-    if (!tiles.some((l) => l.poi)) return null; let M; try { M = await Promise.race([import('./wayside.js'), new Promise((r) => setTimeout(r, 4000))]); } catch { /* none, then */ } if (!M || this.disposed) return null;
+    if (!tiles.length) return null; let M; try { M = await Promise.race([import('./wayside.js'), new Promise((r) => setTimeout(r, 4000))]); } catch { /* none, then */ } if (!M || this.disposed) return null;
     const land = M.landOf(this.frame.lat0, this.frame.lon0), other = (t) => t.kind !== 'run';
     this.wayside ||= new M.Wayside(this.root, {
       vans: (l) => this.street.host(l), land, alps: ['swiss', 'austria', 'france', 'italy', 'germany'].includes(land), place: '', snow: () => WET[3] > 0.5, ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), trails: () => this.trails.filter((t) => t.kind === 'mtb' || t.kind === 'track').map((t) => ({ pts: t.pts, kind: t.kind, colour: t.kind === 'mtb' ? (DIFF[t.diff] || UNRATED).color : '#b9ad92' })),
@@ -1214,15 +1216,40 @@ export class World {
       PAVE_U.slabs.value = yellowLines(lon) || lat < 0 ? 1 : 0; this.pave.set(this.buildings.list); if (this.graves) this.graves.set(graves); this.gardens.set(this.buildings.list); if (this.courts) this.courts.set(courts); if (this.rail) this.rail.set(rails); if (this.wayside) { this.wayside.set(wayside); this.tellSigns(); } if (this.hay) this.hay.set(); this.banks.set();
       if (roads.length) growTar(this.loader);
       if (piers) this.standPiers(piers);
-      this.planCrossings(true);
+      if (this.detail) this.planCrossings(true);   // (the map was quicker than the trails: then setArea does it)
       // what was planted before the water was known comes out of the lakes
       for (const t of this.tiles.values()) if (t.treeRaw) this.plantSoon(t, t.treeRaw);
       for (const t of this.tiles.values()) if (t.spires) this.standSpires(t, t.spireRaw);
       if (this.forest) this.forest.reset();
       if (this.crags) this.crags.reset();
-      this.fordSoon(); this.onWater && this.onWater();
+      this.laid = true; this.fordSoon(); this.onWater && this.onWater();
     } catch { /* no tiles service: no water */ }
   }
+  // The benches with the best views (src/lookout.js), a little a frame, once the houses and the far land are in: the map's own by a trail, and the best places the land
+  // has. looks: [{ x, z, y, dx, dz, name }], on every machine the same
+  lookSome() {
+    const B = this.bstore, W = this.wayside, far = this.lookFar ||= (x, z) => (B.has(x, z) ? B.ground(x, z) : null);
+    if (!this.lookJob) {
+      const own = []; for (const a of W.list) if (a.kind === 'view' && own.length < 8 && this.index.nearest(a.x, a.z, VIEWS.TRAIL, (t) => t.kind === 'mtb') && W.stands(a)) { const v = viewFrom(a.spot.x, a.spot.z, far); if (v && v.score > VIEWS.LEAST * 0.7 && own.every((o) => Math.hypot(o.x - a.spot.x, o.z - a.spot.z) > VIEWS.APART / 3)) own.push({ score: v.score, x: a.spot.x, z: a.spot.z, dx: v.dx, dz: v.dz, id: a.id, name: a.name }); }
+      const stands = (o) => { const a = { ...o, kind: 'view' }; if (!W.stands(a)) return false; o.x = a.spot.x; o.z = a.spot.z; return !beforeBench(o).some(([x, z]) => this.buildings.inside(x, z)); };
+      this.lookOwn = own; this.lookJob = lookouts(this.lookRoutes, far, { taken: own, n: VIEWS.N - Math.min(3, own.length), ok: stands });
+    }
+    const t0 = performance.now(); let s; do s = this.lookJob.next(); while (!s.done && performance.now() - t0 < 0.8); if (!s.done) return;
+    for (const o of this.lookOwn) for (const L of [W.raw, W.list]) for (const a of L) if (a.id === o.id && a.kind === 'view') a.way = [o.dx, o.dz];
+    this.looks = [...this.lookOwn, ...s.value].map((o) => ({ ...o, eye: far(o.x, o.z) + VIEWS.EYE })); W.add(s.value.map((o) => ({ kind: 'view', x: o.x, z: o.z, id: o.id, name: '', way: [o.dx, o.dz] })));
+    const [R] = VIEWS.CUT, by = (b) => this.looks.some((o) => rectDist(b, o.x, o.z) < R); for (const t of this.tiles.values()) if (t.treeRaw && by(t.bounds || (t.bounds = this.tileBounds(t)))) this.plantSoon(t, t.treeRaw);
+    const F = this.focus; if (this.forest && F && this.looks.some((o) => Math.hypot(o.x - F.x, o.z - F.z) < 500)) this.forest.reset(); this.onLooks && this.onLooks();
+  }
+  // one of them, once its own ground is in, fine as it is ridden: a knoll the far land does not know may stand before it, so it looks the best way it has from there
+  lookFine() {
+    if (this.lookEpoch === this.terrain.epoch) return; this.lookEpoch = this.terrain.epoch; const T = this.terrain, h = (x, z) => (T.has(x, z) ? T.ground(x, z) : this.lookFar(x, z));
+    for (const o of this.looks) {
+      if (o.fine || ![[0, 0], [200, 0], [-200, 0], [0, 200], [0, -200]].every(([a, b]) => T.has(o.x + a, o.z + b))) continue; o.fine = true; const v = viewFrom(o.x, o.z, h); o.eye = T.ground(o.x, o.z) + VIEWS.EYE; if (!v || v.dx * o.dx + v.dz * o.dz > 0.97) continue;
+      o.dx = v.dx; o.dz = v.dz; for (const L of [this.wayside.raw, this.wayside.list]) for (const a of L) if (a.id === o.id && a.kind === 'view') { a.way = [o.dx, o.dz]; a.seen = undefined; } this.wayside.clear();
+      for (const t of this.tiles.values()) if (t.treeRaw && rectDist(t.bounds || (t.bounds = this.tileBounds(t)), o.x, o.z) < VIEWS.CUT[0]) this.plantSoon(t, t.treeRaw); const F = this.focus; if (this.forest && F && Math.hypot(o.x - F.x, o.z - F.z) < 500) this.forest.reset();
+    }
+  }
+  inView(x, z) { return !!this.looks && shutsView(this.looks, x, z, this.terrain.ground(x, z)); }
   // named summits around the park (for the skyline labels); [] when the tiles service is down
   async loadPeaks(lat, lon) {
     if (this.fun) return [];
@@ -1286,7 +1313,7 @@ export class World {
       this.bridges.touch(); this.roads.touch();
       this.buildings.touch();
     }
-    this.digSome();
+    this.digSome(); if (!this.looks && this.laid && this.wayside && this.lookRoutes && this.lookRoutes.length && this.bstore.tiles.size > 8) this.lookSome(); else if (this.looks) this.lookFine();
     // one of buildings / bridges / roads builds a few ms a frame: big villages never stall
     // (once the lakes round about are dug: they stand by them)
     // (and turn about with the trails: a frame has one or the other)
@@ -1670,7 +1697,7 @@ export class World {
       if (near && near.dist < near.trail.width / 2 + 1.8) continue;
       if (this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z) || this.bridges.on(x, z, BRIDGE.TREES) || this.pumps && this.pumps.clears(x, z)) continue;
       yield* this.surveyed(x, z);
-      if (this.wet(x, z) || this.buildings.walled(x, z) || this.gardens.on(x, z, 0.9) || this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
+      if (this.wet(x, z) || this.buildings.walled(x, z) || this.gardens.on(x, z, 0.9) || this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9) || this.inView(x, z)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       let y = this.terrain.ground(x, z), sc = arr[i * 3 + 2];
       if (!clings(Math.hypot(this.terrain.ground(x + 6, z) - y, this.terrain.ground(x, z + 6) - y) / 6, species(i * 23 + 9))) continue;   // (a rock wall)
       if (this.groves && this.groves.on(x, z)) { jun[n] = 2; sp[n] = 1; sc = this.olive.SIZE[0] + (this.olive.SIZE[1] - this.olive.SIZE[0]) * species(i * 19 + 2); }
@@ -2006,7 +2033,7 @@ export class World {
   }
 
   // ---- what stands along the trails: a board at the head of each named one, and the gates of a timed run (src/signs.js) ----
-  setSigns(routes, facts, name = '') { this.signs.set(routes, facts); this.traps.set(routes); this.bases.info = () => ({ trails: routes.filter((r) => r.kind === 'mtb'), lifts: this.lifts.filter((l) => l.rideable), name }); }
+  setSigns(routes, facts, name = '') { this.lookRoutes = routes.filter((r) => !isDrawn(r.id)); this.signs.set(routes, facts); this.traps.set(routes); this.bases.info = () => ({ trails: routes.filter((r) => r.kind === 'mtb'), lifts: this.lifts.filter((l) => l.rideable), name }); }
   refreshSigns(routes) { this.signs.refresh(routes); }
   setRun(route) { if (route !== this.signRun) { this.signRun = route; this.signs.run(route); } }
   // room for a sign: no trail, jump, road, water, building, lift or tree trunk there
