@@ -269,3 +269,7 @@ On a trail of 260 m or more the clock is read on the way down, at up to three pl
 ### Trail medals
 
 Every trail has bronze, silver and gold target times, shown under the timer (they grey out as the clock passes them) and on the result card. The targets come from the trail's own shape (`refTime` in `src/runs.js`): a rider with the bike's power and drag, slowed where the corners are tight, capped at 50 km/h. A bot riding Whistler on the real physics lands on silver when it rides clean, so gold takes tucking, clean lines and no crashes. Your best medal per trail is saved with your progress, shows in the trails list, and counts toward four Medals achievements that unlock new gear.
+
+### Trail goals
+
+Beside the medals every bike trail has three goals of its own, and each counts once it is done, in whichever run: **Clean** (top to bottom without a crash), **Jumps** (fly all of its jumps, or three quarters of them where there are many; a trail with hardly any asks for a speed instead) and **Style** (points for tricks, more where there is more to jump). They stand under the clock while you ride, on the result card, and as three small marks in the Trails panel; they bring XP and three achievements, and sync with your account. `src/trailgoals.js` finds what a trail asks, `src/goals.js` counts a run against it; checked in `tests/goals.accuracy.test.js` and `tests/browser/goals.smoke.mjs`.
