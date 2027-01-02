@@ -76,6 +76,7 @@ import { ClipTile } from './clipland.js';
 import { rootsToStones, rootCover } from './detail.js';
 import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { Signs } from './signs.js';
+import { Traps } from './radar.js';
 import { BUMPS, BUMPS_LAY, BUMPS_LEAN, BUMPS_PARS, across, depthFor, stretches, swell, wave } from './brakebumps.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, WAY_OPEN, WAY_DUST, woodsRound, stony } from './treadface.js';
 import { DROP, FACED, LEDGE_JUMP, LEDGE_SNOW, edgeOf } from './drops.js';
@@ -622,6 +623,7 @@ export class World {
     this.dirtMat = wettenAs(new THREE.MeshLambertMaterial({ color: '#8a6a4a' }), 'soil');
     this.liftLines = new Lifts(this.root);
     this.signs = new Signs(this.root, { has: (x, z) => this.terrain.has(x, z), ground: (x, z) => this.terrain.ground(x, z), trail: (x, z) => this.height(x, z), clear: (x, z) => this.signRoom(x, z) });
+    this.traps = new Traps(this.root, { has: (x, z) => this.terrain.has(x, z), ground: (x, z) => this.terrain.ground(x, z), clear: (x, z) => this.signRoom(x, z) });   // (src/radar.js)
     this.firstLook = new FirstLook((z, x, y, wanted) => this.loadLook(z, x, y, wanted), (t, tex) => { const m = t.mesh.material, old = m.map; m.map = tex; if (old !== placeholder) old.dispose(); });
     this.stats = { tiles: 0, trees: 0 };
     this.detail = null;
@@ -1341,6 +1343,7 @@ export class World {
       this.lastSignCull = now;
       { const snow = WET[3] > 0.5; if (this.snowy !== undefined && snow !== this.snowy) this.buildings.dress.renew(this.buildings.list); this.snowy = snow; }   // (the washing comes in: src/outside.js)
       if (!this.waited || !this.signs.list.some((s) => s.mesh)) this.signs.update(x, z);   // (the start's own is there from the first)
+      if (!this.waited) this.traps.update(x, z);
       if (!this.waited) this.buildings.boards.update(x, z); this.eaves.update(x, z, this.buildings.count + this.buildings.dress.made); if (this.roads.index) this.bases.update(x, z);
       this.lodDress(x, z); this.featDetail(x, z);
       ranDress = true;
@@ -2003,7 +2006,7 @@ export class World {
   }
 
   // ---- what stands along the trails: a board at the head of each named one, and the gates of a timed run (src/signs.js) ----
-  setSigns(routes, facts, name = '') { this.signs.set(routes, facts); this.bases.info = () => ({ trails: routes.filter((r) => r.kind === 'mtb'), lifts: this.lifts.filter((l) => l.rideable), name }); }
+  setSigns(routes, facts, name = '') { this.signs.set(routes, facts); this.traps.set(routes); this.bases.info = () => ({ trails: routes.filter((r) => r.kind === 'mtb'), lifts: this.lifts.filter((l) => l.rideable), name }); }
   refreshSigns(routes) { this.signs.refresh(routes); }
   setRun(route) { if (route !== this.signRun) { this.signRun = route; this.signs.run(route); } }
   // room for a sign: no trail, jump, road, water, building, lift or tree trunk there
@@ -2353,7 +2356,7 @@ export class World {
   dispose() {
     this.disposed = true;
     if (this.lavaLake) this.lavaLake.dispose();
-    this.water.dispose(); this.stir.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); if (this.courts) this.courts.dispose(); if (this.graves) this.graves.dispose(); if (this.wayside) this.wayside.dispose(); if (this.golf) this.golf.dispose(); if (this.groves) this.groves.dispose(); if (this.hay) this.hay.dispose(); if (this.reeds) this.reeds.dispose(); if (this.boats) this.boats.dispose(); if (this.steam) this.steam.dispose(); if (this.rail) this.rail.dispose(); this.banks.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
+    this.traps.dispose(); this.water.dispose(); this.stir.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); if (this.courts) this.courts.dispose(); if (this.graves) this.graves.dispose(); if (this.wayside) this.wayside.dispose(); if (this.golf) this.golf.dispose(); if (this.groves) this.groves.dispose(); if (this.hay) this.hay.dispose(); if (this.reeds) this.reeds.dispose(); if (this.boats) this.boats.dispose(); if (this.steam) this.steam.dispose(); if (this.rail) this.rail.dispose(); this.banks.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();

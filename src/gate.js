@@ -157,7 +157,7 @@ export function paintSplit(cv, n) {
 }
 // a clock of lit bars. Digits, ':', '.', 'G', 'O' and '-'
 export const SEVEN = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg', G: 'afedc', O: 'abcdef', '-': 'g' };
-const BARS = { a: [0.18, 0, 0.64, 0.13], b: [0.84, 0.1, 0.16, 0.36], c: [0.84, 0.54, 0.16, 0.36], d: [0.18, 0.87, 0.64, 0.13], e: [0, 0.54, 0.16, 0.36], f: [0, 0.1, 0.16, 0.36], g: [0.18, 0.435, 0.64, 0.13] };
+export const BARS = { a: [0.18, 0, 0.64, 0.13], b: [0.84, 0.1, 0.16, 0.36], c: [0.84, 0.54, 0.16, 0.36], d: [0.18, 0.87, 0.64, 0.13], e: [0, 0.54, 0.16, 0.36], f: [0, 0.1, 0.16, 0.36], g: [0.18, 0.435, 0.64, 0.13] };
 export function paintClock(cv, text) {
   const g = pen(cv), [W, H] = GATE.CLOCK_PX, w = 27, h = 44, gap = 9, wide = (c) => (c === ':' || c === '.' ? 9 : w), all = [...text].reduce((a, c) => a + wide(c) + gap, -gap); let x = (W - all) / 2; const y = (H - h) / 2;
   g.fillStyle = '#070808'; g.fillRect(0, 0, W, H);

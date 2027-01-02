@@ -32,26 +32,26 @@ export function measure(index, p, q) {
 // where the flag for d metres stands: yours to the left of the way you fly, the best of the others to the right
 export function flagAt(f, s, d, mine) { const a = (d - lipOf(f)) * s, b = (f.halfW + FAR.OUT) * s * (mine ? -1 : 1); const [x, z] = spotOn(f, a, b); return { x, z }; }
 // one off the wire, d in tenths of a metre: { lat, lon, s, d } or null
-export function cleanFar(m) {
+export function cleanFar(m, rule = FAR) {
   const lat = Number(m && m.lat), lon = Number(m && m.lon), d = m && m.d; if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180) return null;
-  return Number.isInteger(d) && d >= FAR.LEAST * 10 && d <= FAR.MOST * 10 && (m.s === 1 || m.s === -1) ? { lat, lon, s: m.s, d: d / 10 } : null;
+  return Number.isInteger(d) && d >= rule.LEAST * 10 && d <= rule.MOST * 10 && (m.s === 1 || m.s === -1) ? { lat, lon, s: m.s, d: d / 10 } : null;
 }
 
-// Whose flag stands where. A row: { lat, lon, s, me: m or 0, top: { id, name, jersey, d } or null }, for one jump ridden one way
+// Whose flag stands where; rule: the same book keeps the speed traps' best, in m/s (src/radar.js). A row: { lat, lon, s, me: m or 0, top: { id, name, jersey, d } or null }, for one jump ridden one way
 export class FarBook {
-  constructor(store = null) {
-    this.store = store; this.rows = []; this.v = 0;
-    try { for (const [lat, lon, s, d] of JSON.parse((store && store.getItem(FAR.KEY)) || '[]')) { const c = cleanFar({ lat, lon, s, d }); if (c) this.rows.push({ lat, lon, s, me: c.d, top: null }); } } catch { /* nothing kept, or not by us */ }
+  constructor(store = null, rule = FAR) {
+    this.rule = rule; this.store = store; this.rows = []; this.v = 0;
+    try { for (const [lat, lon, s, d] of JSON.parse((store && store.getItem(this.rule.KEY)) || '[]')) { const c = cleanFar({ lat, lon, s, d }, this.rule); if (c) this.rows.push({ lat, lon, s, me: c.d, top: null }); } } catch { /* nothing kept, or not by us */ }
   }
   row(lat, lon, s) {
-    const k = Math.cos(lat * Math.PI / 180); let r = null, bd = FAR.SAME;
+    const k = Math.cos(lat * Math.PI / 180); let r = null, bd = this.rule.SAME;
     for (const q of this.rows) { if (q.s !== s) continue; const d = Math.hypot(q.lat - lat, (q.lon - lon) * k) * 111195; if (d < bd) { bd = d; r = q; } }
     return r;
   }
   at(lat, lon, s) { let r = this.row(lat, lon, s); if (!r) this.rows.push((r = { lat, lon, s, me: 0, top: null })); return r; }
   // you came down d metres off this one: { row, d, first: your first here, best: further than ever, by (how much, m), past: who had the furthest and has it no longer }
   land(lat, lon, s, d) {
-    const r = this.at(lat, lon, s), was = r.me, best = d > was + FAR.MORE, beat = r.top && best && was <= r.top.d && d > r.top.d ? r.top : null;
+    const r = this.at(lat, lon, s), was = r.me, best = d > was + this.rule.MORE, beat = r.top && best && was <= r.top.d && d > r.top.d ? r.top : null;
     if (best) { r.me = Math.round(d * 100) / 100; this.rows.splice(this.rows.indexOf(r), 1); this.rows.push(r); this.v++; this.save(); }
     return { row: r, d, first: !was, best, by: best && was ? d - was : 0, past: beat };
   }
@@ -60,11 +60,11 @@ export class FarBook {
     const r = this.at(c.lat, c.lon, c.s), had = r.top; if (had && had.d >= c.d) { if (had.id === who.id) had.jersey = who.jersey; return { row: r, lead: false, past: 0 }; }
     r.top = { ...who, d: c.d }; this.v++; return { row: r, lead: c.d > r.me, past: r.me && c.d > r.me && !(had && had.d >= r.me) ? r.me : 0 };
   }
-  save() { try { if (this.store) this.store.setItem(FAR.KEY, JSON.stringify(this.out())); } catch { /* full, or not allowed */ } }
+  save() { try { if (this.store) this.store.setItem(this.rule.KEY, JSON.stringify(this.out())); } catch { /* full, or not allowed */ } }
   // yours, for your account, and what comes back from it: of each jump the further one stays. How many were further
-  out() { return this.rows.filter((r) => r.me).slice(-FAR.KEEP).map((r) => [+r.lat.toFixed(6), +r.lon.toFixed(6), r.s, Math.round(r.me * 10)]); }
+  out() { return this.rows.filter((r) => r.me).slice(-this.rule.KEEP).map((r) => [+r.lat.toFixed(6), +r.lon.toFixed(6), r.s, Math.round(r.me * 10)]); }
   take(list) {
-    let n = 0; for (const [lat, lon, s, d] of (Array.isArray(list) ? list.slice(-FAR.KEEP) : []).filter(Array.isArray)) { const c = cleanFar({ lat, lon, s, d }); if (!c) continue; const r = this.at(lat, lon, s); if (c.d > r.me + FAR.MORE) { r.me = c.d; n++; } }
+    let n = 0; for (const [lat, lon, s, d] of (Array.isArray(list) ? list.slice(-this.rule.KEEP) : []).filter(Array.isArray)) { const c = cleanFar({ lat, lon, s, d }, this.rule); if (!c) continue; const r = this.at(lat, lon, s); if (c.d > r.me + this.rule.MORE) { r.me = c.d; n++; } }
     if (n) { this.v++; this.save(); } return n;
   }
   // the flags of the jumps that stand here: [{ x, z, d, mine, name, jersey, f }]. frame: src/geo.js; index: of the jumps
