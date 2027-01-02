@@ -878,7 +878,7 @@ export class Together {
   standingsHtml(race = null) {
     const rows = race || (this.crew ? this.crew.standings() : []);
     if (!rows.length) return '';
-    const say = (r, i) => `<li class="${r.you ? 'me' : ''}"><span class="n">${i + 1}</span><span class="who">${esc(r.you ? 'You' : r.name)}${r.late ? ` <small>${r.late.toFixed(1)} s later</small>` : ''}</span><span class="t">${this.h.fmtTime(r.time)}</span>${!r.you && r.ghost ? `<button class="btn sm" data-gr="${esc(r.id)}" title="Ride this trail against ${esc(r.name)}'s line">Race</button>` : ''}</li>`;
+    const say = (r, i) => `<li class="${r.you ? 'me' : ''}"><span class="n">${i + 1}</span><span class="who">${esc(r.you ? 'You' : r.name)}${r.real ? ' <small>their own run</small>' : ''}${r.late ? ` <small>${r.late.toFixed(1)} s later</small>` : ''}</span><span class="t">${this.h.fmtTime(r.time)}</span>${!r.you && r.ghost ? `<button class="btn sm" data-gr="${esc(r.id)}" title="Ride this trail against ${esc(r.name)}'s line">Race</button>` : ''}</li>`;
     return `<p class="lbh">${race ? packWords(rows) : this.crew && this.crew.group && this.crew.group.fair ? 'Group run, fair start' : 'Group run'}</p><ol class="lb">${shortList(rows).map((i) => (i < 0 ? '<li class="gap" aria-hidden="true"></li>' : say(rows[i], i))).join('')}</ol>`;
   }
 }

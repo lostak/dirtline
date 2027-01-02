@@ -4,6 +4,8 @@
 // - they are in the picture as one light shape but for the nearest few, and your place counts down from 30 as you come through;
 // - the card says how many you passed, shows the head of the race and those round you, and it goes on your record;
 // - a time trial of the same trail afterwards has nobody, and the board is back.
+// - real riders from the trail's leaderboard (here one made up for the check, answered as the server does) are among them: in their own colours, in their
+//   own time, and the card says it is their own run.
 // SHOT=<folder> saves pictures. Run: npm run test:browser
 import assert from 'node:assert/strict';
 import { chromium, serve, boot, WHISTLER } from './harness.mjs';
@@ -12,7 +14,12 @@ const { srv, origin } = await serve(), SHOT = process.env.SHOT;
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
 async function mass(view) {
-  const { page, ctx } = await boot(browser, origin, view, WHISTLER, errors, { renderEvery: SHOT ? 1 : 6 });
+  const { page, ctx } = await boot(browser, origin, view, WHISTLER, errors, { online: '1', renderEvery: SHOT ? 1 : 6 }); const asked = [];
+  // the board: seven runs down whatever trail is asked for, laid out from the trail itself in the page
+  await ctx.route('**/rest/v1/rpc/**', async (rt) => { const fn = rt.request().url().split('/').pop(), body = rt.request().postDataJSON(); asked.push([fn, body.p_limit]); const say = (o) => rt.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(o) });
+    if (fn === 'dirtline_board') return say((await page.evaluate(() => { const r = window.__dirtline.ride.run.route; return window.__board ||= [7.5, 7, 6.5, 6.2, 6, 5.8, 5.4].map((v, i) => ({ id: i + 1, rider: `Rider${i + 1}`, v, secs: Math.round((r.len - 15) / v * 100) / 100, created_at: '2027-01-01', signed_in: false })); })).slice(0, body.p_limit));
+    if (fn === 'dirtline_ghost') return say(await page.evaluate(async (id) => { const d = window.__dirtline, r = d.ride.run.route, { packGhost } = await import('/src/online.js'), { pointAt } = await import('/src/trails.js'), b = window.__board[id - 1], g = []; for (let t = 0; t <= b.secs; t += 0.1) { const p = pointAt(r.pts, Math.min(r.len - 15, b.v * t)); g.push(p.x, 0, p.z, 0); } return packGhost(d.ride.frame, g, 'gold.green.white.alloy.trail.204115'); }, body.p_id));
+    return say(null); });
   const shot = (n) => SHOT && page.screenshot({ path: `${SHOT}/mass-${view}-${n}.png` });
   const probe = async (...sel) => { for (const s of sel) assert.deepEqual(await page.evaluate((s) => window.__probe(s), s), [], `${view}: ${s}`); };
   await page.evaluate(() => document.getElementById('bTrails').click());
@@ -24,6 +31,9 @@ async function mass(view) {
   const stands = () => page.evaluate(() => { const d = window.__dirtline, r = d.ride.run.route, S = d.world.signs, b = S.list.find((s) => s.r === r); return { n: d.field.list.length, at: d.field.list.map((x) => [x.plan.from, x.o.side]), board: !!(b && b.mesh), gate: S.gates[0].mesh.geometry.attributes.position.count }; });
   const grid = await stands(); assert.equal(grid.n, 29); assert.ok(!grid.board, 'the board makes room'); for (let i = 0; i < 29; i++) for (let j = 0; j < i; j++) assert.ok(Math.hypot(grid.at[i][0] - grid.at[j][0], grid.at[i][1] - grid.at[j][1]) > 1, `${i} on ${j}`);
   assert.equal(await page.textContent('#runPlace b').then((t) => parseInt(t, 10)), 30); await shot('grid');
+  // real ones among them, in their own time
+  await page.waitForFunction(() => window.__dirtline.field.list.some((r) => r.who.real), null, { timeout: 20000 }); const real = await page.evaluate(() => window.__dirtline.field.list.filter((r) => r.who.real).map((r) => [r.who.name, r.who.time, window.__board.find((b) => b.rider === r.who.name).secs, !!r.who.kit.look]));
+  assert.equal(real.length, 7); for (const [n, t, secs, look] of real) assert.ok(t === secs && look, n); assert.equal(await page.evaluate(() => window.__dirtline.field.list.length), 29); assert.ok(asked.some(([f, n]) => f === 'dirtline_board' && n === 50));
   await page.evaluate(() => window.__through());
   // through half of them and down, place by place
   const seen = await page.evaluate(() => new Promise((ok) => {
@@ -45,6 +55,7 @@ async function mass(view) {
   assert.equal(seen.state, 'done', `${view}: ${JSON.stringify(seen)}`); assert.ok(seen.drawn >= 12, `${seen.drawn} in the picture as light shapes`); assert.ok(seen.whole <= 5, `${seen.whole} whole`); assert.ok(seen.places.length >= 4 && Math.max(...seen.places) === 30 && seen.places.every((p) => p >= 1 && p <= 30), `${seen.places}`);
   await page.waitForFunction(() => window.__shown(document.getElementById('result')) && document.querySelector('#resGroup li'), null, { timeout: 20000 }); await page.waitForTimeout(400); await shot('result');
   const card = await page.evaluate(() => ({ kind: document.getElementById('resKind').textContent, head: document.querySelector('#resGroup .lbh').textContent, rows: [...document.querySelectorAll('#resGroup li:not(.gap)')].map((l) => [+l.querySelector('.n').textContent, l.classList.contains('me')]), gaps: document.querySelectorAll('#resGroup li.gap').length, stats: ((s) => [s.races, s.masses, s.massPassed, s.massWins])(window.__dirtline.progress.stats), high: document.querySelector('#resGroup').getBoundingClientRect().height }));
+  const own = await page.evaluate(() => [...document.querySelectorAll('#resGroup li .who')].filter((e) => e.textContent.startsWith('Rider')).map((e) => [e.textContent, e.scrollWidth <= e.clientWidth + 1])); assert.ok(own.length && own.every(([t, fits]) => /^Rider\d their own run$/.test(t) && fits), JSON.stringify(own));
   const place = seen.ahead + 1; assert.match(card.kind, new RegExp(`^${place}(st|nd|rd|th) of 30$`)); assert.equal(card.head, `Mass start · you passed ${30 - place} riders`); assert.deepEqual(card.rows.filter((r) => r[1]).map((r) => r[0]), [place]); assert.deepEqual(card.rows.slice(0, 3).map((r) => r[0]), [1, 2, 3]); assert.ok(card.rows.length <= 8 && card.gaps === 2, JSON.stringify(card)); assert.ok(card.high < 340, `${card.high} px`);
   assert.deepEqual(card.stats, [1, 1, 30 - place, 0]); console.log(`${view}: places ${seen.places.join(' ')}, ${card.kind}, ${card.head}`);
   // the same trail against the clock: nobody there, and its board is back

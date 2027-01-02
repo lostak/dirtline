@@ -103,7 +103,7 @@ import { TRAIN, Train, trainLine, trainOver } from './train.js';
 import { WAKE, easeTo, shelter, shown } from './slipstream.js';
 import { RUB, rub, rubbed } from './elbow.js';
 import { Line } from './trace.js';
-import { Plan, Field, FIELD, canRace, drawField, fieldRows, howMany, inOrder, nth } from './field.js';
+import { Plan, Field, FIELD, canRace, drawField, fieldRows, howMany, inOrder, lineOn, nth, whoReal, withReal, REAL } from './field.js';
 import { LINE_PX } from './slender.js';
 import { lightSward } from './sward.js';
 import { Strew } from './strew.js';
@@ -1137,10 +1137,24 @@ function riding() {
   const r = ride && ride.run; if (r && r.state === 'running') return r.rival ? { line: r.rival.ghost, every: 0.2, t: r.t, of: r, name: ghostName(r) } : r.ghostData ? { line: r.ghostData, every: 0.1, t: r.t, of: r, name: ghostName(r) } : null;
   return drill && drill.on && drill.line ? { line: drill.line.ghost, every: drill.line.every, t: Math.max(0, drill.theirs - drill.line.first), of: drill, name: drill.who === 'your best' ? GHOST.OWN : drill.who } : null;
 }
-function setRace(run, grp, countdown) {
-  field.clear(); run.race = null; showPlace(null); $('runBox').classList.remove('racing'); const r = run.route, g = grp && together.crew && together.crew.group, st = countdown && stages.at(r) ? stages : null, f = grp ? g && g.key === grp.key && g.field : st ? st.field : countdown && (settings.race === '1' || settings.race === '3') && !run.daily && !run.cup && !run.rival ? { n: howMany(r, 1, settings.race === '3'), ...lieOn(r), seed: Math.random().toString(36).slice(2, 12) } : null;
+// Real riders in the race you ride alone: their own runs, from the trail's leaderboard. Asked for as you are set down at the top; they step into the
+// field while you wait at the gate, and if they come too late they are there next time
+const realRuns = new Map();
+const kitOf = (look) => { const o = look && lookOf(look), rgb = (c) => [1, 3, 5].map((i) => parseInt(String(c).slice(i, i + 2), 16) || 0), near = (c) => { const a = rgb(c); let best = 0, bd = Infinity; CROWD.KITS.forEach((k, i) => { const b = rgb(k), d = a.reduce((t, v, j) => t + (v - b[j]) ** 2, 0); if (d < bd) { bd = d; best = i; } }); return best; }; return o ? Object.assign([near(o.jersey), near(o.frameColor), near(o.helmet)], { look }) : null; };
+async function askReal(run) {
+  const r = run.route, R = ride, key = `${ride.token}|${boardOf(run).join('|')}`, had = realRuns.get(key); if (had && Date.now() - had.at < 300000) return; if (!board.enabled()) return;
+  const mine = { at: Date.now(), runs: [] }; realRuns.set(key, mine); if (realRuns.size > 12) realRuns.delete(realRuns.keys().next().value);
+  try {
+    const rows = (await board.top(...boardOf(run), REAL.ASK)).filter((x) => x.rider !== settings.rider), near = run.best || lieOn(r).ref * FIELD.REF[2];
+    await Promise.all(whoReal(rows, near, REAL.MOST[1]).map(async (x) => { const g = await board.ghost(x.id, R.frame).catch(() => null), line = g && lineOn(r, g, x.secs); if (line) mine.runs.push({ id: x.id, name: x.rider, time: x.secs, line, kit: kitOf(g.look) }); }));
+  } catch { mine.at = 0; return; /* offline: the made-up ones ride */ }
+  if (mine.runs.length && ride === R && ride.run === run && run.race && run.state === 'ready' && !(ride.count > 0 && ride.count < 0.7)) setRace(run, null, true, run.raceSeed);
+}
+const realOf = (run) => { const o = realRuns.get(`${ride.token}|${boardOf(run).join('|')}`); return o ? o.runs : []; };
+function setRace(run, grp, countdown, seed = null) {
+  field.clear(); run.race = null; showPlace(null); $('runBox').classList.remove('racing'); const r = run.route, g = grp && together.crew && together.crew.group, st = countdown && stages.at(r) ? stages : null, f = grp ? g && g.key === grp.key && g.field : st ? st.field : countdown && (settings.race === '1' || settings.race === '3') && !run.daily && !run.cup && !run.rival ? { n: howMany(r, 1, settings.race === '3'), ...lieOn(r), seed: seed || Math.random().toString(36).slice(2, 12), alone: true } : null;
   if (!f || !canRace(r) || !(f.ref > 5)) { world.signs.pack(null); return; }
-  run.race = drawField({ ...f, best: grp || (st && st.crewed) ? 0 : run.best, kits: CROWD.KITS.length, stage: st ? st.e.i : null }); field.meet(r, run.race, fallsAs(f.lie || lieOn(r).lie, r.len)); world.signs.pack(run.race.length >= FIELD.MASS.FROM ? r : null); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
+  run.race = drawField({ ...f, best: grp || (st && st.crewed) ? 0 : run.best, kits: CROWD.KITS.length, stage: st ? st.e.i : null }); if (f.alone) { run.raceSeed = f.seed; const real = realOf(run); run.race = withReal(run.race, whoReal(real.map((x) => ({ ...x, secs: x.time })), run.best || f.ref * FIELD.REF[2], REAL.MOST[run.race.length >= FIELD.MASS.FROM ? 1 : 0])); if (!seed) askReal(run); } field.meet(r, run.race, fallsAs(f.lie || lieOn(r).lie, r.len)); world.signs.pack(run.race.length >= FIELD.MASS.FROM ? r : null); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
 }
 // a fair start (src/fair.js): your gate drops as much later as you are quicker. How much is known once everybody has said how they ride
 function fairGate() {
@@ -1373,11 +1387,11 @@ function raceLine({ key, name, secs, ghost }) {
 // everybody in the race in the order they finish: who is still out there does the time they are on for
 function raceOrder(run) {
   const g = together.crew && together.crew.group, friends = g && g.joined && g.key === routeKey(run.route) ? together.crew.standings().filter((x) => !x.you) : [];
-  return inOrder([{ id: 'you', name: 'You', you: true, done: true, time: run.t }, ...friends.map((x) => ({ ...x, done: true })), ...run.race.map((w) => ({ id: w.id, name: w.name, bot: true, done: true, time: w.time }))]);
+  return inOrder([{ id: 'you', name: 'You', you: true, done: true, time: run.t }, ...friends.map((x) => ({ ...x, done: true })), ...run.race.map((w) => ({ id: w.id, name: w.name, bot: true, real: w.real, done: true, time: w.time }))]);
 }
 // the same trail the other way: a race, or you and the clock
 $('resRace').onclick = () => { if (!ride || !ride.lastRun) return; if (stages.over) { const r = ride.lastRun.route, on = stages.crewed; $('result').classList.add('hide'); adBreak(() => { if (ride) stages.start(r, on); }); return; } settings.race = ride.lastRun.race && (settings.race === '1' || settings.race === '3') ? '0' : '1'; saveSettings(); renderRaceMode(); $('result').classList.add('hide'); const r = ride.lastRun.route; adBreak(() => { if (ride) teleportToRoute(r); }); };
-const RACE_SAYS = ['You, the clock and your best line.', 'Five riders set off with you.', 'Three trails, one after the other, against five riders. The lowest total time wins.', `${FIELD.MASS.N} riders set off with you, and you start behind them all. On trails shorter than ${FIELD.MASS.LEN} m there are five.`];
+const RACE_SAYS = ['You, the clock and your best line.', 'Five riders set off with you. Where others have been down the trail, up to four of them ride their own run again, from its leaderboard.', 'Three trails, one after the other, against five riders. The lowest total time wins.', `${FIELD.MASS.N} riders set off with you, and you start behind them all, up to ten of them real ones from the leaderboard. On trails shorter than ${FIELD.MASS.LEN} m there are five.`];
 const renderRaceMode = () => { $('raceSay').textContent = RACE_SAYS[settings.race] || RACE_SAYS[0]; $('raceMode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.race)); };
 $('raceMode').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; settings.race = b.dataset.v; saveSettings(); renderRaceMode(); };
 renderRaceMode();
@@ -2999,7 +3013,7 @@ const stages = new Stages({
 });
 // another rider on the trail when nobody else is there (src/locals.js), where they are now, and what is heard of them
 const kitLook = (k) => ({ jersey: CROWD.KITS[k[0]], frameColor: CROWD.KITS[k[1]], helmet: CROWD.KITS[k[2]], you: numbered(k[0] * 100 + k[1] * 10 + k[2]), bike: ['trail', 'dh', 'electric', 'trail', 'jump'][(k[0] * 3 + k[1] + k[2]) % 5] }), seenAt = new THREE.Vector3();
-const locals = new Locals({ scene: S.scene, kits: CROWD.KITS.length, build: (k) => buildRider({ ...kitLook(k), grime: newGrime(0.35 + 0.1 * ((k[0] + k[1]) % 4), WET[0] * 0.6) }), pose: poseRider, drop: (m) => { S.scene.remove(m); disposeRider(m); }, breath, dust: together.h.dust, kick: together.h.kick, mark: together.h.mark, unmark: together.h.unmark });
+const locals = new Locals({ scene: S.scene, kits: CROWD.KITS.length, build: (k) => buildRider({ ...(k.look ? lookOf(k.look) : kitLook(k)), grime: newGrime(0.35 + 0.1 * ((k[0] + k[1]) % 4), WET[0] * 0.6) }), pose: poseRider, drop: (m) => { S.scene.remove(m); disposeRider(m); }, breath, dust: together.h.dust, kick: together.h.kick, mark: together.h.mark, unmark: together.h.unmark });
 // a dual slalom (src/slalom.js): what stands on the hill for it comes once somebody calls one (src/slalomrun.js)
 let dual = null, dualMod = null;
 // the nearest open slope for something (fit: does it go there, cost: how good the place is; also: what more must be so)
