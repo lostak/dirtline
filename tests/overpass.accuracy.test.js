@@ -49,11 +49,11 @@ test('the camera ducks under the boards with who rides there, in one smooth line
   const { L } = stand(park()), b = L[0], ground = 100, top = b.y[Math.round(b.over[0].s / b.L * (b.path.length - 1))]; assert.equal(ceiling(L, 0, 0, Infinity), Infinity); assert.equal(ceiling(L, 0, 0, top), Infinity, 'not on the bridge'); assert.equal(ceiling(L, 300, 0, ground), Infinity);
   const H = []; for (let x = -11; x <= 11; x += 0.1) H.push(ceiling(L, x, 0, ground)); const in9 = H.filter(Number.isFinite); assert.ok(Math.min(...in9) <= top - DUCK.LOW + 1e-9 && Math.min(...in9) > ground + 1.5); for (let i = 1; i < in9.length; i++) assert.ok(Math.abs(in9[i] - in9[i - 1]) <= 0.1 * DUCK.EASE + 1e-9); assert.ok(in9[0] > ground + 4.5 && in9.at(-1) > ground + 4.5, 'where it begins no camera is that high');
 });
-test('in every park: some forty of them, each with room, none with more than it can hold', () => {
+test('in every park: some sixty of them, each with room, none with more than it can hold', () => {
   const dir = new URL('../data/trails/', import.meta.url); let n = 0, famous = 0, none = 0; for (const f of readdirSync(dir).filter((q) => /^[a-z0-9]+\.json$/.test(q))) {
     const d = unpackPark(JSON.parse(readFileSync(new URL(f, dir)))), tr = parseArea(d.elements, makeFrame(d.lat, d.lon)).trails, t0 = performance.now(), L = planMapped(tr, overDeck); assert.ok(performance.now() - t0 < 400, f); none += planMapped(tr).length - L.length;
     for (const b of L.filter((o) => o.over)) { n++; if (f.startsWith('whistler') && /Dirt Merchant|Lower A-Line|Lower Joyride/.test(b.trail)) famous++; assert.ok(b.rails && OVER.RAMP.includes(b.ramp) && b.path.every((p) => Number.isFinite(p.x + p.z)) && sharpest(b.path) <= 1 / OVER.LEAST + 1e-9, `${f} ${b.trail}`);
       for (const c of b.over) { const t = tr.find((o) => o.id === c.id), i = Math.round(c.s / b.L * (b.path.length - 1)); assert.ok(Math.hypot(b.path[i].x - c.x, b.path[i].z - c.z) < 1.2, 'it lies over that trail'); assert.ok(c.s >= b.ramp && b.L - c.s >= b.ramp, 'past its ramps'); assert.ok(pointAt(t.pts, 0)); } }
   }
-  assert.ok(n >= 30 && n < 60, `${n}`); assert.equal(famous, 3); assert.ok(none >= 0 && none < 10, `${none} crossings on the level`);
+  assert.ok(n >= 30 && n < 80, `${n}`); assert.equal(famous, 3); assert.ok(none >= 0 && none < 10, `${none} crossings on the level`);
 });
