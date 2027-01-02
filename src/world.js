@@ -32,7 +32,7 @@ import { AFTER_PARS, SKY_THERE_GLSL, skyLevel } from './skyline.js';
 import { MOSS_U } from './weathering.js';
 import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL, SEA_LOOK } from './water.js';
 import { Fronts } from './shops.js';
-import { Buildings, buildingsFromTile, growFacades, untangle, doorOf } from './buildings.js';
+import { Buildings, buildingsFromTile, growFacades, untangle, doorOf, freeTrails } from './buildings.js';
 import { placeAt } from './house-style.js';
 import { Street } from './street.js';
 import { leftHand } from './traffic.js';
@@ -2306,10 +2306,10 @@ export class World {
     }
   }
 
-  // the map's buildings, without the ones that are a lift's station (src/lifts.js builds those)
+  // the map's buildings, without the ones that are a lift's station (src/lifts.js builds those) and out of every bike trail's way
   setHouses() {
-    if (!this.houses) return;
-    const keep = this.houses.filter((b) => !isStation(this.lifts, b.outer)), key = keep.map((b) => b.id).join(); if (key === this.houseKey) return;
+    if (!this.houses || (this.housed && this.housed[0] === this.houses && this.housed[1] === this.trails && this.housed[2] === this.lifts)) return; this.housed = [this.houses, this.trails, this.lifts];
+    const keep = freeTrails(this.houses.filter((b) => !isStation(this.lifts, b.outer)), this.index), key = keep.map((b) => b.id + '/' + b.outer.length).join(); if (key === this.houseKey) return;
     this.houseKey = key; this.buildings.set(keep); this.eaves.set(this.buildings.list); this.waterEpoch = -1; if (keep.length) growFacades(this.loader, (fn) => this.upload(UPLOAD.image(1), fn));
   }
 

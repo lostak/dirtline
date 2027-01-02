@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseArea, routesOf, areaQuery, isLine } from '../src/trails.js';
+import { parseArea, routesOf, areaQuery, isLine, isRidden, riddenNames, KNOWN } from '../src/trails.js';
 import { mergeRoutes, listable, liftName, NAMELESS } from '../src/runs.js';
 import { dailyRoute, LATE } from '../src/daily.js';
 import { cupStages } from '../src/cup.js';
@@ -15,9 +15,9 @@ const read = (els) => { const a = parseArea(els, frame); return { ...a, routes: 
 test('the query asks for the ways a route runs over (out body), and for ways with their shape', () => {
   const q = areaQuery(46, 7, 5000); assert.match(q, /\);out geom tags qt 25000;\s*relation\["route"="mtb"\]\(around:5000,46\.00000,7\.00000\);out body qt \d+;$/); assert.equal(q.split('relation[').length, 2);
 });
-test('a path without a name goes by its route; one with its own name, a forest road and a path closed to bikes stay what they were', () => {
+test('a path without a name goes by its route; one with its own name keeps it; a forest road and a path closed to bikes stay what they were', () => {
   const els = [way(1, [[0, 0], [0, 200]]), way(2, [[0, 200], [0, 400]]), way(3, [[500, 0], [500, 400]], { name: 'Old Path' }), way(4, [[900, 0], [900, 400]], { highway: 'track' }), way(5, [[1300, 0], [1300, 400]], { bicycle: 'no' }), rel(90, [1, 2, 3, 4, 5], { name: 'Piste des écureuils', 'mtb:type': 'downhill', 'mtb:scale:imba': '1' })];
-  const { trails, routes } = read(els), t = (id) => trails.find((q) => q.id === `way/${id}`); assert.deepEqual([t(1).name, t(1).kind, t(1).diff, t(1).gravity, t(1).via], ['Piste des écureuils', 'mtb', 0, true, true]); assert.deepEqual([t(3).name, t(3).kind, t(3).via], ['Old Path', 'path', undefined]); assert.deepEqual([t(4).name, t(4).kind], ['', 'track']); assert.equal(t(5), undefined);
+  const { trails, routes } = read(els), t = (id) => trails.find((q) => q.id === `way/${id}`); assert.deepEqual([t(1).name, t(1).kind, t(1).diff, t(1).gravity, t(1).via], ['Piste des écureuils', 'mtb', 0, true, true]); assert.deepEqual([t(3).name, t(3).kind, t(3).via], ['Old Path', 'mtb', undefined]); assert.deepEqual([t(4).name, t(4).kind], ['', 'track']); assert.equal(t(5), undefined);
   const r = by(routes, 'Piste des écureuils'); assert.ok(Math.abs(r.len - 400) < 1); assert.equal(r.parts, 2); assert.equal(r.via, true); assert.ok(listable(r));
 });
 test('of several routes over one path the downhill piste names it, then the shorter one, whatever order they come in', () => {
@@ -70,4 +70,25 @@ test('a bike park\'s line the map has as a cycle path is a bike trail; the cycle
   for (const r of R) r.fall = 90; const days = (from, n) => Array.from({ length: n }, (_, i) => new Date(Date.parse(from) + i * 864e5).toISOString().slice(0, 10)), on = (d) => new Set(d.map((k) => dailyRoute(k, R).name));
   assert.deepEqual([...on(days('2026-12-01', 36))], ['Old One']); assert.equal(days('2026-12-01', 36).at(-1) < LATE, true); assert.deepEqual([...on(days(LATE, 40))].sort(), ['Old One', 'Voltage Line']);
   for (const tag of ['"oneway"="yes"', '"foot"="no"', '"access"~', '"bicycle"="customers"']) assert.ok(areaQuery(46, 7, 5000).includes(`way["highway"="cycleway"][${tag}`), tag);
+});
+
+// Jan 2 2027: whole parks were footpaths to the game, because the map says no more of their trails than a name, or that bikes may go there
+test('a path with a name that bikes may ride is a bike trail; town paths, ski tracks, closed and nameless ones are not', () => {
+  const yes = [{ bicycle: 'yes', surface: 'ground' }, { bicycle: 'permissive' }, { bicycle: 'yes', surface: 'dirt', oneway: 'yes' }], no = [{}, { bicycle: 'no' }, { bicycle: 'yes', surface: 'asphalt' }, { bicycle: 'yes', surface: 'fine_gravel' }, { bicycle: 'yes', access: 'private' }, { bicycle: 'yes', 'piste:type': 'nordic' }];
+  for (const g of yes) assert.equal(isRidden({ highway: 'path', name: 'Squirrel Gap', ...g }), true, JSON.stringify(g)); for (const g of no) assert.equal(isRidden({ highway: 'path', name: 'Squirrel Gap', ...g }), false, JSON.stringify(g));
+  assert.equal(isRidden({ highway: 'path', bicycle: 'yes' }), false); assert.equal(isRidden({ highway: 'track', name: 'Forest Road', bicycle: 'yes' }), false); assert.equal(isRidden({ highway: 'path', name: 'Panorama Mountain Bike Loop' }), true); assert.equal(isRidden({ highway: 'path', name: 'Panorama Dome Trail' }), false);
+});
+test('such a trail is one over its bridges and the pieces the map says less of; it takes what its bike route says; rated ones stay as they were', () => {
+  const els = [way(1, [[0, 0], [0, 200]], { name: 'Avery Creek', bicycle: 'yes', surface: 'ground' }), way(2, [[0, 200], [0, 210]], { name: 'Avery Creek', bridge: 'yes', surface: 'wood' }), way(3, [[0, 210], [0, 500]], { name: 'Avery Creek' }), way(4, [[500, 0], [500, 400]], { name: 'Ohn Line', surface: 'ground' }), way(5, [[900, 0], [900, 400]], { name: 'Summit Walk' }), way(6, [[1300, 0], [1300, 400]], { name: 'Old One', bicycle: 'yes', 'mtb:scale': '2' }), rel(9, [4], { name: 'Ohn Line', 'mtb:type': 'downhill', 'mtb:scale': '1' })];
+  const { routes, trails } = read(els), r = (n) => by(routes, n); assert.ok(Math.abs(r('Avery Creek').len - 500) < 1); assert.deepEqual([r('Avery Creek').kind, r('Avery Creek').parts, r('Avery Creek').late], ['mtb', 3, true]);
+  assert.deepEqual([r('Ohn Line').kind, r('Ohn Line').diff, r('Ohn Line').gravity, r('Ohn Line').late], ['mtb', 1, true, true]); assert.equal(r('Summit Walk').kind, 'path'); assert.deepEqual([r('Old One').kind, r('Old One').diff, r('Old One').late], ['mtb', 2, undefined]); assert.equal(trails.find((t) => t.id === 'way/4').via, undefined, 'its own name');
+});
+test('the bike parks the map only has names of: each list holds near its park and nowhere else', () => {
+  for (const k of KNOWN) { const here = riddenNames([], k.lat, k.lon), far = riddenNames([], k.lat + k.km / 111 + 0.1, k.lon); assert.equal(here.size, k.of.reduce((n, [a]) => n + a.length, 0)); assert.equal(far.size, 0); }
+});
+test('the parks that were footpaths have their trails: Silver Star, Pisgah, Kicking Horse, Highland', () => {
+  const park = (id) => { const j = unpackPark(JSON.parse(readFileSync(new URL(`../data/trails/${id}.json`, import.meta.url), 'utf8'))); return { j, R: mergeRoutes(parseArea(j.elements, makeFrame(j.lat, j.lon)).trails).filter(listable) }; };
+  for (const [id, names, km] of [['silverstar', ['Jedi Mind Trick', 'Pipe Dream', 'Shazam', 'Snake Pit', 'Super Star'], 60], ['pisgah', ['Black Mountain Trail', 'Squirrel Gap', 'Bennet Gap', 'Avery Creek'], 100], ['kickinghorse', ["Devil's Disco", 'Arm Pumper', 'Lippy Punk'], 40], ['highland', ['Ye North trail', 'Pass the Buck'], 18], ['soelden', ['Ohn Line (6007)', 'Hupfar Line'], 75]]) {
+    const { j, R } = park(id), mtb = R.filter((r) => r.kind === 'mtb'); for (const n of names) { const r = mtb.find((q) => q.name === n); assert.ok(r, `${id} ${n}`); assert.ok(Number.isFinite(j.drops[r.id]), `${n} has its drop`); } const sum = mtb.reduce((a, r) => a + r.len, 0) / 1000; assert.ok(sum > km, `${id} ${sum}`); }
+  const S = park('silverstar').R.filter((r) => r.kind === 'mtb'), g = (n) => S.find((r) => r.name === n); assert.deepEqual([g('Challenger').diff, g('Jedi Mind Trick').diff, g('Pipe Dream').diff], [0, 1, 2]); assert.ok(g('Pipe Dream').gravity);
 });

@@ -44,6 +44,26 @@ export function isGravity(tags = {}, name = '') {
 const HARD = '^(asphalt|paved|concrete|concrete:plates|concrete:lanes|paving_stones|sett|cobblestone|metal)$', LINE = '(line|downhill|jump|flow|shred|pump ?track)( |$)', hard = new RegExp(HARD), line = new RegExp(LINE, 'i');
 export const isLine = (tags, name = '') => tags.highway === 'cycleway' && !hard.test(tags.surface || '') && !/^(no|dismount)$/.test(tags.bicycle || '') && (tags.oneway === 'yes' || tags.foot === 'no' || /^(no|customers|permit)$/.test(tags.access || '') || tags.bicycle === 'customers' || line.test(name));
 
+// A bike trail the map calls a plain path (the whole bike park of Silver Star, every trail of Pisgah, missing here as bike trails until Jan 2 2027):
+// one with a name that bikes are allowed on or a bike route runs over and that is no town path (paved, graded or groomed for skiing), one named a bike trail, or one that its bike park
+// or riding area lists by that name (KNOWN: where the map has no more than the name; [names, imba, the park's own downhill lines]). A name that is a bike trail is one over all its length, bridges too
+export const KNOWN = [
+  { lat: 50.36, lon: -119.06, km: 9, of: [[['Paradise', 'Challenger'], 1, true], [['Comet Trail', 'Super Star', 'SuperStar', 'Jedi Mind Trick', 'Shazam', 'Flow'], 2, true], [['Rockstar', 'Pipe Dream', 'PS Walk The Line', 'LTG', 'Snake Pit', 'Double Dog', "Dog's Downhill"], 3, true]] },   // Silver Star
+  { lat: 51.28, lon: -117.05, km: 16, of: [[["Devil's Disco"], 3, true], [['Buzz'], 0, false]] },   // Kicking Horse and Golden
+  { lat: 50.11, lon: -122.97, km: 16, of: [[['Lord of the Squirrels', 'Cut Yer Bars', 'Cut Yer Bars Middle', 'Emerald Forest', 'Emerald Forest 2', "A River Runs Through It/Bart's Dark Trail"], 0, false]] },   // Whistler
+  { lat: 49.72, lon: -123.14, km: 14, of: [[['Bonsai', 'Bonsai North'], 0, false]] },   // Squamish
+  { lat: 42.61, lon: -72.87, km: 8, of: [[['E. Stranged Moose'], 2, true]] },   // Thunder Mountain
+];
+const TOWN = /^(gravel|fine_gravel|compacted|pebblestone|woodchips|boardwalk)$/, NAMED = /\b(mountain ?bike|mtb|bike (trail|loop|park)|downhill trail)\b/i;
+const plainPath = (g) => g.highway === 'path' && !!g.name && !/^(no|dismount)$/.test(g.bicycle || '') && !/^(no|private)$/.test(g.access || '') && !hard.test(g.surface || '') && !/nordic/.test(g['piste:type'] || '');
+export const isRidden = (g) => plainPath(g) && !TOWN.test(g.surface || '') && (/^(yes|permissive)$/.test(g.bicycle || '') || NAMED.test(g.name));
+// the names of the paths here that are bike trails (of: the routes over each way, routesOf) -> what else is known of each, as tags
+export function riddenNames(elements, lat, lon, of = null) {
+  const out = new Map(); for (const e of elements) { const g = e.tags; if (!g || e.type === 'relation') continue; const r = of && of.get(e.id); if (r && plainPath(g) && !TOWN.test(g.surface || '')) out.set(g.name, Object.fromEntries(['mtb:scale', 'mtb:scale:imba', 'mtb:scale:dh', 'mtb:type'].filter((k) => r.tags[k]).map((k) => [k, r.tags[k]]))); else if (isRidden(g) && !out.has(g.name)) out.set(g.name, {}); }
+  for (const k of KNOWN) if (Math.hypot((lat - k.lat) * 111.2, (lon - k.lon) * 111.3 * Math.cos(k.lat * Math.PI / 180)) < k.km) for (const [names, imba, park] of k.of) for (const n of names) out.set(n, { ...(imba && { 'mtb:scale:imba': String(imba) }), ...(park && { 'mtb:type': 'downhill' }) });
+  return out;
+}
+
 // Overpass query for everything a ride area needs, around a point. Ways with their shape; of the bike routes which ways they run over ("out tags"
 // leaves that out: until Jan 2 2027 no trail anywhere got the name of its route, and the parks of the Alps were networks nobody could pick a trail of).
 export function areaQuery(lat, lon, radius) {
@@ -81,7 +101,7 @@ export function routesOf(elements) {
 }
 // Parse Overpass elements into { trails, lifts } in local coords. frame.toLocal(lat, lon) -> {x, z}.
 export function parseArea(elements, frame) {
-  const routeOf = routesOf(elements);   // way id -> the tags of the bike route over it
+  const routeOf = routesOf(elements), ridden = riddenNames(elements, frame.lat0, frame.lon0, routeOf);   // way id -> the tags of the bike route over it
   const trails = [], lifts = [], spans = [], seen = new Set();   // spans: bridges told of apart from the way they are on (src/osmtiles.js)
   const addWay = (id, tags, geom, over) => {
     if (!geom || geom.length < 2 || seen.has(id)) return;
@@ -93,9 +113,9 @@ export function parseArea(elements, frame) {
       return;
     }
     const run = tags['piste:type'] === 'downhill' && !tags.highway;
-    // (a way with a name of its own keeps it and stays what it was, with its times and its boards; a forest road under a tour stays a road)
+    // (a way with a name of its own keeps it: isRidden; a forest road under a tour stays a road)
     const route = over && !run && tags.highway !== 'track' && !tags.name && !tags['piste:name'] && !tags.ref && !/^(no|dismount)$/.test(tags.bicycle || '') ? over.tags : null;
-    const rated = !!(route || tags['mtb:scale'] || tags['mtb:scale:imba'] || tags['mtb:scale:dh'] || /^(yes|designated)$/.test(tags.mtb || '') || tags['mtb:type']), late = !rated && isLine(tags, tags.name || tags['piste:name']);
+    const rated = !!(route || tags['mtb:scale'] || tags['mtb:scale:imba'] || tags['mtb:scale:dh'] || /^(yes|designated)$/.test(tags.mtb || '') || tags['mtb:type']), more = !rated && !run && plainPath(tags) && !/^designated$/.test(tags.bicycle || '') && ridden.get(tags.name), late = !rated && (!!more || isLine(tags, tags.name || tags['piste:name'])); if (more) tags = { ...tags, ...more };
     const mtbTagged = rated || late || (tags.highway !== 'cycleway' && /^(designated|customers)$/.test(tags.bicycle || ''));
     if (!run && /^(no|dismount)$/.test(tags.bicycle || '') && !mtbTagged) return;
     const kind = run ? 'run' : mtbTagged ? 'mtb' : tags.highway === 'track' ? 'track' : 'path';
