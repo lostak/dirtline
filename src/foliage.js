@@ -584,7 +584,7 @@ export function wearFoliage(sh, window = true) {
       if (vFol.z < -0.5) {${BARK_MAP}
         if (vSnow > 0.0 || vFall.z > 0.0) {   // (a root runs out under the snow, or under soil and needles: src/treefoot.js)
           float lies = fvn(vFol.xy * ${f2(SNOW.CLODS)}) * 0.65 + 0.35 * fvn(vFol.xy * ${f2(SNOW.CLODS * 3)} + 7.0);
-          diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(SNOW.WHITE.map((c) => c * SNOW.LOW))}, ${f2(SNOW.NEEDLES)} * smoothstep(0.4, 0.6, vSnow * (0.55 + 0.9 * lies)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(SNOW.WHITE)} * mix(${f2(SNOW.LOW)}, ${f2(SNOW.HEAP)}, smoothstep(1.0, 1.7, vSnow)), mix(${f2(SNOW.NEEDLES)}, 1.0, smoothstep(1.0, 1.4, vSnow)) * smoothstep(0.4, 0.6, vSnow * (0.55 + 0.9 * lies)));   // (over 1: heaped round the foot of a trunk)
           diffuseColor.a = 1.0 - smoothstep(-0.06, 0.06, vFall.z - 0.3 - 0.5 * lies); }
       }${window ? `
       #ifdef USE_FOG

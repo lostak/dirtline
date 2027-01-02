@@ -17,7 +17,7 @@ export const SNOW = {
   NEEDLES: 0.72, FAR: 0.5, TWIG: [0.17, 0.152, 0.14],   // most of a bough's upper side; bare twigs
   EVER: 0.8,                             // of that on trees that keep their leaves (EVER_U)
   HAZE: 1.5,                             // twigs thinner than a pixel, drawn a pixel wide: paler by this
-  BARK: [0.3, 0.85], CLODS: 22, LOW: 0.72,   // how far up bark has to look (1: straight up) for snow to lie on it: any .. all over; its clods to the m; how white it is down there in the shade
+  BARK: [0.3, 0.85], CLODS: 22, LOW: 0.72, HEAP: 0.84,   // how far up bark has to look (1: straight up) for snow to lie on it: any .. all over; its clods to the m; how white it is down there in the shade, and where it is heaped round the foot of a trunk (src/treefoot.js)
   LIFT: [14, 42, 0.5],                   // m off, from where a spruce is a few upright cards .. and nothing else, and how much more of them the snow takes for that
   TOP: [5.5, 9.5, 0.45],                 // m up a tree as it is built (src/foliage.js: they are 11 to 12 high), from where more of it lies on the boughs .. most, and how much more
   GRASS: { KEEP: 0.24, LOW: 0.72, THIN: 0.62, STRAW: [1.28, 1.06, 0.74] },   // share of the tufts that stick out, how high and wide of what they were

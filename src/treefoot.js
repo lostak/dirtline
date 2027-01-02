@@ -64,16 +64,30 @@ void readMatrix() { plainMatrix = instanceMatrix; stands = vec2(plainMatrix[0].w
 #endif
 `;
 // The shade of a bush is drawn a little nearer the eye than the ground (PULL in src/rocks.js), or the ground would hide it. So it lay over the foot of a tree
-// that stands in it, a black skirt with a straight edge. The foot and the trunk over it come as much nearer, and BEFORE m more, up to MOST; after #include <project_vertex>
+// that stands in it, a black skirt with a straight edge. The foot and the trunk over it come as much nearer, and BEFORE m more, up to MOST; after #include <project_vertex>. (Not in winter: what is under the snow is not to be seen)
 export const FRONT = { BEFORE: 0.02, MOST: 0.34 };
 export const frontAt = (d) => Math.min(FRONT.MOST, FRONT.BEFORE + pullAt(d));
 export const FRONT_GLSL = `
 #ifdef USE_INSTANCING
-  if (stands.x > 0.5 || stands.y > 0.0 && aFol.z < -0.5) { float fd = length(mvPosition.xyz), fp = min(${FRONT.MOST.toFixed(2)}, ${(FRONT.BEFORE + PULL[0]).toFixed(3)} + ${PULL[1].toFixed(4)} * fd * fd); gl_Position.z += projectionMatrix[3][2] * fp / max(fd - fp, 0.1); }
+  if (stands.x > 0.5 || stands.y > 0.0 && aFol.z < -0.5) { float fd = length(mvPosition.xyz), fp = (1.0 - wetP.w) * min(${FRONT.MOST.toFixed(2)}, ${(FRONT.BEFORE + PULL[0]).toFixed(3)} + ${PULL[1].toFixed(4)} * fd * fd); gl_Position.z += projectionMatrix[3][2] * fp / max(fd - fp, 0.1); }
 #endif`;
-// at the start of main()
 // the soil, the needles or the snow a root runs out under: vFall.z (src/foliage.js) is how far it has gone, 0 .. 1
-export const FOOT_GLSL = `if (stands.x > 0.5) vFall.z = clamp(1.0 - position.y / ${FOOT.LOST[0].toFixed(2)}, 0.0, 1.0) * clamp((length(position.xz) - ${FOOT.LOST[1].toFixed(2)}) / ${FOOT.LOST[2].toFixed(2)}, 0.0, 1.0);`;
+// In winter the snow lies over them: the foot of the trunk stands out, and from FROM to TO (of the shape's own) out the roots are a low swelling of the snow,
+// white, lit as the snow is, sunk by DEEP and gone between the two ENDS (of the shape's own) out
+export const BURIED = { FROM: 0.16, TO: 0.25, DEEP: 0.14, ENDS: [0.22, 0.36] };
+export const buriedAt = (out, snow = 1) => { const t = Math.min(1, Math.max(0, (out - BURIED.FROM) / (BURIED.TO - BURIED.FROM))); return snow * t * t * (3 - 2 * t); };
+export const BURIED_GLSL = `float buried = stands.x > 0.5 && wetP.w > 0.0 ? wetP.w * smoothstep(${BURIED.FROM.toFixed(2)}, ${BURIED.TO.toFixed(2)}, length(position.xz)) : 0.0; transformed.y -= ${BURIED.DEEP.toFixed(2)} * buried;`;
+// (Goes in after src/foliage.js has set vFall and vSnow: put before that, as it was until 2 January 2027, it did nothing)
+export const FOOT_GLSL = `
+        #ifdef USE_INSTANCING
+        if (stands.x > 0.5) vFall.z = wetP.w > 0.0 ? wetP.w * smoothstep(${BURIED.ENDS.map((v) => v.toFixed(2)).join(', ')}, length(position.xz)) : clamp(1.0 - position.y / ${FOOT.LOST[0].toFixed(2)}, 0.0, 1.0) * clamp((length(position.xz) - ${FOOT.LOST[1].toFixed(2)}) / ${FOOT.LOST[2].toFixed(2)}, 0.0, 1.0);
+        #endif
+        `;
+export const LAID_GLSL = `
+      #ifdef USE_INSTANCING
+        if (buried > 0.0) { vSnow = max(vSnow, 1.8 * buried); vNormal = normalize(mix(vNormal, mat3(viewMatrix) * vec3(0.0, 1.0, 0.0), buried)); }
+      #endif
+      `;
 export const STANDS_READ = '\n#ifdef USE_INSTANCING\nreadMatrix();\n#endif\n';
 const made = {};
 export const footOf = (sort) => (made[sort] ||= footGeometry(sort));
