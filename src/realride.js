@@ -127,8 +127,8 @@ function paced(T, S, gate, end) {
   const A = [0], B = [gate]; for (let i = 0; i < n; i++) { const t = C[i] - from + lead; if (t > A[A.length - 1] + 0.05 && t < secs - 0.05) { A.push(t); B.push(Math.max(B[B.length - 1], Math.min(end, E[i]))); } } A.push(secs); B.push(end); return { secs, stood: hold, T: A, S: B };
 }
 // that run as a line to race: x, height, z, which way, five times a second (as src/runs.js ghostAt wants it)
-export function lineOf(run, route, height) {
-  const g = []; let i = 1; for (let t = 0; t <= run.secs + REAL.EVERY; t += REAL.EVERY) { while (i < run.T.length - 1 && run.T[i] < t) i++; const k = Math.min(1, Math.max(0, (t - run.T[i - 1]) / (run.T[i] - run.T[i - 1] || 1))), q = pointAt(route.pts, run.S[i - 1] + (run.S[i] - run.S[i - 1]) * k); g.push(q.x, height(q.x, q.z), q.z, Math.atan2(-q.dx, -q.dz)); } return Float32Array.from(g);
+export function lineOf(run, route, height, every = REAL.EVERY) {
+  const g = []; let i = 1; for (let t = 0; t <= run.secs + every; t += every) { while (i < run.T.length - 1 && run.T[i] < t) i++; const k = Math.min(1, Math.max(0, (t - run.T[i - 1]) / (run.T[i] - run.T[i - 1] || 1))), q = pointAt(route.pts, run.S[i - 1] + (run.S[i] - run.S[i - 1]) * k); g.push(q.x, height(q.x, q.z), q.z, Math.atan2(-q.dx, -q.dz)); } return Float32Array.from(g);
 }
 // all that is in a ride of a mountain: on: [{ route, runs, best }] the trails you rode, the one you rode first in front; off: [{ pts, len, drop, run }] what is on no map
 export function foundIn(ways, routes, frame) {

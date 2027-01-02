@@ -114,3 +114,12 @@ test('both loaders use it, and the world holds a hole\'s neighbours against the 
   assert.deepEqual(asked.filter((a) => a[2]).map((a) => a[1]).sort(), [10, 12, 13]);
   assert.ok([...tiles.values()].every((t) => t.state === 'ready'));
 });
+test('a rider\'s line over land that is not loaded yet gets its heights from there, the same to a hair as when it is', async () => {
+  const { World } = await import('../src/world.js'), { Terrain } = await import('../src/terrain.js'), { makeFrame, tileKey } = await import('../src/geo.js');
+  const F = makeFrame(50.06, -122.95), hill = (px, py) => 900 + 200 * Math.sin(px / 90) + 0.3 * (py % 700), tile = (tx, ty) => Float32Array.from({ length: 65536 }, (_, i) => hill(tx * 256 + (i & 255), ty * 256 + (i >> 8)));
+  const T = new Terrain(F, 14), all = new Terrain(F, 14), cx = Math.floor(T.px0 / 256), cy = Math.floor(T.yOf(0) / 256); T.setTile(cx, cy, tile(cx, cy)); for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) all.setTile(cx + i, cy + j, tile(cx + i, cy + j));
+  const g = []; for (let i = 0; i < 400; i++) { const x = -3000 + i * 15, z = 1800 * Math.sin(i / 50); g.push(x, T.ground(x, z), z, 0.5); } const asked = []; let fails = 2;
+  const w = { frame: F, terrain: T, loader: { request: async (m) => { asked.push(tileKey(m.z, m.tx, m.ty)); if (fails-- > 0) return { ok: false }; return { ok: true, heights: tile(m.tx, m.ty) }; } } }, before = g.slice(), out = await World.prototype.groundLine.call(w, g);
+  assert.equal(out, g); let worst = 0, was = 0; for (let i = 0; i < g.length; i += 4) { worst = Math.max(worst, Math.abs(g[i + 1] - all.ground(g[i], g[i + 2]))); was = Math.max(was, Math.abs(before[i + 1] - all.ground(g[i], g[i + 2]))); assert.deepEqual([g[i], g[i + 2], g[i + 3]], [before[i], before[i + 2], 0.5]); }
+  assert.ok(was > 100 && worst < 0.01, `${was} ${worst}`); assert.equal(new Set(asked).size, asked.length - 2, 'each tile once, and again when it failed'); asked.length = 0; await World.prototype.groundLine.call({ ...w, terrain: all }, g); assert.equal(asked.length, 0);
+});

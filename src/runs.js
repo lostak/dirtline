@@ -219,9 +219,32 @@ export function encodeGhost(g) {
   let bin = ''; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+// the same for a link, a third to half as long: how much each step differs from the one before, in as few bytes as that takes. '2~' tells it apart
+const LINK = '2~', ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+export function linkGhost(g) {
+  const n = Math.floor(g.length / 8); if (!n) return ''; const b = [], put = (v) => { let z = v < 0 ? -2 * v - 1 : 2 * v; do { b.push(z % 128 + (z > 127 ? 128 : 0)); z = Math.floor(z / 128); } while (z > 0); }, P = [0, 0, 0], V = [0, 0, 0];
+  for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) { const q = Math.round(g[i * 8 + a] * 10), v = q - P[a]; put(v - V[a]); P[a] = q; V[a] = i ? v : 0; }
+  let s = ''; for (let i = 0; i < b.length; i += 3) { const v = b[i] << 16 | (b[i + 1] || 0) << 8 | (b[i + 2] || 0); s += ABC[v >> 18] + ABC[v >> 12 & 63] + (i + 1 < b.length ? ABC[v >> 6 & 63] : '') + (i + 2 < b.length ? ABC[v & 63] : ''); } return LINK + s;
+}
+function fromLink(s) {
+  const b = Uint8Array.from(atob(s.slice(2).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)), P = [0, 0, 0], V = [0, 0, 0], g = []; let i = 0, a = 0, first = true;
+  while (i < b.length && g.length < 4 * 20000) { let z = 0, k = 1; for (;;) { if (i >= b.length) return first ? null : g; const v = b[i++]; z += (v & 127) * k; if (v < 128) break; k *= 128; if (k > 2 ** 35) return null; } const d = z % 2 ? -(z + 1) / 2 : z / 2, v = V[a] + d; P[a] += v; V[a] = first ? 0 : v; if (++a === 3) { a = 0; first = false; g.push(P[0] / 10, P[1] / 10, P[2] / 10, 0); } }
+  return g.length ? g : null;
+}
+// which way it points at each of them
+function turned(g) {
+  const n = g ? g.length / 4 : 0;
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 1), c = Math.min(n - 1, i + 1);
+    const dx = g[c * 4] - g[a * 4], dz = g[c * 4 + 2] - g[a * 4 + 2];
+    g[i * 4 + 3] = dx || dz ? Math.atan2(-dx, -dz) : (i ? g[(i - 1) * 4 + 3] : 0);
+  }
+  return g;
+}
 // back to the 4-per-sample format ghostAt reads (use step 0.2)
 export function decodeGhost(str) {
   try {
+    if (str.startsWith(LINK)) return turned(fromLink(str));
     const b = atob(str.replace(/-/g, '+').replace(/_/g, '/'));
     const bytes = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i);
     const d = new Int16Array(bytes.buffer, 0, Math.floor(bytes.length / 2));
@@ -229,12 +252,7 @@ export function decodeGhost(str) {
     let x = d[0] * 10, y = d[1] * 10, z = d[2] * 10;
     const n = Math.floor((d.length - 3) / 3), g = [];
     for (let i = 0; i < n; i++) { const k = 3 + i * 3; x += d[k]; y += d[k + 1]; z += d[k + 2]; g.push(x / 10, y / 10, z / 10, 0); }
-    for (let i = 0; i < n; i++) {
-      const a = Math.max(0, i - 1), c = Math.min(n - 1, i + 1);
-      const dx = g[c * 4] - g[a * 4], dz = g[c * 4 + 2] - g[a * 4 + 2];
-      g[i * 4 + 3] = dx || dz ? Math.atan2(-dx, -dz) : (i ? g[(i - 1) * 4 + 3] : 0);
-    }
-    return g;
+    return turned(g);
   } catch { return null; }
 }
 

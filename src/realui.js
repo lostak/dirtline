@@ -5,6 +5,8 @@ import { SAYS, codeOf, decodeTrail, survey } from './drawn.js';
 
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const WHO = 'Your real self', REACH = 5900, MOSTLY = 0.8;   // m from a mountain's middle that can be ridden; the share of your ways down that has to lie in there
+const SEND = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12v7h16v-7M12 3v12M7 8l5-5 5 5"/></svg>';
+const SEE = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>';
 export const dayOf = (at) => (at > 0 ? new Date(at * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '');
 // the featured mountain a ride was on: the one with the most of its ways down in reach, the nearest of those, or null. ways: src/realride.js waysDown
 export function spotOf(ways, spots) {
@@ -43,10 +45,12 @@ export class RealRides {
   }
   say(f) { const n = f.on.length, m = f.off.length, t = (k) => `${k} ${k === 1 ? 'trail' : 'trails'}`; return `${f.e.name}${f.e.at ? `, ${dayOf(f.e.at)}` : ''}. ${n ? `You rode ${t(n)} that ${n === 1 ? 'is' : 'are'} on the map${m ? `, and ${m} that ${m === 1 ? 'is' : 'are'} not` : ''}.` : m ? `None of it is on the map, but it can be built.` : 'Nothing of it is in reach here.'}`; }
   rows(f) {
-    const o = this.o; return f.on.map((x, i) => { const r = x.route, b = o.best(r), won = b && b.time < x.best.secs; return `<button class="trow" data-real="${i}">${o.dif(r.diff, r.diffEst)}<span class="nm">${won ? '<span class="ck" title="You beat it">✓</span>' : ''}${esc(r.name)}${x.runs.length > 1 ? `<span class="pk" title="Times you rode it">${x.runs.length}×</span>` : ''}</span><span class="mt">${o.fmtTime(x.best.secs)}</span></button>`; }).join('')
+    const o = this.o; return f.on.map((x, i) => { const r = x.route, b = o.best(r), won = b && b.time < x.best.secs; return `<div class="rrow"><button class="trow" data-real="${i}">${o.dif(r.diff, r.diffEst)}<span class="nm">${won ? '<span class="ck" title="You beat it">✓</span>' : ''}${esc(r.name)}${x.runs.length > 1 ? `<span class="pk" title="Times you rode it">${x.runs.length}×</span>` : ''}</span><span class="mt">${o.fmtTime(x.best.secs)}</span></button><button class="icon-btn" data-see="${i}" title="Watch your real ride" aria-label="Watch your real ride of ${esc(r.name)}">${SEE}</button><button class="icon-btn" data-send="${i}" title="Challenge a friend to beat it" aria-label="Challenge a friend to beat your real time on ${esc(r.name)}">${SEND}</button></div>`; }).join('')
       + f.off.map((x, i) => `<button class="trow" data-off="${i}"><span class="dif dn"></span><span class="nm">${esc(this.nameFor(f, i))}<span class="pk drw">NOT ON THE MAP</span></span><span class="mt">${o.fmtLen(x.len)}</span></button>`).join('');
   }
   nameFor(f, i) { return f.off.length > 1 ? `${f.e.name.slice(0, 24).trim()} ${i + 1}` : f.e.name; }
+  // the same for a friend: a link that lets them race it (src/main.js challengeLink keeps every second point)
+  sent(x, height) { return { route: x.route, time: x.best.secs, ghost: lineOf(x.best, x.route, height, REAL.EVERY / 2), real: true }; }
   // what the race needs (src/main.js ride.nextRival)
   rival(route, run, height) { return { route, ghost: lineOf(run, route, height), time: run.secs, name: WHO, look: '', real: true }; }
   // a stretch that is on no map, as a trail: { t } or { why }. at: src/drawn.js survey's
