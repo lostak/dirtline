@@ -40,8 +40,13 @@ class Ctx extends FakeCtx {
 }
 test('the band writes a quarter of a second ahead and no further, ends every note, and is silent soon after the last frame', () => {
   const c = new Ctx(), b = new Band(c, c.destination), o = { speed: 14, air: false, calm: false }; b.play('A-Line'); for (let i = 0; i < 60 * 12; i++) { c.currentTime = i / 60; b.frame(1 / 60, o, 2); }
-  const now = c.currentTime, N = [...c.oscs, ...c.sources]; assert.ok(N.length > 200, `${N.length}`); for (const n of N) { assert.ok(n.started <= now + BAND.AHEAD + 0.2, `${n.started}`); assert.ok(n.stopped > n.started && n.stopped < n.started + 5); }
+  const now = c.currentTime, N = [...c.oscs, ...c.sources]; assert.ok(N.length > 200, `${N.length}`); for (const n of N) { assert.ok(n.started <= now + BAND.AHEAD[0] + 0.2, `${n.started}`); assert.ok(n.stopped > n.started && n.stopped < n.started + 5); }
   assert.ok(b.out.gain.at(now + 0.1) > 0.5); assert.ok(b.out.gain.at(now + 2) < 0.002); const quiet = c.oscs.length; b.stop(); assert.ok(b.out.gain.at(now + 1) < 0.001); b.frame(1 / 60, o, 2); assert.equal(c.oscs.length, quiet, 'nothing more once it is off');
+});
+test('on a slow machine it writes further ahead: no gap in the music at two frames a second, and quick again once the frames are', () => {
+  const c = new Ctx(), b = new Band(c, c.destination), o = { speed: 14, air: false, calm: false }; b.play('A-Line'); let dry = 0, low = 9; for (let i = 0; i < 40; i++) { c.currentTime = i * 0.5; b.frame(0.5, o, 2); if (i > 6) { if (b.next < c.currentTime + 0.5) dry++; low = Math.min(low, b.out.gain.at(c.currentTime + 0.49)); } }
+  assert.equal(dry, 0, 'written to the next frame and past it'); assert.ok(low > 0.5, `${low}`); assert.equal(Band.ahead(1 / 60), BAND.AHEAD[0]); assert.equal(Band.ahead(9), BAND.AHEAD[1]);
+  for (let i = 1; i < 300; i++) { c.currentTime = 20 + i / 60; b.frame(1 / 60, o, 2); } assert.equal(Band.ahead(b.slow), BAND.AHEAD[0]);
 });
 test('another trail waits for the end of the phrase, the clock does not; a page that stood still goes on without a burst', () => {
   const c = new Ctx(), b = new Band(c, c.destination), o = { speed: 9, air: false, calm: false }; let t = 0; const go = (s) => { for (const end = t + s; t < end; t += 1 / 60) { c.currentTime = t; b.frame(1 / 60, o, 1); } };

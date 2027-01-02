@@ -17,6 +17,7 @@
 <link rel="modulepreload" href="vendor/three.module.min.js">
 <link rel="modulepreload" href="src/clock.js">
 <link rel="modulepreload" href="src/drawn.js">
+<link rel="modulepreload" href="src/lookout.js">
 <link rel="modulepreload" href="src/drawnid.js">
 <link rel="modulepreload" href="src/sunside.js">
 <link rel="modulepreload" href="src/maker.js">
@@ -1031,6 +1032,7 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
 .ftog{display:flex;gap:6px}.ftog button{min-height:46px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:none;color:var(--dim);font:600 13px Inter,sans-serif}.ftog .on{color:inherit;border-color:var(--acc);background:rgba(255,122,47,.2)}
 #filmGo{min-height:48px;justify-content:center}#filmBar{flex:1;height:8px;border-radius:8px;background:rgba(255,255,255,.14);overflow:hidden}#filmBar i{display:block;height:100%;width:0;background:var(--acc)}#filmDoing{font:600 13px Inter,sans-serif;white-space:nowrap}
 #filmShow{display:block;justify-self:center;max-width:100%;max-height:calc(100vh - var(--sat) - var(--sab) - 150px);border-radius:10px;background:#000}#filmSay{text-align:center;color:var(--dim);font:600 12.5px Inter,sans-serif}.fdone .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}#film a.btn{text-decoration:none}
+body.looking #hud > :not(#peaks):not(#toast),body.looking #touch{opacity:0;transition:opacity .5s;pointer-events:none}
 body.filming canvas#c{object-fit:contain;background:#060a08}body.filming #tags,body.filming #peaks,body.filming #rpTags{display:none}
 #dayp{display:flex;flex-direction:column}#dayp.hide{display:none}@media (min-width:900px) and (min-height:640px){#dayp{width:min(620px,calc((100vh - 170px) * .8 + 24px));left:50%;right:auto;transform:translateX(-50%)}}#dayp .body{flex:1 1 auto;min-height:0;display:grid;place-items:center;padding:0 12px}#dayImg{display:block;max-width:100%;max-height:100%;min-height:0;object-fit:contain;border-radius:10px;background:#0d1714;aspect-ratio:4/5}#dayp .row{display:flex;gap:8px;justify-content:center;padding:10px 12px}#crewDay{display:block;margin:8px 12px}#crewDay.hide{display:none}
 #hudTL{max-width:min(52vw,420px,calc(100vw - var(--sal) - var(--sar) - 450px))}
@@ -1262,7 +1264,7 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
 <div id="tmap" class="hide">
   <canvas id="tmapC"></canvas>
   <div class="tmhead glass"><div><b>Trail map</b><span class="muted" data-say="trailMap"></span><span class="tmpast" data-say="trailMapPast"></span></div><button class="btn sm" id="tmDraw">Draw a trail</button><button class="icon-btn" id="tmClose" aria-label="Close map">✕</button></div>
-  <div class="tmkey glass"><span><i class="dif d0"></i>Easy</span><span><i class="dif d1"></i>Intermediate</span><span><i class="dif d2"></i>Difficult</span><span><i class="dif d3"></i>Expert</span><span><i class="dif dn"></i>Unrated</span><span><i class="lk"></i>Lift</span><span><i class="dk"></i>Drop</span><span style="color:#9be38c">✓ Ridden</span></div>
+  <div class="tmkey glass"><span><i class="dif d0"></i>Easy</span><span><i class="dif d1"></i>Intermediate</span><span><i class="dif d2"></i>Difficult</span><span><i class="dif d3"></i>Expert</span><span><i class="dif dn"></i>Unrated</span><span><i class="lk"></i>Lift</span><span><i class="dk"></i>Drop</span><span><svg width="16" height="12" viewBox="-8 -6 16 12" aria-hidden="true"><path d="M-7 0Q0-8.7 7 0Q0 8.7-7 0Z" fill="none" stroke="#8fe0ff" stroke-width="1.6"/><circle r="2.1" fill="#8fe0ff"/></svg>Viewpoint</span><span style="color:#9be38c">✓ Ridden</span></div>
   <div id="tmPick" class="glass hide"><div class="tmn"><span id="tmIcon"></span><b id="tmName"></b></div><div id="tmMeta" class="muted"></div><div class="tmgo"><button class="btn go" id="tmRide">Ride it</button><button class="btn" id="tmHop">Teleport here</button><button class="btn hide" id="tmWatch" title="Watch the fastest run as a replay">Watch the record</button><button class="btn hide" id="tmSpot">Mark for friends</button><button class="btn hide" id="tmShare">Share it</button><button class="btn hide" id="tmChange">Change it</button><button class="btn hide" id="tmKeep">Delete</button></div></div>
   <div id="tmWith" class="glass hide" role="status"><span id="tmWho"></span><button class="btn go sm" id="tmJoin">Join in</button></div>
   <div id="tmMake" class="glass"><div class="mkhead"><b id="mkTitle">Draw a trail</b><button class="icon-btn" id="mkClose" aria-label="Stop drawing">✕</button></div>

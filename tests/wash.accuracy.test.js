@@ -49,6 +49,7 @@ test('a trail through a creek gives way to its bed: whole beside it, nearly gone
   const a = (z, k = 2) => g.attributes.color.getW((z + 20) * 5 + k); for (const z of [-20, -6, 6, 20]) assert.equal(a(z), 1, `whole at ${z}`); assert.ok(Math.abs(a(0) - FORD.LEFT) < 1e-6); assert.equal(a(0, 0), 0); assert.equal(a(9, 4), 0); assert.ok(!far.userData.solid);
   World.prototype.ford.call({ water: { creeks: new Creeks(new THREE.Group(), new THREE.MeshLambertMaterial()) } }, rib(100)); World.prototype.ford.call({}, rib(100));   // no water yet: nothing happens
   const src = readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'); assert.equal(src.match(/this\.fordSoon\(\); this\.onWater && this\.onWater\(\);/g).length, 2, 'gone over again whenever water comes in');
+  assert.match(src, /if \(this\.detail\) this\.planCrossings\(true\);/, 'the water may come before the trails: then it must not stop there, or the trees stay in the lakes');
 });
 test('in green country a dry bed is dark stones with moss, not sand', () => {
   const m = creekMaterial({ time: { value: 0 }, horizon: { value: null }, zenith: { value: null }, detail: null, sward: null }), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; m.onBeforeCompile(sh);
