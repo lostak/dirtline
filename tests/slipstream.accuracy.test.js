@@ -56,8 +56,8 @@ test('it comes and goes gently, and the bar, the wind you hear and your count go
   const p = new Progress(); p.stats.towed = 499; assert.ok(!p.check().some((x) => x.id === 'tow1')); p.stats.towed = 500; const got = p.check(); assert.ok(JSON.stringify(got).includes('tow1') && !JSON.stringify(got).includes('tow2'));
 });
 
-test('in the game: off in the daily, where everybody rides alone; rivals in a race count; the bar is there', () => {
+test('in the game: off in the daily, the cup and the season, where everybody rides alone; rivals in a race count; the bar is there', () => {
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(main, /me\.out \|\| \(run && \(run\.daily \|\| run\.cup\)\) \? \[\]/); assert.match(main, /racers = field\.on \? passers : \[\]/); assert.match(html, /<i id="tow"/);
+  assert.match(main, /me\.out \|\| \(run && \(run\.daily \|\| run\.cup \|\| run\.season\)\) \? \[\]/); assert.match(main, /racers = field\.on \? passers : \[\]/); assert.match(html, /<i id="tow"/);
   assert.match(readFileSync(new URL('../src/field.js', import.meta.url), 'utf8'), /z: o\.z, yaw: |yaw: o\.yaw, speed: o\.v/);
 });
