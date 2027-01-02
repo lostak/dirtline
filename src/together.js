@@ -805,9 +805,11 @@ export class Together {
 
   // ---------- group runs ----------
   // fair: who takes longest down it drops first (src/fair.js)
-  callGroup(fair = false) {
-    const route = this.h.currentRoute(); if (!route || !this.crew) return;
-    const g = this.crew.callGroup(this.h.routeKey(route), route.name || 'Trail', undefined, !fair && this.h.raceField ? this.h.raceField(route, 1 + this.crew.peers.size) : null, null, this.h.startOf(route), this.h.codeOf ? this.h.codeOf(route) : '', fair);
+  async callGroup(fair = false) {
+    const route = this.h.currentRoute(), c = this.crew; if (!route || !c || this.calling) return; let F = !fair && this.h.raceField ? this.h.raceField(route, 1 + c.peers.size) : null;
+    // real riders among them, named in the call so that everybody has the same ones: the board gets a moment to answer
+    if (F && this.h.realFor) { this.calling = true; try { F = await this.h.realFor(route, F); } finally { this.calling = false; } if (this.crew !== c) return; }
+    const g = this.crew.callGroup(this.h.routeKey(route), route.name || 'Trail', undefined, F, null, this.h.startOf(route), this.h.codeOf ? this.h.codeOf(route) : '', fair);
     if (fair) this.crew.tellPace(this.h.expect(route));
     if (this.h.isOpen('crew')) this.h.togglePanel('crew');   // out of the way of the countdown (never opens it)
     this.h.rideRoute(route, g.at);
@@ -878,7 +880,7 @@ export class Together {
   standingsHtml(race = null) {
     const rows = race || (this.crew ? this.crew.standings() : []);
     if (!rows.length) return '';
-    const say = (r, i) => `<li class="${r.you ? 'me' : ''}"><span class="n">${i + 1}</span><span class="who">${esc(r.you ? 'You' : r.name)}${r.late ? ` <small>${r.late.toFixed(1)} s later</small>` : ''}</span><span class="t">${this.h.fmtTime(r.time)}</span>${!r.you && r.ghost ? `<button class="btn sm" data-gr="${esc(r.id)}" title="Ride this trail against ${esc(r.name)}'s line">Race</button>` : ''}</li>`;
+    const say = (r, i) => `<li class="${r.you ? 'me' : ''}"><span class="n">${i + 1}</span><span class="who">${esc(r.you ? 'You' : r.name)}${r.real ? ' <small>their own run</small>' : ''}${r.late ? ` <small>${r.late.toFixed(1)} s later</small>` : ''}</span><span class="t">${this.h.fmtTime(r.time)}</span>${!r.you && r.ghost ? `<button class="btn sm" data-gr="${esc(r.id)}" title="Ride this trail against ${esc(r.name)}'s line">Race</button>` : ''}</li>`;
     return `<p class="lbh">${race ? packWords(rows) : this.crew && this.crew.group && this.crew.group.fair ? 'Group run, fair start' : 'Group run'}</p><ol class="lb">${shortList(rows).map((i) => (i < 0 ? '<li class="gap" aria-hidden="true"></li>' : say(rows[i], i))).join('')}</ol>`;
   }
 }

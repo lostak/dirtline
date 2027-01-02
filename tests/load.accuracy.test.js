@@ -127,9 +127,10 @@ test('planning two real parks gives the same berms, jumps, rocks, roots, samples
   // Dec 25: the trails run in curves (src/bends.js, tests/bends.accuracy.test.js); the planning itself is as it was, on those lines;
   // then without what stands in another trail's way, tests/flow.accuracy.test.js;
   // and without counting the tread's cells, which are filled as they are asked for since: tests/sent.accuracy.test.js.
-  // Jan 1: without wall rides (src/wallride.js, tests/wallride.accuracy.test.js) and hips (src/hips.js), which take the roots and stones under them away; those have tests/hips.accuracy.test.js)
+  // Jan 1: without wall rides (src/wallride.js, tests/wallride.accuracy.test.js) and hips (src/hips.js), which take the roots and stones under them away; those have tests/hips.accuracy.test.js.
+  // Jan 2 2027: both again: 26 cycle paths of Whistler's valley, like the Valley Trail, are paths now, and a one-way cycle path in each park is a bike trail (src/trails.js isLine, which marks 20 of Big Sky's too); no planning file changed)
   const share = HIP.SHARE, walls = WALL.SHARE, turn = RUNUP.TURN, round = BEND.ROUND; HIP.SHARE = WALL.SHARE = 0; RUNUP.TURN = Infinity; BEND.ROUND = [];   // (and with the jumps where luck put them: tests/runup.accuracy.test.js)
-  const want = { whistler: 'e7c9deb5f9d89b986266231e496a6ba0ff427216', bigsky: 'b8f48f1de7aa90db27ce58d6705cc53d55caaabd' };
+  const want = { whistler: '3d286ab534bf003a8bb41175f49208f41900b8e4', bigsky: '3bc5d3a495e372015d834a4811a647ed37178426' };
   const r6 = (v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
   const flat = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, r6(v)]));
   for (const spot of Object.keys(want)) {

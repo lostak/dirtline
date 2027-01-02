@@ -78,6 +78,11 @@ round you every quarter of a minute or so, lights up the land and the clouds, an
 off it rolls. A crew sees the same lightning. It never flickers, and with *reduce motion* on it is a faint glow (`src/storm.js`, `src/storm-look.js`,
 checked in `tests/storm.accuracy.test.js`).
 
+**Up in the sky**: paragliders circle in the thermals and glide from ridge to ridge where people really fly, most over the Alps, on sunny days. When the sun comes out
+behind the rain a rainbow stands opposite it, and now and then one far off at the golden hour. By night there are shooting stars, and on the nights of the year's
+showers (Perseids, Geminids ...) many more, out of the part of the sky they really come from. A crew sees the same sky (`src/skylife.js`, `src/skylife-look.js`,
+checked in `tests/skylife.accuracy.test.js` and `tests/browser/sky.smoke.mjs`).
+
 **Pump track**: a loop of rollers and banked turns in smooth asphalt, 101 m round, on the nearest flat ground (*Set up a pump
 track* in Rider, Tricks, or in Riders). Pedal up to speed, then only pump: hold PUMP on the orange, let go over the top. A lap counts
 without a turn of the pedals; gold is 13.2 s, and it is the same track on every mountain. Friends see it, ride it and chase you round
@@ -106,6 +111,10 @@ the sound of the ride. Save it as an MP4 or share it. It is drawn a picture at a
 each takes, so a slow phone makes the same smooth film as a fast desktop. A replay you watch has the sound of the ride as well.
 Whoever rode within 150 m of you is in it where you saw them (`src/company.js`, at most the six nearest): their names are
 above the bar, a tap follows that rider, their tricks are on the list with yours, and a photo's caption says who is in it.
+
+**Anybody's run**: the play button beside a name on a trail's leaderboard, or *Watch the record* on the trail map, plays that rider's run with all these cameras,
+photos and film. Straight after your own run of the trail the two go down side by side, each to be followed, and the bar says how many seconds lie between them
+just there (`src/watchrun.js`, checked in `tests/watchrun.accuracy.test.js` and `tests/browser/watch.smoke.mjs`).
 
 Pure logic in `src/replay.js` (`tests/replay.test.js`); the real game is driven in `tests/browser/replay.smoke.mjs`.
 The film: `src/film.js` plans it (what, how time runs, which camera when, the words), `src/ears.js` works out from the recording what the
@@ -240,6 +249,8 @@ frame, every network call has a timeout, and the ride starts as soon as the grou
 ### Races
 
 Any bike trail of 200 m or more can be raced: **Race** in the Trails panel (or on a result card) puts five riders on the grid in front of you, and the timer shows your place and the gaps as you go. `src/field.js` works out each rider's whole run before the gate drops, from the same pace model as the medal times and a seed: two of them a little quicker than your best on that trail and three slower, or spread round the medals where you have no time yet, and none faster than the trail can be ridden. Everything they do on the way (room to the side, tucking in behind, flying the jumps) is for the eye only and never changes their time. In a **group run** the call carries the seed, so everybody races the same riders, metre for metre, without a message sent about them (off in Settings: Racers in your group runs). A replay of a race shows them too. Only the nearest are drawn in full (two on Low); the others use the light shape of the people by the trail.
+
+**Real riders** are in both: the game asks the trail's leaderboard for the fastest run and those nearest to your own time, and up to four of them in a race, ten in a mass start, ride again just as they did, on their own line (`lineOn`, `Replan` in `src/field.js`), in their own colours and over the line in their own time. Made-up riders fill the rest. In a group run whoever calls it names them in the call (`cleanField` in `src/crew.js`), never one who rides along; every game fetches their lines while the gate counts down, and one whose line comes too late is down in the same time on a made-up line, so the result is the same on every screen. Offline, or with *Riders and times* off, all are made up.
 
 **Mass start** beside it is the Megavalanche way to race: 29 riders stand three abreast on the trail before you (`FIELD.MASS`, trails of 500 m or more), the quickest at the front, and you set off behind them all. They find their way past one another by the side with the least in it (`Racer.gap`), the trail's name board and the start tape are away for it, and the card says how many you passed. For friends it is under Settings, *Racers in your group runs*: everybody in the group run has the same pack. Checked in `tests/field.accuracy.test.js` and `tests/browser/mass.smoke.mjs`.
 

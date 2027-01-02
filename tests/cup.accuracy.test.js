@@ -33,6 +33,7 @@ test('the stages: three different proper trails at every park but the ones left 
     const d = (r) => (r.diff >= 0 ? r.diff : 1); assert.ok(d(s[0]) <= d(s[1]) && d(s[1]) <= d(s[2])); assert.deepEqual(cupStages(W, [...L].reverse()).map((r) => r.name), s.map((r) => r.name));
   }
   assert.deepEqual(none.sort(), [...CUP.NOT].sort());
+  assert.deepEqual(['2026-12-28', '2027-01-04'].map((w) => cupSpot(w, FEATURED).id), ['snowshoe', 'livigno'], 'the weeks before Châtel came in are as they were'); assert.ok(Array.from({ length: 200 }, (_, i) => cupSpot(new Date(Date.UTC(2027, 0, 11) + i * 6048e5).toISOString().slice(0, 10), FEATURED).id).includes('chatel'));
   const R = (name, len, fall, o) => ({ kind: 'mtb', name, len, fall, diff: 1, id: name, ...o }); assert.equal(cupStages(W, [R('A', 900, 90), R('B', 900, 90), R('Old Climb', 900, 90)]), null, 'no way up');
   assert.deepEqual(cupStages(W, [R('A', 900, 90), R('B', 900, 90), R('B', 1200, 90), R('C', 500, 35), R('D', 300, 13)]).map((r) => [r.name, r.len]), [['C', 500], ['A', 900], ['B', 1200]], 'the best descents there are, the longer of one name');
   const many = Array.from({ length: 12 }, (_, i) => R(`T${i}`, 900 + i, 90)); assert.ok(new Set(WEEKS.slice(0, 10).map((w) => cupStages(w, many).map((r) => r.name).join())).size > 7, 'other ones another week');

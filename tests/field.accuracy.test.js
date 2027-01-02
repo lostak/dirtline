@@ -2,8 +2,8 @@
 // for everybody in a group run, and the order and gaps shown are the true ones.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FIELD as F, Field, Plan, Racer, canRace, drawField, fieldRows, gridOf, howMany, inOrder, nth, packWords, shortList } from '../src/field.js';
-import { LIE, fallsAs, lieOf, pace, refTime, MEDAL_PACE } from '../src/runs.js';
+import { FIELD as F, Field, Plan, Racer, canRace, drawField, fieldRows, gridOf, howMany, inOrder, lineOn, nth, packWords, REAL, Replan, shortList, whoReal, withReal } from '../src/field.js';
+import { LIE, encodeGhost, decodeGhost, fallsAs, lieOf, pace, refTime, MEDAL_PACE } from '../src/runs.js';
 import { lineAt } from '../src/locals.js';
 import { FeatureIndex, planFeatures } from '../src/trails.js';
 import { cleanField, raceLog, timeAt } from '../src/crew.js';
@@ -158,4 +158,45 @@ test('a list of thirty is cut to what one reads, and says how many you passed', 
   const friend = rows(14); friend[22] = { name: 'Ana' }; assert.deepEqual(shortList(friend), [0, 1, 2, -1, 12, 13, 14, 15, 16, -1, 22, -1]);
   assert.equal(packWords(rows(14)), 'Mass start · you passed 15 riders'); assert.equal(packWords(rows(28)), 'Mass start · you passed 1 rider'); assert.equal(packWords(rows(29)), 'Mass start · nobody passed yet'); assert.equal(packWords(rows(0)), 'Mass start · you passed all 29 riders'); assert.equal(packWords(rows(2, 6)), 'Race');
   const p = new Progress({ getItem: () => null, setItem() {} }); p.raced(2, 6); assert.equal(p.stats.massPassed, 0); p.raced(9, 30, true); assert.deepEqual([p.stats.masses, p.stats.massPassed, p.stats.massWins], [1, 21, 0]); p.raced(1, 30, true); p.raced(20, 30, true); assert.deepEqual([p.stats.masses, p.stats.massPassed, p.stats.massWins], [3, 29, 1]);
+});
+
+// ---- real riders, on the line they rode (Jan 2 2027)
+// a run down a trail as the game records it: speed, a line that wanders to the side, a stop where they fell; through the same code as the board's
+const rode = (run, { v = 7, wander = 0.8, fell = 0, late = 0.3 } = {}) => { const g = [], end = run.len - F.END; let s = 0, t = 0; for (; s < end; t += 0.1) { const p = lineAt(run.pts, s), w = wander * Math.sin(s / 23); g.push(p.x - p.dz * w, 500, p.z + p.dx * w, 0); if (t > late && !(fell && s > 200 && t < fell)) s += v * (1 + 0.25 * Math.sin(s / 40)) * 0.1; } return { time: t, ghost: decodeGhost(encodeGhost(g)) }; };
+
+test('a real rider\'s run: where they were, when, and on which side, and over the line in just their time', () => {
+  const run = trail(1.1, 150); for (const o of [{}, { v: 9, wander: 0.3 }, { v: 5, fell: 60 }]) {
+    const { time, ghost } = rode(run, o), L = lineOn(run, ghost, time); assert.ok(L, JSON.stringify(o)); const P = new Replan(L, run.len, { time }, 8); let was = 0, worst = 0, side = 0, n = 0;
+    for (let t = 0; t <= time + 5; t += 0.05) { const p = P.when(t); assert.ok(p.s >= was - 1e-9 && p.v >= 0 && p.v < 16, `${p.v}`); was = p.s; if (t < time - 0.5 && p.s > 75) { const g = Math.min(ghost.length / 4 - 1, Math.round(t / 0.2)), q = lineAt(run.pts, p.s), sd = P.side(t); worst = Math.max(worst, Math.hypot(q.x - q.dz * sd - ghost[g * 4], q.z + q.dx * sd - ghost[g * 4 + 2])); side = Math.max(side, Math.abs(sd)); n++; } }
+    assert.ok(n > 500 && worst < (o.fell ? 3 : 1.5), `${worst} m from where they were`); near(side, (o.wander ?? 0.8), 0.25); near(P.when(time).s, run.len - F.END, 0.05, 'at the line'); assert.ok(P.when(time - 0.3).s < run.len - F.END); assert.ok(was < run.len);
+    assert.equal(P.when(0).s, 8); for (const s of [90, 200.5, 700, run.len - F.END]) near(P.when(P.by(s)).s, s, 0.05, 'when they come by there'); assert.equal(P.by(run.len), null);
+  }
+  // no run down this trail: another trail's line, half of one, one whose time is not its own
+  const { time, ghost } = rode(run); assert.equal(lineOn(trail(0.2, 150), ghost, time), null); assert.equal(lineOn(run, ghost.slice(0, ghost.length / 8 * 4), time / 2), null); assert.equal(lineOn(run, ghost, time + 9), null); assert.equal(lineOn(run, null, time), null);
+});
+
+test('which of them ride: the fastest and those nearest to you, each for a made-up one of much the same time', () => {
+  const rows = [90, 100, 110, 118, 121, 125, 140, 190, 400].map((secs, id) => ({ id, rider: `R${id}`, secs }));
+  assert.deepEqual(whoReal(rows, 120, 4).map((r) => r.secs), [90, 118, 121, 125]); assert.deepEqual(whoReal(rows, 120, 20).map((r) => r.secs), [90, 100, 110, 118, 121, 125, 140, 190], 'nobody you would never see'); assert.deepEqual(whoReal([], 120, 4), []);
+  const who = drawField({ seed: 'x', ref: 100, best: 120 }), runs = whoReal(rows, 120, REAL.MOST[0]).map((r) => ({ id: r.id, name: r.rider, time: r.secs, line: {} })), W = withReal(who, runs);
+  assert.equal(W.length, who.length); assert.equal(W.filter((w) => w.real).length, 4); assert.equal(new Set(W.map((w) => w.id)).size, W.length); for (let i = 1; i < W.length; i++) assert.ok(W[i].time >= W[i - 1].time); for (const r of runs) assert.equal(W.find((w) => w.id === `real:${r.id}`).time, r.time);
+  assert.deepEqual(withReal(who, []), who);
+});
+
+test('real ones and made-up ones share a race: no side step, none through another, the places true', () => {
+  const run = trail(1.1, 150), H = hill(run), ref = refTime(run.pts, hill(run, false)), P = pace(run.pts, hill(run, false)), runs = [{ v: 8 }, { v: 8.3, wander: 1.2 }, { v: 7.6, wander: 0.2 }].map((o, id) => { const { time, ghost } = rode(run, o); return { id, name: `R${id}`, time, line: lineOn(run, ghost, time) }; });
+  const who = withReal(drawField({ seed: 'm', ref, best: runs[1].time }), runs), L = who.map((w, i) => { const g = gridOf(i, who.length), plan = w.line ? new Replan(w.line, run.len, w, g.s) : new Plan(P, run.len, w, g.s, g.lag); return { who: w, plan, o: new Racer(run, plan, w, i, who.length) }; }); assert.equal(L.filter((r) => r.plan instanceof Replan).length, 3);
+  let close = 0, through = 0; for (let t = 0; t < 70; t += STEP) { for (const r of L) r.s = r.plan.when(t).s; for (const r of L) { const o = r.o, side = o.side; o.clock = t; o.others = L.filter((x) => x !== r).map((x) => ({ s: x.s, side: x.o.side, v: x.o.v })); o.step(STEP, H); assert.ok(Math.abs(o.side - side) <= F.SLIDE * STEP + 1e-9); } for (let i = 0; i < L.length; i++) for (let j = 0; j < i; j++) if (Math.abs(L[i].s - L[j].s) < 1.4) { close++; if (Math.abs(L[i].o.side - L[j].o.side) < 0.5) through++; } }
+  assert.ok(close > 60 && through < close * 0.12, `${through} of ${close}`);
+  const rows = inOrder(fieldRows(L, 30, { at: 120, t: 30, hist: [] }, () => null)); assert.equal(rows.filter((r) => r.real).length, 3); for (let i = 1; i < rows.length; i++) assert.ok(rows[i].at <= rows[i - 1].at);
+});
+
+test('the real riders of a group run: named in the call, the same on every phone, whether their line came or not', () => {
+  const run = trail(1.1, 150), call = { n: 4, ref: 90, seed: 'k3', r: [[7, 'Ann', 88.123], ['b-9', 'Bo', 97]] }, wire = cleanField(JSON.parse(JSON.stringify(cleanField(call)))); assert.deepEqual(wire.r, [[7, 'Ann', 88.12], ['b-9', 'Bo', 97]]);
+  const who = drawField(wire), plain = withReal(who, wire.r.map(([id, name, time]) => ({ id, name, time }))), line = { s: [0, run.len], w: [0, 0] }, lined = withReal(who, wire.r.map(([id, name, time], i) => ({ id, name, time, ...(i === 0 && { line, kit: [1, 2, 3] }) })));
+  assert.equal(plain.length, 4); assert.deepEqual(plain.map((w) => [w.id, w.name, w.time]), lined.map((w) => [w.id, w.name, w.time])); assert.deepEqual(plain.filter((w) => w.real).map((w) => w.name), ['Ann', 'Bo']);
+  for (const [i, w] of plain.entries()) { const P = new Plan(pace(run.pts, hill(run, false)), run.len, w, F.GRID[0] + (2 - Math.floor(i / 2)) * F.GRID[1]), o = P.when(w.time); assert.ok(Math.abs(o.s - (run.len - F.END)) < 0.6, `${w.name}: ${o.s} of ${run.len - F.END}`); }   // without their line: down in their time
+  // what a stranger may not send
+  for (const r of ['x', [[1, 'A']], [[{}, 'A', 60]], [['a b', 'A', 60]], [[1, 5, 60]], [[1, 'A', 1e9]], [[1, 'A', NaN]], [null]]) assert.equal(cleanField({ ...call, r }).r, undefined, JSON.stringify(r));
+  const many = Array.from({ length: 40 }, (_, i) => [i, 'N'.repeat(99), 60 + i]); assert.equal(cleanField({ ...call, r: many }).r.length, 4); assert.equal(cleanField({ ...call, n: 29, r: many }).r.length, 10); assert.equal(cleanField({ ...call, r: many }).r[0][1].length, 24);
 });

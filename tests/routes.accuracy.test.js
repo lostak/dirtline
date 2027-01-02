@@ -2,9 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseArea, routesOf, areaQuery } from '../src/trails.js';
+import { parseArea, routesOf, areaQuery, isLine } from '../src/trails.js';
 import { mergeRoutes, listable, liftName, NAMELESS } from '../src/runs.js';
-import { dailyRoute } from '../src/daily.js';
+import { dailyRoute, LATE } from '../src/daily.js';
 import { cupStages } from '../src/cup.js';
 import { makeFrame, unpackPark } from '../src/geo.js';
 import { giveWays, slim } from '../scripts/bake-spots.mjs';
@@ -56,4 +56,18 @@ test('the routes\' ways can be added to a file that is there, and no way on the 
   const ways = [way(1, [[0, 0], [0, 400]]), way(2, [[50, 0], [50, 400]])], park = { elements: [...ways, { type: 'relation', id: 5, tags: { route: 'mtb', name: 'A' } }, { type: 'relation', id: 6, tags: { route: 'mtb', name: 'B' } }, { type: 'relation', id: 7, tags: { route: 'mtb', name: 'C' } }] }, was = JSON.stringify(ways);
   assert.equal(giveWays(park, new Map([[5, { id: 5, members: [{ type: 'way', ref: 2 }, { type: 'node', ref: 1 }, { type: 'way', ref: 99 }] }], [6, { id: 6, members: [{ type: 'way', ref: 98 }] }]])), 2);
   assert.deepEqual(park.elements.filter((e) => e.type === 'relation').map((e) => [e.id, e.ways]), [[5, [2]], [7, undefined]], 'one with none of its ways here goes, one not answered for waits'); assert.equal(JSON.stringify(park.elements.slice(0, 2)), was);
+});
+
+test('a bike park\'s line the map has as a cycle path is a bike trail; the cycle paths of towns and valleys are not', () => {
+  const c = (t) => ({ highway: 'cycleway', ...t });
+  // as they stand on the map: Leogang, Winterberg, Schladming, Glentress
+  for (const [n, t] of [['Voltage Line', { access: 'no', bicycle: 'designated' }], ['Bongo Bongo', { bicycle: 'designated', foot: 'no' }], ['Mini Shred Line', {}], ['Fairy Trail', { bicycle: 'designated', surface: 'ground', foot: 'no', oneway: 'yes' }], ['Worldcup Downhill', { oneway: 'yes' }], ['Plan B', { access: 'no', bicycle: 'designated', surface: 'unpaved', oneway: 'yes' }], ['X', { bicycle: 'customers' }]]) assert.ok(isLine(c(t), n), n);
+  for (const [n, t] of [['Poison Creek Trail', { surface: 'paved', bicycle: 'designated' }], ['Farm Trail', { surface: 'asphalt', oneway: 'yes' }], ['Park City Trail', { bicycle: 'designated', surface: 'unpaved', foot: 'designated' }], ['Olympic Parkway Trail', { bicycle: 'designated' }], ['Flow', { bicycle: 'no' }], ['Linear Park', {}]]) assert.ok(!isLine(c(t), n), n);
+  assert.ok(!isLine({ highway: 'path', oneway: 'yes' }, 'Line'), 'a path goes by the rules it had');
+  const R = read([way(1, [[0, 0], [0, 900]], { highway: 'cycleway', name: 'Voltage Line', access: 'no', bicycle: 'designated' }), way(2, [[90, 0], [90, 900]], { highway: 'cycleway', name: 'Valley Path', bicycle: 'designated' }), way(3, [[200, 0], [200, 900]], { name: 'Old One', 'mtb:scale': '1' })]).routes;
+  assert.deepEqual([by(R, 'Voltage Line').kind, by(R, 'Voltage Line').late, by(R, 'Valley Path').kind, by(R, 'Old One').late], ['mtb', true, 'path', undefined]);
+  // the days that were planned keep their trail; from LATE on they all have their turn
+  for (const r of R) r.fall = 90; const days = (from, n) => Array.from({ length: n }, (_, i) => new Date(Date.parse(from) + i * 864e5).toISOString().slice(0, 10)), on = (d) => new Set(d.map((k) => dailyRoute(k, R).name));
+  assert.deepEqual([...on(days('2026-12-01', 36))], ['Old One']); assert.equal(days('2026-12-01', 36).at(-1) < LATE, true); assert.deepEqual([...on(days(LATE, 40))].sort(), ['Old One', 'Voltage Line']);
+  for (const tag of ['"oneway"="yes"', '"foot"="no"', '"access"~', '"bicycle"="customers"']) assert.ok(areaQuery(46, 7, 5000).includes(`way["highway"="cycleway"][${tag}`), tag);
 });

@@ -2,14 +2,15 @@
 // ride the stages in any order and as often as you like, on any day. Every stage has a board of its own (src/online.js, as the daily trail does);
 // the cup's own table is worked out from the three. Pure: no DOM, no network.
 import { hashStr } from './geo.js';
-import { addDays, daysBetween, dailySpot, CONDITIONS } from './daily.js';
+import { addDays, daysBetween, dailySpot, CONDITIONS, LATE } from './daily.js';
 
 export const CUP = {
   STAGES: 3, FROM: '2026-12-28',                     // the first one's Monday
   FALL: [[60, 600], [30, 400], [12, 250]], LONG: 5000,   // m it drops and is long, the best there is first (as the daily); none longer than this
   AGAIN: 10,                                         // weeks a mountain is not picked again
   TOP: 50, SHOW: 5,                                  // rows asked of each stage's board, and shown
-  NOT: ['fortwilliam', 'silverstar', 'chatel', 'thredbo'],         // parks without three trails for it on the map (tests/cup.accuracy.test.js)
+  NOT: ['fortwilliam', 'silverstar', 'thredbo'], SINCE: { chatel: '2027-01-11' },   // SINCE: has had them since its map was widened; the weeks before stay as they were
+               // parks without three trails for it on the map (tests/cup.accuracy.test.js)
   DULL: /\b(climb|mont[ée]e|uphill|ascent|walk|walkway|access|connector|road|track)\b/i,   // a way up, or on foot: no race down it
   PLAIN: /\b(route|chemin|sentier|sentiero|strada|via)\b|(weg|strasse|straße|veg|vei|vegen|veien|løypa)\b/i,   // a road or a way to walk by its name: only where there is nothing better
   KEEP: 60,                                          // weeks of yours that are kept
@@ -29,7 +30,7 @@ export const stageBoard = (week, i) => [`cup:${week}`, `stage:${i + 1}`];   // i
 export function cupSpot(week, spots) {
   if (!isWeek(week)) return null; const past = []; let pick = null;
   for (let w = CUP.FROM; w <= week; w = addDays(w, 7)) {
-    const parks = spots.filter((s) => s.kind === 'park' && !CUP.NOT.includes(s.id) && (!s.added || s.added <= w)).sort((a, b) => (a.id < b.id ? -1 : 1)); if (!parks.length) { pick = null; continue; }
+    const parks = spots.filter((s) => s.kind === 'park' && !CUP.NOT.includes(s.id) && !(w < CUP.SINCE[s.id]) && (!s.added || s.added <= w)).sort((a, b) => (a.id < b.id ? -1 : 1)); if (!parks.length) { pick = null; continue; }
     const daily = Array.from({ length: 7 }, (_, i) => (dailySpot(addDays(w, i), spots) || {}).id), last = past.slice(-Math.min(CUP.AGAIN, parks.length - 1)), fresh = parks.filter((p) => !last.includes(p.id)), free = fresh.filter((p) => !daily.includes(p.id)), from = free.length ? free : fresh;
     pick = from[hashStr('cup:' + w) % from.length]; past.push(pick.id);
   }
@@ -37,7 +38,7 @@ export function cupSpot(week, spots) {
 }
 // its three trails, the easiest first, the same on every device (by the drop that came with the park's trails); null where there are not three
 export function cupStages(week, routes) {
-  const byName = new Map(), fit = routes.filter((r) => r.kind === 'mtb' && r.name && !r.via && !r.nameless && r.len <= CUP.LONG && !CUP.DULL.test(r.name)), tiers = CUP.FALL.flatMap(([fall, len]) => [[fall, len, 1], [fall, len, 0]]);   // (the easiest of all, and the plain ones, only where there is nothing else)
+  const byName = new Map(), fit = routes.filter((r) => r.kind === 'mtb' && r.name && !r.via && !r.nameless && !(r.late && week < LATE) && r.len <= CUP.LONG && !CUP.DULL.test(r.name)), tiers = CUP.FALL.flatMap(([fall, len]) => [[fall, len, 1], [fall, len, 0]]);   // (the easiest of all, and the plain ones, only where there is nothing else)
   tiers.forEach(([fall, len, easy], tier) => {
     if (byName.size >= CUP.STAGES) return;
     for (const r of fit) { const o = byName.get(r.name); if ((r.fall ?? r.drop ?? 0) >= fall && r.len >= len && !(easy && (r.diff === 0 || CUP.PLAIN.test(r.name))) && !(o && (o.tier < tier || o.r.len >= r.len))) byName.set(r.name, { r, tier }); }

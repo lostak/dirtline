@@ -50,15 +50,17 @@ export function planBridges(trails, lines, built = []) {
       segs.push(s);
     }
   }
-  const out = [];
+  const out = [], M = BRIDGE.MERGE, made = new Map(), cell = (v) => Math.floor(v / M);   // (those made, by where they are: a park has thousands of crossings)
+  const close = (X, Z) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const o of made.get(ck(cell(X) + i, cell(Z) + j)) || []) if (Math.hypot(o.cx - X, o.cz - Z) < M) return true; return false; };
   if (!segs.length) return out;
   for (const t of trails || []) {
     if (SKIP.has(t.kind) || !t.pts || t.pts.length < 2) continue;
     for (let i = 1; i < t.pts.length; i++) {
-      const a = t.pts[i - 1], b = t.pts[i], seen = new Set();
+      const a = t.pts[i - 1], b = t.pts[i]; let seen = null;
       for (let cx = Math.floor(Math.min(a.x, b.x) / C); cx <= Math.floor(Math.max(a.x, b.x) / C); cx++)
         for (let cz = Math.floor(Math.min(a.z, b.z) / C); cz <= Math.floor(Math.max(a.z, b.z) / C); cz++) {
-          for (const j of grid.get(ck(cx, cz)) || []) {
+          const here = grid.get(ck(cx, cz)); if (!here) continue; seen ||= new Set();   // (nearly every metre of trail is far from any creek: nothing is made for it)
+          for (const j of here) {
             if (seen.has(j)) continue; seen.add(j);
             const s = segs[j], rx = b.x - a.x, rz = b.z - a.z, qx = s.bx - s.ax, qz = s.bz - s.az;
             const den = rx * qz - rz * qx;
@@ -66,12 +68,13 @@ export function planBridges(trails, lines, built = []) {
             const wx = s.ax - a.x, wz = s.az - a.z, u = (wx * qz - wz * qx) / den, v = (wx * rz - wz * rx) / den;
             if (u < 0 || u > 1 || v < 0 || v > 1) continue;
             const X = a.x + rx * u, Z = a.z + rz * u;
-            if (out.some((o) => Math.hypot(o.cx - X, o.cz - Z) < BRIDGE.MERGE) || built.some((o) => under(o, X, Z, BRIDGE.MERGE))) continue;
+            if (close(X, Z) || built.some((o) => under(o, X, Z, BRIDGE.MERGE))) continue;
             const rl = Math.hypot(rx, rz), ql = Math.hypot(qx, qz), dx = rx / rl, dz = rz / rl;
             const sin = Math.abs(den) / (rl * ql);                       // crossing obliquely: a longer span
             const L = Math.min(BRIDGE.MAX_LEN, Math.max(BRIDGE.MIN_LEN, s.l.w / Math.max(0.35, sin) + 2 * BRIDGE.END));
             out.push({ x0: X - dx * L / 2, z0: Z - dz * L / 2, x1: X + dx * L / 2, z1: Z + dz * L / 2, L, hw: (t.width || 1.3) / 2 + 0.35,
               cx: X, cz: Z, creek: s.l.w, river: s.l.cls === 'river' || s.l.w >= 5, trail: t.name || null });
+            const k = ck(cell(X), cell(Z)), a2 = made.get(k); if (a2) a2.push(out[out.length - 1]); else made.set(k, [out[out.length - 1]]);
           }
         }
     }

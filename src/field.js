@@ -4,7 +4,7 @@
 // and how they fly is worked out on the spot, for the eye. Pure but for Field, which puts them in the picture (figures: src/locals.js).
 import { pace } from './runs.js';
 import { bend, Figure, lineAt, Local } from './locals.js';
-import { progressAlong } from './trails.js';
+import { pointAt, progressAlong } from './trails.js';
 import { hashStr, rng } from './geo.js';
 
 export const FIELD = {
@@ -58,6 +58,39 @@ export function drawField({ seed, n = F.N, ref, best = 0, kits = 10, stage = nul
   return out.sort((x, y) => x.time - y.time);
 }
 
+// Real riders in it: their own runs from the trail's leaderboard (src/online.js), ridden again as they rode them, each in the place of the one the game
+// made up whose time is nearest. rows: the board's [{ id, rider, secs }]; near: your best there, or what you might do. MOST: in a race, in a mass start;
+// OFF: m from the trail they may be on the whole, or it is another line; and a line that much longer or shorter than its time is broken (s); WAIT: ms a group run's call waits for the board
+export const REAL = { MOST: [4, 10], OFF: 5, SECS: 2.5, SPAN: 1.6, ASK: 50, WAIT: 900 };
+// whose runs to ask for: the fastest of all, and those nearest to you
+export function whoReal(rows, near, n) {
+  const ok = rows.filter((r) => r && r.secs > 5 && (!(near > 0) || r.secs < near * REAL.SPAN)).sort((a, b) => a.secs - b.secs); if (ok.length <= n) return ok;
+  return [ok[0], ...ok.slice(1).sort((a, b) => Math.abs(a.secs - near) - Math.abs(b.secs - near) || a.secs - b.secs).slice(0, n - 1)].sort((a, b) => a.secs - b.secs);
+}
+// who: drawField's; runs: [{ id, name, time, line: Line, kit, look }]. One whose line hasn't come (a group run, on a slow phone) is down in the same time, as the game's own riders go
+export function withReal(who, runs) {
+  const out = [...who], left = new Set(out.keys());
+  for (const r of runs) { let at = -1, d = Infinity; for (const i of left) { const e = Math.abs(who[i].time - r.time); if (e < d) { d = e; at = i; } } if (at < 0) break; left.delete(at); out[at] = { ...who[at], id: `real:${r.id}`, name: r.name, time: r.time, kit: r.kit || who[at].kit, line: r.line, real: true }; }
+  return out.sort((x, y) => x.time - y.time);
+}
+// A recorded run as a plan: where along the trail they were at any moment, and how far to the side. ghost: x, y, z, yaw every 0.2 s (src/runs.js
+// decodeGhost); null where it is not a run down this trail
+export function lineOn(route, ghost, time, every = 0.2) {
+  const n = ghost ? Math.floor(ghost.length / 4) : 0, end = route.len - F.END; if (n < 10 || Math.abs(n * every - time) > REAL.SECS) return null;
+  const S = [], W = []; let s = 0, off = 0;
+  for (let i = 0; i < n; i++) {
+    const x = ghost[i * 4], z = ghost[i * 4 + 2]; let best = Infinity, at = s; for (let a = Math.max(0, s - 2); a <= Math.min(route.len, s + 9); a += 0.5) { const q = pointAt(route.pts, a), d = (q.x - x) ** 2 + (q.z - z) ** 2; if (d < best) { best = d; at = a; } }
+    s = Math.max(s, at); const q = lineAt(route.pts, s); off += Math.sqrt(best); S.push(s); W.push((x - q.x) * -q.dz + (z - q.z) * q.dx);
+  }
+  if (off / n > REAL.OFF || S[n - 1] < end - 30) return null;
+  // (kept to a tenth of a metre and half a metre along: evened out, or they would shake)
+  const even = (A, r) => A.map((_, i) => { const w = Math.min(r, i, n - 1 - i); let v = 0; for (let j = i - w; j <= i + w; j++) v += A[j]; return v / (2 * w + 1); }); let E = even(even(S, 3), 2); const W2 = even(W, 3);
+  // over the line in just their time: the last one kept lies a little before it
+  const last = (n - 1) * every, beat = time > last && time < last + 0.45 ? every : time / n, T = Array.from({ length: n + 1 }, (_, i) => (i < n ? i * beat : time)), v = (E[n - 1] - E[n - 6]) / (5 * every), k = (end - v * (time - T[n - 1]) - E[0]) / ((E[n - 1] - E[0]) || 1); if (!(k > 0.85 && k < 1.15)) return null;
+  E = E.map((s) => E[0] + (s - E[0]) * k); E.push(end); for (let i = 1; i <= n; i++) E[i] = Math.min(end, Math.max(E[i], E[i - 1]));
+  return { T, S: E, W: [...W2, W2[n - 1]] };
+}
+
 // When somebody is where: the reference rider's pace, theirs in how it goes up and down, so that they cross the line in just their time.
 // P: src/runs.js pace; from: m along where they stand at the start; len: the trail's length
 export class Plan {
@@ -89,6 +122,28 @@ export class Plan {
   }
 }
 
+// The same of a real rider's run. They stand on the grid like the others, and what they had to ride less for it is made up over the first stretch
+export class Replan {
+  constructor(line, len, who, from) {
+    const { T, S } = line, n = T.length, over = Math.max(70, from * 5); this.line = line; this.from = from; this.end = len - F.END; this.time = who.time; this.i = 0; this.T = T;
+    this.s = S.map((s) => Math.max(from, s + from * Math.max(0, 1 - s / over))); for (let i = 1; i < n; i++) this.s[i] = Math.max(this.s[i], this.s[i - 1]);
+    const V = this.v = this.s.map((_, i) => { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1); return (this.s[b] - this.s[a]) / (T[b] - T[a]); }); V[0] = 0; this.brake = Math.max(4, V[n - 1] ** 2 / (2 * (F.END - 3)));
+    let w = 0; while (w < n - 1 && this.s[w + 1] <= from + 0.02) w++; this.wait = T[w];
+  }
+  find(t) { const T = this.T, n = T.length; let i = this.i; if (!(T[i] <= t)) i = 0; while (i < n - 2 && T[i + 1] <= t) i++; return (this.i = i); }
+  when(t) {
+    const { T, s, v } = this, n = T.length; if (t <= this.wait) return { s: this.from, v: 0 };
+    if (t >= T[n - 1]) { const u = v[n - 1], d = Math.min(t - T[n - 1], u / this.brake); return { s: this.end + u * d - this.brake * d * d / 2, v: u - this.brake * d }; }
+    const i = this.find(t), h = T[i + 1] - T[i], k = (t - T[i]) / h; return { s: s[i] + (s[i + 1] - s[i]) * k, v: v[i] + (v[i + 1] - v[i]) * k };
+  }
+  // m to the side they rode there
+  side(t) { const i = this.find(t), W = this.line.W, k = clamp((t - this.T[i]) / (this.T[i + 1] - this.T[i]), 0, 1); return W[i] + (W[i + 1] - W[i]) * k; }
+  by(at) {
+    const { s, T } = this, n = s.length; if (at <= this.from) return 0; if (at > this.end) return null;
+    let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (s[m] <= at) lo = m; else hi = m; } return T[lo] + (T[hi] - T[lo]) * (s[hi] > s[lo] ? (at - s[lo]) / (s[hi] - s[lo]) : 1);
+  }
+}
+
 // One of them on the trail: where the plan says, giving others room to the side
 export class Racer extends Local {
   constructor(run, plan, who, i, n = F.N) {
@@ -102,7 +157,7 @@ export class Racer extends Local {
   }
   // others: [{ s, side, v }] whoever rides near, you among them
   go(dt) {
-    const p = this.plan.when(this.clock), pts = this.run.pts; this.s = p.s; this.v = p.v; const k0 = bend(pts, p.s); this.k += (k0 - this.k) * Math.min(1, dt * 7);
+    const p = this.plan.when(this.clock), pts = this.run.pts; if (this.plan.side) this.lane = clamp(this.plan.side(this.clock), -this.wide, this.wide); this.s = p.s; this.v = p.v; const k0 = bend(pts, p.s); this.k += (k0 - this.k) * Math.min(1, dt * 7);
     let want = this.clock <= this.plan.wait ? this.grid : this.lane, near = F.NEXT;
     for (const o of this.others) {   // past the nearest of them, on the side they are on already
       const g = Math.abs(o.s - p.s) * (o.you && o.s > p.s ? F.NEXT / F.TAIL : 1); if (g >= near || Math.abs(this.side - o.side) >= F.ROOM && Math.abs(want - o.side) >= F.ROOM) continue;
@@ -120,7 +175,7 @@ const sinceLog = ({ hist, at, t }, s) => { const h = hist && hist[hist.length - 
 // Rows as src/crew.js race() gives them, without places
 export function fieldRows(racers, clock, me, timeAt) {
   return racers.map(({ who, plan }) => {
-    const row = { id: who.id, name: who.name, bot: true }; if (clock >= who.time) return { ...row, done: true, time: who.time, gap: null };
+    const row = { id: who.id, name: who.name, bot: true, ...(who.real && { real: true }) }; if (clock >= who.time) return { ...row, done: true, time: who.time, gap: null };
     const at = plan.when(clock).s, by = at >= me.at ? plan.by(me.at) : null, mine = at >= me.at ? null : timeAt(me.hist, at) ?? sinceLog(me, at);
     return { ...row, at, t: clock, gap: at >= me.at ? (by == null ? null : -(me.t - by)) : mine == null ? null : clock - mine };
   });
@@ -151,7 +206,7 @@ export class Field {
   // A race down this trail. who: drawField's; height(x, z, s): how high it is there, s m along (src/runs.js fallsAs: the same on every phone)
   meet(route, who, height) {
     this.clear(); const P = pace(route.pts, height), run = { pts: route.pts, len: route.len, width: route.width }, n = who.length; this.route = route; this.said = who; this.clock = 0;
-    this.list = who.map((w, i) => { const at = gridOf(i, n), plan = new Plan(P, route.len, w, at.s, at.lag), fig = new Figure(this.h, w.kit, w.id); return { who: w, plan, fig, o: new Racer(run, plan, w, i, n), me: { s: plan.from, side: 0, v: 0 }, tag: null }; });
+    this.list = who.map((w, i) => { const at = gridOf(i, n), plan = w.line ? new Replan(w.line, route.len, w, at.s) : new Plan(P, route.len, w, at.s, at.lag), fig = new Figure(this.h, w.kit, w.id); return { who: w, plan, fig, o: new Racer(run, plan, w, i, n), me: { s: plan.from, side: 0, v: 0 }, tag: null }; });
     for (const r of this.list) r.by = this.list.filter((x) => x !== r).map((x) => x.me);   // (the same few notes all the way down, not new ones each picture)
   }
   clear() { for (const r of this.list) { r.fig.drop(); if (r.tag) r.tag.remove(); } this.list = []; this.out = []; this.route = this.said = null; }
@@ -179,7 +234,7 @@ export class Field {
     const up = new Map(this.out.map((o) => [o.id, o]));
     for (const r of [...this.list].sort((a, b) => a.d - b.d)) {
       const o = up.get(r.who.id), on = !!o && r.shows && o.d < F.TAG; if (!on) { if (r.tag) r.tag.style.display = 'none'; continue; }
-      if (!r.tag) { r.tag = document.createElement('div'); r.tag.className = 'rtag bot'; r.tag.innerHTML = '<b><small></small></b>'; r.tag.firstChild.append(r.who.name); this.h.tags.appendChild(r.tag); }
+      if (!r.tag) { r.tag = document.createElement('div'); r.tag.className = r.who.real ? 'rtag bot real' : 'rtag bot'; r.tag.innerHTML = '<b><small></small></b>'; r.tag.firstChild.append(r.who.name); this.h.tags.appendChild(r.tag); }
       const n = String(places.get(r.who.id) || ''), sm = r.tag.querySelector('small'); if (sm.textContent !== n) sm.textContent = n; put(r.tag, o.x, o.y + 2.2, o.z, o.d);
     }
   }
