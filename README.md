@@ -78,6 +78,11 @@ round you every quarter of a minute or so, lights up the land and the clouds, an
 off it rolls. A crew sees the same lightning. It never flickers, and with *reduce motion* on it is a faint glow (`src/storm.js`, `src/storm-look.js`,
 checked in `tests/storm.accuracy.test.js`).
 
+**Up in the sky**: paragliders circle in the thermals and glide from ridge to ridge where people really fly, most over the Alps, on sunny days. When the sun comes out
+behind the rain a rainbow stands opposite it, and now and then one far off at the golden hour. By night there are shooting stars, and on the nights of the year's
+showers (Perseids, Geminids ...) many more, out of the part of the sky they really come from. A crew sees the same sky (`src/skylife.js`, `src/skylife-look.js`,
+checked in `tests/skylife.accuracy.test.js` and `tests/browser/sky.smoke.mjs`).
+
 **Pump track**: a loop of rollers and banked turns in smooth asphalt, 101 m round, on the nearest flat ground (*Set up a pump
 track* in Rider, Tricks, or in Riders). Pedal up to speed, then only pump: hold PUMP on the orange, let go over the top. A lap counts
 without a turn of the pedals; gold is 13.2 s, and it is the same track on every mountain. Friends see it, ride it and chase you round
