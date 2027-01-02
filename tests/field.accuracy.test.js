@@ -190,3 +190,13 @@ test('real ones and made-up ones share a race: no side step, none through anothe
   assert.ok(close > 60 && through < close * 0.12, `${through} of ${close}`);
   const rows = inOrder(fieldRows(L, 30, { at: 120, t: 30, hist: [] }, () => null)); assert.equal(rows.filter((r) => r.real).length, 3); for (let i = 1; i < rows.length; i++) assert.ok(rows[i].at <= rows[i - 1].at);
 });
+
+test('the real riders of a group run: named in the call, the same on every phone, whether their line came or not', () => {
+  const run = trail(1.1, 150), call = { n: 4, ref: 90, seed: 'k3', r: [[7, 'Ann', 88.123], ['b-9', 'Bo', 97]] }, wire = cleanField(JSON.parse(JSON.stringify(cleanField(call)))); assert.deepEqual(wire.r, [[7, 'Ann', 88.12], ['b-9', 'Bo', 97]]);
+  const who = drawField(wire), plain = withReal(who, wire.r.map(([id, name, time]) => ({ id, name, time }))), line = { s: [0, run.len], w: [0, 0] }, lined = withReal(who, wire.r.map(([id, name, time], i) => ({ id, name, time, ...(i === 0 && { line, kit: [1, 2, 3] }) })));
+  assert.equal(plain.length, 4); assert.deepEqual(plain.map((w) => [w.id, w.name, w.time]), lined.map((w) => [w.id, w.name, w.time])); assert.deepEqual(plain.filter((w) => w.real).map((w) => w.name), ['Ann', 'Bo']);
+  for (const [i, w] of plain.entries()) { const P = new Plan(pace(run.pts, hill(run, false)), run.len, w, F.GRID[0] + (2 - Math.floor(i / 2)) * F.GRID[1]), o = P.when(w.time); assert.ok(Math.abs(o.s - (run.len - F.END)) < 0.6, `${w.name}: ${o.s} of ${run.len - F.END}`); }   // without their line: down in their time
+  // what a stranger may not send
+  for (const r of ['x', [[1, 'A']], [[{}, 'A', 60]], [['a b', 'A', 60]], [[1, 5, 60]], [[1, 'A', 1e9]], [[1, 'A', NaN]], [null]]) assert.equal(cleanField({ ...call, r }).r, undefined, JSON.stringify(r));
+  const many = Array.from({ length: 40 }, (_, i) => [i, 'N'.repeat(99), 60 + i]); assert.equal(cleanField({ ...call, r: many }).r.length, 4); assert.equal(cleanField({ ...call, n: 29, r: many }).r.length, 10); assert.equal(cleanField({ ...call, r: many }).r[0][1].length, 24);
+});

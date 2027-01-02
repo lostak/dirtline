@@ -1147,15 +1147,30 @@ async function askReal(run) {
   const mine = { at: Date.now(), runs: [] }; realRuns.set(key, mine); if (realRuns.size > 12) realRuns.delete(realRuns.keys().next().value);
   try {
     const rows = (await board.top(...boardOf(run), REAL.ASK)).filter((x) => x.rider !== settings.rider), near = run.best || lieOn(r).ref * FIELD.REF[2];
-    await Promise.all(whoReal(rows, near, REAL.MOST[1]).map(async (x) => { const g = await board.ghost(x.id, R.frame).catch(() => null), line = g && lineOn(r, g, x.secs); if (line) mine.runs.push({ id: x.id, name: x.rider, time: x.secs, line, kit: kitOf(g.look) }); }));
+    const who = whoReal(rows, near, REAL.MOST[1]); await linesInto(mine.runs, who, r, R.frame); if (who.length && !mine.runs.length) mine.at = 0;   // (none of them came: asked again next time)
   } catch { mine.at = 0; return; /* offline: the made-up ones ride */ }
-  if (mine.runs.length && ride === R && ride.run === run && run.race && run.state === 'ready' && !(ride.count > 0 && ride.count < 0.7)) setRace(run, null, true, run.raceSeed);
+  stepIn(mine.runs, run, R, null, run.raceSeed);
+}
+// they step in as long as you stand there; not while the last light goes out: just after it then
+function stepIn(runs, run, R, grp, seed) {
+  if (!runs.length || ride !== R || ride.run !== run || !run.race || run.state !== 'ready') return; if (ride.count > 0 && ride.count < 0.7) { if (!grp) setTimeout(stepIn, 300, runs, run, R, grp, seed); return; }
+  if (!grp || ride.count > 0) setRace(run, grp, true, seed);
+}
+const linesInto = (runs, rows, r, frame) => Promise.all(rows.map(async (x) => { const g = await board.ghost(x.id, frame).catch(() => null), line = g && lineOn(r, g, x.secs); if (line) runs.push({ id: x.id, name: x.rider, time: x.secs, line, kit: kitOf(g.look) }); }));
+// The same in a group run. Who calls it names them (f.r: [[id, name, s]], REAL.WAIT ms for the board to answer), everybody fetches their lines while the gate counts down
+async function realFor(r, f) {
+  if (!board.enabled()) return f; const rows = await Promise.race([board.top(placeOf(r), routeKey(r), REAL.ASK).catch(() => []), new Promise((ok) => setTimeout(ok, REAL.WAIT, []))]), here = new Set([settings.rider, ...[...(together.crew ? together.crew.peers.values() : [])].map((p) => p.name)]);
+  const r2 = whoReal(rows.filter((x) => !here.has(x.rider)), f.ref * FIELD.REF[2], REAL.MOST[f.n >= FIELD.MASS.FROM ? 1 : 0]).map((x) => [x.id, x.rider, x.secs]); return r2.length ? { ...f, r: r2 } : f;
+}
+async function askGroup(run, grp, f) {
+  const key = `${ride.token}|${f.seed}`, R = ride, mine = { at: Date.now(), runs: [] }; realRuns.set(key, mine); if (realRuns.size > 12) realRuns.delete(realRuns.keys().next().value);
+  await linesInto(mine.runs, f.r.map(([id, rider, secs]) => ({ id, rider, secs })), run.route, R.frame); stepIn(mine.runs, run, R, grp);
 }
 const realOf = (run) => { const o = realRuns.get(`${ride.token}|${boardOf(run).join('|')}`); return o ? o.runs : []; };
 function setRace(run, grp, countdown, seed = null) {
   field.clear(); run.race = null; showPlace(null); $('runBox').classList.remove('racing'); const r = run.route, g = grp && together.crew && together.crew.group, st = countdown && stages.at(r) ? stages : null, f = grp ? g && g.key === grp.key && g.field : st ? st.field : countdown && (settings.race === '1' || settings.race === '3') && !run.daily && !run.cup && !run.rival ? { n: howMany(r, 1, settings.race === '3'), ...lieOn(r), seed: seed || Math.random().toString(36).slice(2, 12), alone: true } : null;
   if (!f || !canRace(r) || !(f.ref > 5)) { world.signs.pack(null); return; }
-  run.race = drawField({ ...f, best: grp || (st && st.crewed) ? 0 : run.best, kits: CROWD.KITS.length, stage: st ? st.e.i : null }); if (f.alone) { run.raceSeed = f.seed; const real = realOf(run); run.race = withReal(run.race, whoReal(real.map((x) => ({ ...x, secs: x.time })), run.best || f.ref * FIELD.REF[2], REAL.MOST[run.race.length >= FIELD.MASS.FROM ? 1 : 0])); if (!seed) askReal(run); } field.meet(r, run.race, fallsAs(f.lie || lieOn(r).lie, r.len)); world.signs.pack(run.race.length >= FIELD.MASS.FROM ? r : null); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
+  run.race = drawField({ ...f, best: grp || (st && st.crewed) ? 0 : run.best, kits: CROWD.KITS.length, stage: st ? st.e.i : null }); if (f.alone) { run.raceSeed = f.seed; const real = realOf(run); run.race = withReal(run.race, whoReal(real.map((x) => ({ ...x, secs: x.time })), run.best || f.ref * FIELD.REF[2], REAL.MOST[run.race.length >= FIELD.MASS.FROM ? 1 : 0])); if (!seed) askReal(run); } else if (grp && f.r) { const had = realRuns.get(`${ride.token}|${f.seed}`), lines = had ? had.runs : []; run.race = withReal(run.race, f.r.map(([id, name, time]) => lines.find((x) => x.id === id) || { id, name, time })); if (!had && board.enabled()) askGroup(run, grp, f); } field.meet(r, run.race, fallsAs(f.lie || lieOn(r).lie, r.len)); world.signs.pack(run.race.length >= FIELD.MASS.FROM ? r : null); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
 }
 // a fair start (src/fair.js): your gate drops as much later as you are quicker. How much is known once everybody has said how they ride
 function fairGate() {
@@ -3004,7 +3019,7 @@ const together = new Together({
   joinLift: (seat) => { const l = ride && ride.lifts && ride.lifts.find((x) => x.id === seat.P.id); if (!l || bike.crashed) return false; closeReplay(); offLift(); recorder.cut(true); camInit = true; ride.hold = false; rideLift(l, seat); return true; },
   // riders to race besides, when you call a group run: enough to make a race of it
   expect,
-  raceField: (route, riders, mass = settings.field === '2') => (settings.field !== '0' && canRace(route) ? { n: howMany(route, riders, mass), ...lieOn(route), seed: Math.random().toString(36).slice(2, 12) } : null),
+  realFor, raceField: (route, riders, mass = settings.field === '2') => (settings.field !== '0' && canRace(route) ? { n: howMany(route, riders, mass), ...lieOn(route), seed: Math.random().toString(36).slice(2, 12) } : null),
   enduro: (route) => stages.start(route, true),
   isOpen: (id) => openPanel === id, togglePanel,
   myBests, trailNames, lineOf, raceLine, mySky: () => [settings.light, settings.season], crewSky, keepFall, flewFar: friendFlew, friendDrew, friendPlans: (d) => { if (ride && ride.frame) planning.hear(d); }, friendAgain, writeNote, friendNotes, tellNotes, lightFire, friendFire, pumpUp, friendPump, friendLap, myPump: () => { const b = pumps.mine('me', fireSecs()), g = b && ride && ride.frame.toGeo(b.x, b.z); return g ? { lat: g.lat, lon: g.lon, yaw: b.yaw, s: b.till - fireSecs() } : null; }, bagUp, friendBag, myBag: () => { const b = bags.mine('me', fireSecs()), g = b && ride && ride.frame.toGeo(b.x, b.z); return g ? { lat: g.lat, lon: g.lon, yaw: b.yaw, run: b.run, s: b.till - fireSecs() } : null; }, myFire: () => { const f = fires.mine(fireSecs()).at(-1), g = f && ride && ride.frame.toGeo(f.x, f.z); return g ? { lat: g.lat, lon: g.lon, s: f.s } : null; }, pose: startPose, ballFrom, ballHit, landedBy: (d) => company.note(d.id, recorder.t, d.secs, d.text, d.points),
@@ -3221,7 +3236,9 @@ function checkGroupWin() {
 }
 together.onGroup = () => {
   checkGroupWin(); stages.heard(); if (!ride || $('result').classList.contains('hide')) return;
-  if (stages.on && stages.done >= 0) $('resGroup').innerHTML = stages.html(); else if (ride.lastGroup) $('resGroup').innerHTML = together.standingsHtml();
+  if (stages.on && stages.done >= 0) $('resGroup').innerHTML = stages.html(); else if (ride.lastGroup) {   // a friend is down too: the table again, with everybody the game brought along; not for a call to the next trail
+    const g = together.crew && together.crew.group, run = ride.lastRun; if (!g || g.key === ride.lastGroup) $('resGroup').innerHTML = together.standingsHtml(run && run.race ? raceOrder({ ...run, t: run.time }) : null);
+  }
 };
 
 // ---------- boot ----------

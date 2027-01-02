@@ -805,9 +805,11 @@ export class Together {
 
   // ---------- group runs ----------
   // fair: who takes longest down it drops first (src/fair.js)
-  callGroup(fair = false) {
-    const route = this.h.currentRoute(); if (!route || !this.crew) return;
-    const g = this.crew.callGroup(this.h.routeKey(route), route.name || 'Trail', undefined, !fair && this.h.raceField ? this.h.raceField(route, 1 + this.crew.peers.size) : null, null, this.h.startOf(route), this.h.codeOf ? this.h.codeOf(route) : '', fair);
+  async callGroup(fair = false) {
+    const route = this.h.currentRoute(), c = this.crew; if (!route || !c || this.calling) return; let F = !fair && this.h.raceField ? this.h.raceField(route, 1 + c.peers.size) : null;
+    // real riders among them, named in the call so that everybody has the same ones: the board gets a moment to answer
+    if (F && this.h.realFor) { this.calling = true; try { F = await this.h.realFor(route, F); } finally { this.calling = false; } if (this.crew !== c) return; }
+    const g = this.crew.callGroup(this.h.routeKey(route), route.name || 'Trail', undefined, F, null, this.h.startOf(route), this.h.codeOf ? this.h.codeOf(route) : '', fair);
     if (fair) this.crew.tellPace(this.h.expect(route));
     if (this.h.isOpen('crew')) this.h.togglePanel('crew');   // out of the way of the countdown (never opens it)
     this.h.rideRoute(route, g.at);

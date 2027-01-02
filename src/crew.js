@@ -13,7 +13,7 @@ import { GAME_RIDER, Slalom, cleanSlalom } from './slalom.js';
 import { Dash, cleanDash } from './dash.js';
 import { Relay, cleanRelay } from './relay.js';
 import { cleanYou } from './person.js';
-import { cleanIn, cleanMap } from './wordfilter.js';
+import { cleanIn, cleanMap, cleanName } from './wordfilter.js';
 import { cleanBike } from './bikes.js';
 import { cleanEnduro } from './enduro.js';
 import { LIE } from './runs.js';
@@ -939,9 +939,11 @@ export function timeAt(hist, at) {
 // and how the trail falls (src/runs.js lieOf), so that they go down it alike on a phone that is still loading its land
 const cleanLie = (l) => Array.isArray(l) && l.length >= 1 && l.length <= LIE.MAX && l.every((v) => typeof v === 'number' && Math.abs(v) <= LIE.MOST);
 export const cleanStart = (s) => (Array.isArray(s) && s.length === 2 && s.every((v, i) => typeof v === 'number' && Math.abs(v) <= (i ? 180 : 90)) ? [+s[0].toFixed(6), +s[1].toFixed(6)] : null);
+// r: the real riders among them (src/field.js withReal): [[id on the trail's board, name, s], ...]
+const cleanReal = (r) => (Array.isArray(r) ? r.filter((o) => Array.isArray(o) && (Number.isSafeInteger(o[0]) || (typeof o[0] === 'string' && /^[\w-]{1,40}$/.test(o[0]))) && typeof o[1] === 'string' && Number.isFinite(o[2]) && o[2] > 5 && o[2] < 3600).slice(0, 10).map(([id, name, s]) => [id, cleanName(name.slice(0, 24), 'Rider'), Math.round(s * 100) / 100]) : []);
 export function cleanField(f) {
   if (!f || typeof f !== 'object') return null; const n = Math.round(Number(f.n)), ref = Math.round(Number(f.ref) * 100) / 100;
-  return n >= 1 && n <= 30 && ref > 5 && ref < 3600 ? { n, ref, seed: String(f.seed ?? '').slice(0, 24), ...(cleanLie(f.lie) && { lie: f.lie.map(Math.round) }) } : null;
+  return n >= 1 && n <= 30 && ref > 5 && ref < 3600 ? { n, ref, seed: String(f.seed ?? '').slice(0, 24), ...(cleanLie(f.lie) && { lie: f.lie.map(Math.round) }), ...(cleanReal(f.r).length && { r: cleanReal(f.r).slice(0, n) }) } : null;
 }
 // how long a call has lain about before it was read, ms: its ride-clock time (c) against the quickest trip of the caller's own positions
 export function layFor(m, p, clock) { const c = Number(m.c), ahead = p && p.interp ? p.interp.ahead : null, lay = Number.isFinite(c) && ahead != null ? clock - c - ahead : 0; return lay > 0 && lay < LAY ? lay : 0; }

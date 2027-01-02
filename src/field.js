@@ -60,14 +60,14 @@ export function drawField({ seed, n = F.N, ref, best = 0, kits = 10, stage = nul
 
 // Real riders in it: their own runs from the trail's leaderboard (src/online.js), ridden again as they rode them, each in the place of the one the game
 // made up whose time is nearest. rows: the board's [{ id, rider, secs }]; near: your best there, or what you might do. MOST: in a race, in a mass start;
-// OFF: m from the trail they may be on the whole, or it is another line; and a line that much longer or shorter than its time is broken (s)
-export const REAL = { MOST: [4, 10], OFF: 5, SECS: 2.5, SPAN: 1.6, ASK: 50 };
+// OFF: m from the trail they may be on the whole, or it is another line; and a line that much longer or shorter than its time is broken (s); WAIT: ms a group run's call waits for the board
+export const REAL = { MOST: [4, 10], OFF: 5, SECS: 2.5, SPAN: 1.6, ASK: 50, WAIT: 900 };
 // whose runs to ask for: the fastest of all, and those nearest to you
 export function whoReal(rows, near, n) {
   const ok = rows.filter((r) => r && r.secs > 5 && (!(near > 0) || r.secs < near * REAL.SPAN)).sort((a, b) => a.secs - b.secs); if (ok.length <= n) return ok;
   return [ok[0], ...ok.slice(1).sort((a, b) => Math.abs(a.secs - near) - Math.abs(b.secs - near) || a.secs - b.secs).slice(0, n - 1)].sort((a, b) => a.secs - b.secs);
 }
-// who: drawField's; runs: [{ id, name, time, line: Line, kit, look }]
+// who: drawField's; runs: [{ id, name, time, line: Line, kit, look }]. One whose line hasn't come (a group run, on a slow phone) is down in the same time, as the game's own riders go
 export function withReal(who, runs) {
   const out = [...who], left = new Set(out.keys());
   for (const r of runs) { let at = -1, d = Infinity; for (const i of left) { const e = Math.abs(who[i].time - r.time); if (e < d) { d = e; at = i; } } if (at < 0) break; left.delete(at); out[at] = { ...who[at], id: `real:${r.id}`, name: r.name, time: r.time, kit: r.kit || who[at].kit, line: r.line, real: true }; }
