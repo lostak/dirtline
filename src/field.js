@@ -151,7 +151,8 @@ export class Field {
   // A race down this trail. who: drawField's; height(x, z, s): how high it is there, s m along (src/runs.js fallsAs: the same on every phone)
   meet(route, who, height) {
     this.clear(); const P = pace(route.pts, height), run = { pts: route.pts, len: route.len, width: route.width }, n = who.length; this.route = route; this.said = who; this.clock = 0;
-    this.list = who.map((w, i) => { const at = gridOf(i, n), plan = new Plan(P, route.len, w, at.s, at.lag), fig = new Figure(this.h, w.kit, w.id); return { who: w, plan, fig, o: new Racer(run, plan, w, i, n), tag: null }; });
+    this.list = who.map((w, i) => { const at = gridOf(i, n), plan = new Plan(P, route.len, w, at.s, at.lag), fig = new Figure(this.h, w.kit, w.id); return { who: w, plan, fig, o: new Racer(run, plan, w, i, n), me: { s: plan.from, side: 0, v: 0 }, tag: null }; });
+    for (const r of this.list) r.by = this.list.filter((x) => x !== r).map((x) => x.me);   // (the same few notes all the way down, not new ones each picture)
   }
   clear() { for (const r of this.list) { r.fig.drop(); if (r.tag) r.tag.remove(); } this.list = []; this.out = []; this.route = this.said = null; }
   // out of the picture for now
@@ -160,13 +161,13 @@ export class Field {
   update(dt, world, clock, you, quality, seen, camera) {
     if (!this.on || !world) return this.out = []; const eye = camera.position, L = this.list, back = clock < this.clock - 0.5; this.clock = clock;
     const q = progressAlong(this.route, you.x, you.z), p = lineAt(this.route.pts, q.at), me = q.dist < 6 ? { s: q.at, side: (you.x - p.x) * -p.dz + (you.z - p.z) * p.dx, v: you.speed, you: true } : null;
-    for (const r of L) { const w = r.plan.when(clock); r.s = w.s; }
+    for (const r of L) { const w = r.plan.when(clock); r.s = r.me.s = w.s; r.me.side = r.o.side; r.me.v = r.o.v; }
     const out = [];
     for (const r of L) {
       const o = r.o, a = lineAt(this.route.pts, r.s), d = Math.hypot(a.x - you.x, a.z - you.z), h = o.y ?? world.height(a.x, a.z), shows = seen(a.x, h + 1, a.z) && Math.hypot(a.x - eye.x, a.z - eye.z) > F.LENS; r.d = d; r.eye = Math.hypot(a.x - eye.x, a.z - eye.z);
       if (back || (d > F.ASLEEP && !shows)) { o.y = null; o.air = 0; if (r.fig.model) r.fig.model.visible = false; o.s = r.s; if (!back) { r.shows = false; continue; } }
-      o.clock = clock; o.others = L.filter((x) => x !== r).map((x) => ({ s: x.s, side: x.o.side, v: x.o.v })); if (me) o.others.push(me);
-      if (world.level) world.level(o.y ?? Infinity); o.step(Math.min(dt, 0.05), (x, z) => world.height(x, z)); r.shows = shows; out.push(r);
+      o.clock = clock; o.others = me ? [...r.by, me] : r.by;
+      if (world.level) world.level(o.y ?? Infinity); o.step(Math.min(dt, 0.05), (x, z) => world.height(x, z)); r.me.side = o.side; r.me.v = o.v; r.shows = shows; out.push(r);
     }
     // the nearest few in the picture are whole; the others the light shape
     const whole = new Set(out.filter((r) => r.shows && r.eye < (F.NEAR[quality] || F.NEAR.low) + (r.fig.model && r.fig.model.visible ? 2 : -2)).sort((a, b) => a.eye - b.eye).slice(0, F.WHOLE[quality] || F.WHOLE.low));
