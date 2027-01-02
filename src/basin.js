@@ -178,10 +178,11 @@ export function shoreCells(lakes, terrain, x, z, lift, R = SHORE.R) {
       // (and it is as shallow there as anywhere by the land: it was open water up to its edge, a dark triangle beside the pale rest of a pond)
       if (i < C.w && spill[o] === 2) {
         const x0 = xs(C.x0 + i), x1 = xs(C.x0 + i + 1), z0 = zs(C.y0 + j), z1 = zs(C.y0 + j + 1), A = at(i, j), B_ = at(i + 1, j), C_ = at(i, j + 1), D_ = at(i + 1, j + 1), edge = outlineBy(l, x0, x1, z0, z1, S.EDGE[1]);
-        const deepAt = (px, pz) => { const u = (px - x0) / (x1 - x0), v = (pz - z0) / (z1 - z0), h = u + v <= 1 ? A + (B_ - A) * u + (C_ - A) * v : D_ + (C_ - D_) * (1 - u) + (B_ - D_) * (1 - v); let d = S.EDGE[1]; for (const e of edge) d = Math.min(d, Math.sqrt(segD2(px, pz, ...e))); const w = Math.max(0, Math.min(h, S.DEEP * 1.5, d * S.EDGE[0])); return [w, Math.max(0.02, w / Math.max(d, 0.05))]; };
+        const under = (px, pz) => { const u = (px - x0) / (x1 - x0), v = (pz - z0) / (z1 - z0); return u + v <= 1 ? A + (B_ - A) * u + (C_ - A) * v : D_ + (C_ - D_) * (1 - u) + (B_ - D_) * (1 - v); };
+        const deepAt = (px, pz, h) => { let d = S.EDGE[1]; for (const e of edge) d = Math.min(d, Math.sqrt(segD2(px, pz, ...e))); const w = Math.max(0, Math.min(h, S.DEEP * 1.5, d * S.EDGE[0])); return [w, Math.max(0.02, w / Math.max(d, 0.05))]; };
         for (let t = 0; t < (l.tris || []).length; t += 6) {
           const P = within(l.tris, t, x0, x1, z0, z1); let area = 0; for (let k = 2; k < P.length; k++) area += (P[k - 1][0] - P[0][0]) * (P[k][1] - P[0][1]) - (P[k][0] - P[0][0]) * (P[k - 1][1] - P[0][1]); if (area > 0) P.reverse();
-          for (let k = 2; k < P.length; k++) split([P[0], P[k - 1], P[k]], S.EDGE[2], (q) => { for (const c of q) { pos.push(c[0], y, c[1]); deep.push(...deepAt(c[0], c[1])); } });
+          for (let k = 2; k < P.length; k++) split([P[0], P[k - 1], P[k]], S.EDGE[2], (q) => { const W = over(q.map((c) => [c[0], c[1], under(c[0], c[1]), 0]), 0); for (let n = 2; n < W.length; n++) for (const c of [W[0], W[n - 1], W[n]]) { pos.push(c[0], y, c[1]); deep.push(...deepAt(c[0], c[1], c[2])); } });   // (and no water on land that lies over it: brown corners showed through the grass)
         }
       }
       if (!on || Math.max(a, b, c, d) <= -SHORE.DAMP || Math.min(a, b, c, d) >= SHORE.DEEP) continue;
