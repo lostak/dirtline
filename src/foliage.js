@@ -331,15 +331,23 @@ export function inCrown(x, y, z) {
 // all the way round, shoulders over it, and a loose top. No two sprays alike, so it reads as a bush and not a clipped ball;
 // without the skirt a small one was an umbrella over bare earth. A tier: [cards, height, how far out, how far they look up, size]
 export const SHRUB_TIERS = [[5, 0.27, 0.32, 0.4, 0.74], [4, 0.42, 0.38, 0.8, 0.66], [3, 0.54, 0.2, 1.1, 0.6]];
+// its shoots: [which way, how far out and how high the tip is, size of the sprig on it]
+export const SHRUB_SHOOTS = [[0.4, 0.38, 0.74, 0.34], [1.9, 0.58, 0.56, 0.34], [3.2, 0.2, 0.79, 0.32], [4.3, 0.54, 0.66, 0.36], [5.5, 0.52, 0.44, 0.32]];
 export function shrubGeometry() {
   const L = new Leaves(), deep = lin('#1f2b19'), leaf = lin('#4a5f37'), lit = lin('#738354'), heart = [0, 0.05, 0];
-  const tint = (p) => mixc(deep, mixc(leaf, lit, clamp01((p[1] - 0.4) * 1.1)), clamp01(0.1 + p[1] * 1.2 + Math.hypot(p[0], p[2]) * 0.12));
+  const tint = (p) => mixc(deep, mixc(leaf, lit, clamp01(Math.min(p[1] - 0.4, 0.3) * 1.1)), clamp01(0.1 + p[1] * 1.2 + Math.hypot(p[0], p[2]) * 0.12));
   let i = 0;
   SHRUB_TIERS.forEach(([n, y, r, up, s], t) => {
     for (let k = 0; k < n; k++, i++) {
       const h = hash(i, 17), h2 = hash(i, 18), h3 = hash(i, 20), a = ((k + 0.5 * h) / n) * Math.PI * 2 + t * golden, u = up * (0.7 + 0.6 * h3), l = Math.hypot(1, u), out = r * (t ? 0.6 + 0.8 * h2 : 0.85 + 0.3 * h2);
       L.card([Math.cos(a) * out, y + (h - 0.5) * (t ? 0.2 : 0.05), Math.sin(a) * out], [Math.cos(a) / l, u / l, Math.sin(a) / l], s * (0.88 + 0.3 * h2), h3 * 6.28, FOL.LEAF, heart, tint, 0.8);
     }
+  });
+  // shoots that stand out of it, each bending its own way: a bare stem to a sprig at its tip, so the outline is a shrub's and not a ball's
+  const wood = lin('#4b3f31'), twig = lin('#6b5a44');
+  SHRUB_SHOOTS.forEach(([a, r, y, s], k) => {
+    const ca = Math.cos(a), sa = Math.sin(a), x = ca * r, z = sa * r, h = hash(k, 23); L.tube(3, ca * 0.05, -0.06, sa * 0.05, 0.011, x * 0.45, y * 0.62, z * 0.45, 0.008, wood, twig, k); L.tube(3, x * 0.45, y * 0.62, z * 0.45, 0.008, x, y, z, 0, twig, twig, k);
+    for (const [q, w] of [[0.97, s], [0.74, s * 0.8]]) { const u = (1 - h) * 0.9 + 0.2, l = Math.hypot(1, u), b = a + (q < 0.9 ? 1.9 : -0.6); L.card([x * q, y * q, z * q], [Math.cos(b) / l, u / l, Math.sin(b) / l], w, (h + q) * 6.28, FOL.LEAF, heart, tint, 0.8); }
   });
   return L.geometry();
 }

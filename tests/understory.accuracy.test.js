@@ -134,3 +134,18 @@ test('a bush on a slope lies on it above and below: its skirt leans with the gro
       if (g) { const sc = new THREE.Vector3().setFromMatrixScale(m), down = new THREE.Vector3(-0.5, 0, 0), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up), p = down.applyQuaternion(q).multiplyScalar(sc.x), o = new THREE.Vector3().setFromMatrixPosition(m); const gap = o.y + p.y - (900 + (o.x + p.x) * g); assert.ok(gap < 0.16, `${g}: ${gap.toFixed(2)} m`); assert.ok(gap < g * 0.5 * sc.x * 0.55, "less than half of what an upright one had"); } } }
   const a = plantUnder({ ...world({ canopy: () => 0.45 }), tilt: () => ({ x: 0.1, z: 0.2 }) }, 0, 0, 2.1); assert.equal(a.tilts[1].length, a.shrubs.length / 3); assert.equal(a.tilts[0].length, a.ferns.length / 3);
 });
+
+test('a shrub\'s outline is no ball\'s: shoots stand out of it each way, no two bushes lean alike, and none leaves the ground it was given', async () => {
+  const { SHRUB_SHOOTS, SHRUB_TIERS, FOL } = await import('../src/foliage.js'), { LOOSE, FLOWER } = await import('../src/understory.js');
+  const body = () => SHRUB_TIERS.reduce((m, [, , r]) => Math.max(m, r), 0), way = SHRUB_SHOOTS.map(([a]) => a).sort((a, b) => a - b); way.forEach((a, i) => { const gap = (i ? a - way[i - 1] : a + Math.PI * 2 - way[way.length - 1]); assert.ok(gap > 0.6 && gap < 1.9, `${gap}`); });
+  const far = SHRUB_SHOOTS.map(([, r]) => r), high = SHRUB_SHOOTS.map(([, , y]) => y); assert.ok(Math.max(...far) > body() * 1.3); assert.ok(Math.max(...far) - Math.min(...far) > 0.3 && Math.max(...high) - Math.min(...high) > 0.3);
+  // the lean, as the shader does it: the foot stays where it is, and nothing grows by more than a third
+  const lean = ([x, y, z], ph) => { const c = Math.cos(ph * 5.3), s = Math.sin(ph * 5.3), side = x * c + z * s; return [x + c * side * LOOSE[0], y * (1 + LOOSE[1] * Math.max(-1, Math.min(1, side * 2))), z + s * side * LOOSE[0]]; };
+  assert.deepEqual(lean([0, 0, 0], 3).map(Math.abs), [0, 0, 0]); const P = shrubGeometry().attributes.position.array, tops = [];
+  for (let ph = 0; ph < 12; ph += 0.37) { let top = 0; for (let i = 0; i < P.length; i += 3) { const q = lean([P[i], P[i + 1], P[i + 2]], ph); assert.ok(Math.hypot(...q) <= Math.hypot(P[i], P[i + 1], P[i + 2]) * 1.34 + 1e-9); top = Math.max(top, q[1]); } tops.push(top); }
+  assert.ok(Math.max(...tops) - Math.min(...tops) > 0.08, 'some are taller');
+  // its flowers: about 2 cm across on the sprays they sit on, and from afar as much colour as they have near by
+  const cell = SHRUB_TIERS[0][4] / ((FOL.LEAF[2] - FOL.LEAF[0]) * FLOWER.PER); assert.ok(cell * FLOWER.R * 2 > 0.012 && cell * FLOWER.R * 2 < 0.035, `${cell * FLOWER.R * 2} m`);
+  let on = 0, n = 0; for (let b = 0.05; b < 1; b += 0.1) for (let x = -0.5; x < 0.5; x += 0.02) for (let y = -0.5; y < 0.5; y += 0.02) { n++; if (Math.hypot(x, y) < FLOWER.R * (0.82 + 0.18 * Math.cos(5 * Math.atan2(y, x) + b * 6.28)) * (0.75 + 0.4 * b)) on++; }
+  assert.ok(Math.abs(on / n - FLOWER.COVER) < 0.04, `${on / n} near by, ${FLOWER.COVER} from afar`);
+});
