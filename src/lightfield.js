@@ -11,6 +11,7 @@ import { OPENINGS } from './reveal.js';
 import { shopLift, shopRuns } from './shops.js';
 import { LIT, windowNumber } from './house-trim.js';
 import { FIRE, fireLight } from './campfire.js';
+import { LAVA, lavaLight } from './ash.js';
 
 export const GLOW = {
   N: 512, CELL: TSH.CELL, LAYER: 2,   // texels a side (256 m); the third layer of the trees' two textures
@@ -160,11 +161,12 @@ export class EveningLight {
     for (const b of world.buildings.list) { if ((++k & 511) === 0) yield; if (!b.ring || !b.style || !inside(b.ring[0][0], b.ring[0][1], 60)) continue; const h = { b, ring: b.ring, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity }; for (const [a, c] of b.ring) { h.x0 = Math.min(h.x0, a); h.x1 = Math.max(h.x1, a); h.z0 = Math.min(h.z0, c); h.z1 = Math.max(h.z1, c); } near.push(h); }
     if (world.street) for (const p of world.street.plans.values()) if (p) { if ((++k & 511) === 0) yield; for (const l of p.lamps) if (l.y != null && inside(l.x, l.z, R)) lamps.push(l); }
     if (world.liftLines && world.liftLines.lamps) for (const l of world.liftLines.lamps()) if (inside(l.x, l.z, R)) lamps.push({ ...l, dx: 0, dz: 0, k: GLOW.STATION });   // (under a lift station's hood)
-    const fires = burn.filter((f) => inside(f.x, f.z, FIRE.LIGHT)); if (!near.length && !lamps.length && !fires.length) { this.field = Object.assign(new LightField(1, cell, x0, z0), done); this.grid = null; return; }
+    const fires = burn.filter((f) => inside(f.x, f.z, FIRE.LIGHT)); const hot = world.lava && inside(world.lava.x, world.lava.z, world.lava.r + LAVA.FAR) ? world.lava : null; if (!near.length && !lamps.length && !fires.length && !hot) { this.field = Object.assign(new LightField(1, cell, x0, z0), done); this.grid = null; return; }
     const G = new GroundGrid(GRID, C, x0, z0); let sum = 0, m = 0; for (let j = 0; j < GRID; j++) { for (let i = 0; i < GRID; i++) { const v = world.ground(x0 + i * C, z0 + j * C); if (v != null) { G.h[j * GRID + i] = v; sum += v; m++; } } yield; }
     const base = m ? Math.round(sum / m) : 0; for (let q = 0; q < G.h.length; q++) if (!(G.h[q] === G.h[q])) G.h[q] = base; yield;
     const F = new LightField(n, cell, x0, z0); yield;
     for (const l of lamps) { F.lamp(l, near); yield; }
+    if (hot) { F.add(hot.x, hot.z, hot.r + LAVA.FAR, near, (px, pz) => lavaLight(hot, px, pz)); yield; }
     for (const q of fires) { F.add(q.x, q.z, FIRE.LIGHT, near, (px, pz) => { const r2 = (px - q.x) ** 2 + (pz - q.z) ** 2; return r2 < FIRE.LIGHT ** 2 ? fireLight(r2) : null; }); yield; }
     for (const { b } of near) {
       const at = `${b.base},${b.top}`; if (b.glowsAt !== at) { b.glows = windowsOf(b); b.glowsAt = at; yield; }

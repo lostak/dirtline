@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeCtx, installGlobals } from './fakeaudio.js';
 installGlobals();
-const { BROOK, CRICKETS, brookAt, brookGain, brookPan, cricketGain, cricketLoop } = await import('../src/ambience.js');
+const { lavaGain, BROOK, CRICKETS, brookAt, brookGain, brookPan, cricketGain, cricketLoop } = await import('../src/ambience.js');
 const { Sound, LEASE } = await import('../src/sound.js'), { Creeks, CREEK } = await import('../src/creek.js');
 
 const line = (g, w = 3) => Array.from({ length: 120 }, (_, i) => ({ x: (i - 60) * CREEK.STEP, z: 0, w, g }));
@@ -46,4 +46,10 @@ test('played: nothing is built until there is a creek or a night; both stop by t
   frames(60, null, 0); assert.ok(low.at(c.currentTime) < 1e-3 && s.chirps.gain.at(c.currentTime) < 1e-3, 'gone when you have ridden on, or the sun is up');
   frames(60, { loud: 0.8, rush: 0, pan: 0 }, 0); assert.ok(high.at(c.currentTime) < 0.3 * low.at(c.currentTime), 'calm water only murmurs');
   s.sleep(); assert.ok(low.at(c.currentTime + 1) < 1e-3); s.shut(); s.brook({ loud: 1, rush: 1, pan: 0 }); s.crickets(1);
+});
+
+test('a lake of lava: a rumble from its own side, built when you come near, gone when you leave or the frames stop', () => {
+  globalThis.document.hidden = false; const s = new Sound(); s.wake(true); const c = FakeCtx.last, before = c.sources.length, go = (n, b) => { for (let i = 0; i < n; i++) { c.currentTime += 1 / 60; s.lava(b && { ...b }); } };
+  go(30, null); assert.ok(!s.magma && c.sources.length === before); go(90, { loud: 1, pan: -0.8 }); const { deep, gulp, out } = s.magma, now = c.currentTime; assert.equal(c.sources.length, before + 2);
+  assert.ok(Math.abs(deep.g.gain.at(now) - lavaGain(1)) < 0.02); assert.ok(gulp.g.gain.at(now) > 0); assert.ok(out.pan.at(now) < -0.4); assert.ok(deep.g.gain.at(now + LEASE + 1) < 1e-3); go(90, null); assert.ok(deep.g.gain.at(c.currentTime) < 1e-3); go(30, { loud: 1, pan: 0 }); s.sleep(); assert.ok(deep.g.gain.at(c.currentTime + 1) < 1e-3); s.shut(); s.lava({ loud: 1, pan: 0 });
 });

@@ -1,0 +1,42 @@
+// "Take turns" in the real game (offline, Whistler on the synthetic mountainside), on a computer and a phone held up and sideways: picked in the Trails panel,
+// names typed, three riders a round and two rounds. Each rides in a jersey of their own with the leader's line to chase; a fresh start once a turn, a second one
+// costs the turn; the card shows the right table; in the end the rider and the records are yours again and nothing of it was kept or sent.
+// SHOT=<folder> saves pictures, VIEWS=portrait only those. Run: npm run test:browser
+import assert from 'node:assert/strict';
+import { chromium, serve, boot, WHISTLER } from './harness.mjs';
+
+const { srv, origin } = await serve(), SHOT = process.env.SHOT, browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] }), errors = [];
+async function game(view) {
+  const { page, ctx } = await boot(browser, origin, view, WHISTLER, errors, { renderEvery: SHOT ? 1 : 6 }), shot = (n) => SHOT && page.screenshot({ path: `${SHOT}/turns-${view}-${n}.png` }), sent = []; page.on('request', (q) => { if (q.method() === 'POST') sent.push(q.url()); });
+  const press = async (sel) => { await page.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center' }), sel); assert.deepEqual(await page.evaluate((s) => window.__probe(s), sel), [], `${view}: ${sel}`); await (view === 'desktop' ? page.click(sel) : page.tap(sel)); }, card = () => page.evaluate(() => ({ up: window.__shown(document.getElementById('turnsp')), head: document.getElementById('turnHead').textContent, text: document.getElementById('turnBody').innerText, rows: [...document.querySelectorAll('#turnBody .lb li')].map((l) => [l.querySelector('.who').textContent, l.querySelector('.t').textContent, l.classList.contains('me')]), cut: [...document.querySelectorAll('#turnBody *')].filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth && getComputedStyle(e).display !== 'inline').map((e) => e.textContent.slice(0, 30)) }));
+  await page.evaluate(() => document.getElementById('bTrails').click()); await page.waitForFunction(() => window.__shown(document.getElementById('raceMode')) && document.querySelector('#trailList .trow[data-r]'), null, { timeout: 20000 });
+  await press('#raceMode [data-v="4"]'); assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#raceMode button')].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent)), [], `${view}: a way to ride is cut off`); await shot('pick');
+  const keys = () => page.evaluate(() => [Object.keys(localStorage).filter((k) => k.startsWith('dirtline:best:')).length, JSON.stringify(window.__dirtline.progress.medals || {}), window.__dirtline.settings.jersey]), before = await keys();
+  await page.evaluate(() => { const L = window.__dirtline.ride.listed, r = [...document.querySelectorAll('#trailList .trow[data-r]')].find((e) => { const t = L[e.dataset.r]; return t.kind === 'mtb' && t.len > 500 && t.len < 3000; }); r.click(); });
+  await page.waitForFunction(() => window.__shown(document.getElementById('turnsp')), null, { timeout: 20000 }); await press('#turnBody [data-a="more"]'); const names = ['Maximilianedorf', 'Bo', 'Cy']; for (const [i, n] of names.entries()) await page.fill(`#turnBody .tnm:nth-of-type(${i + 1}) input`, n); await press('#turnBody [data-v="2"]');
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#turnBody input')].map((i) => i.value)), ['Maximilianedor', 'Bo', 'Cy'], 'what was typed stays'); await shot('names'); await press('#turnBody [data-a="start"]');
+  let c = await card(); assert.equal(c.head, 'Round 1 of 2'); assert.ok(c.text.includes("Maximilianedor, you're up")); assert.deepEqual(c.cut, []);
+  // one turn in the time it is given (s); again: how often R is pressed on the way
+  const turn = async (secs, again = 0) => {
+    await press('#turnBody [data-a="go"]');
+    for (let k = 0; k <= again; k++) {
+      await page.waitForFunction(() => { const r = window.__dirtline.ride.run; return r && r.turn && (r.state === 'ready' || r.state === 'gate'); }, null, { timeout: 40000 }); if (k === 0) { await shot(`gate-${secs}`); assert.deepEqual(await page.evaluate(() => { const b = document.getElementById('runBox').getBoundingClientRect(), s = document.getElementById('speedo').getBoundingClientRect(), q = [...document.querySelectorAll('#runInfo > *')].map((e) => e.getBoundingClientRect()); return [q.length, q.every((r) => r.left >= b.left && r.right <= b.right && r.width > 0), b.right < s.left || s.right < b.left || b.bottom < s.top || s.bottom < b.top]; }), [2, true, true], `${view}: whose turn it is, on the screen and clear of the speed`); } await page.evaluate(() => window.__through()); await page.waitForFunction(() => window.__dirtline.ride.run.state === 'running', null, { timeout: 30000 });
+      if (k < again) { await page.evaluate(() => window.__dirtline.restartRun()); if (k === 1) return null; }
+    }
+    return page.evaluate((secs) => new Promise((ok) => {
+      const d = window.__dirtline, run = d.ride.run, P = run.route.pts, b = d.bike, had = { rival: run.rival && run.rival.name, time: run.rival && run.rival.time, best: run.best, info: document.getElementById('runInfo').textContent, goals: !!run.chase, who: run.turn.name }; let i = 0;
+      const tick = () => { i = Math.min(P.length - 1, i + Math.ceil(P.length / 30)); const a = P[i], q = P[Math.max(0, i - 1)]; b.p.x = a.x; b.p.z = a.z; b.p.y = d.world.height(a.x, a.z); b.v.x = b.v.y = b.v.z = 0; b.grounded = true; b.yaw = Math.atan2(-(a.x - q.x), -(a.z - q.z)); if (i >= P.length - 1) run.t = secs; if (run.state !== 'running') ok({ ...had, state: run.state, t: run.t }); else requestAnimationFrame(tick); }; tick();
+    }), secs);
+  };
+  const up = async () => { await page.waitForFunction(() => window.__shown(document.getElementById('turnsp')), null, { timeout: 20000 }); return card(); };
+  let t = await turn(70); assert.equal(t.state, 'finished' && 'done'); assert.equal(t.rival, null); assert.equal(t.best, 0); assert.ok(t.info.startsWith('MAXIMILIANEDOR')); assert.ok(!t.goals, 'no goals of yours in it'); c = await up(); assert.match(c.text, /Maximilianedor: 1:10\.\d\d\. That is the time to beat\./); assert.ok(c.text.includes("Bo, you're up")); assert.deepEqual(c.cut, [], view); await shot('next');
+  t = await turn(65); assert.equal(t.rival, 'Maximilianedor'); assert.ok(Math.abs(t.time - 70) < 0.5); c = await up(); assert.match(c.text, /faster than Maximilianedor, and into the lead!/); assert.deepEqual(c.rows.map((r) => r[0]), ['Bo', 'Maximilianedor', 'Cy']); assert.equal(c.rows[2][1], 'to come'); assert.ok(c.rows[2][2]);
+  t = await turn(0, 2); c = await up(); assert.ok(c.text.includes('No time for Cy this round.'), c.text); assert.equal(c.head, 'Round 2 of 2'); assert.ok(c.text.includes("Cy, you're up"), 'the slowest first');
+  // the card put away and the trail picked again: the same game goes on
+  await page.evaluate(() => document.querySelector('#turnsp [data-close]').click()); assert.ok(!(await card()).up); await page.evaluate(() => { const d = window.__dirtline; d.rideTrail(d.ride.again); }); c = await up(); assert.ok(c.text.includes("Cy, you're up"));
+  await turn(68); c = await up(); assert.ok(c.text.includes("Maximilianedor, you're up")); await press('#turnBody [data-a="skip"]'); c = await card(); assert.ok(c.text.includes("Bo, you're up")); await turn(64); c = await up(); assert.equal(c.head, 'Final result'); assert.ok(c.text.toLowerCase().includes('bo wins')); assert.deepEqual(c.rows.map((r) => r[0]), ['Bo', 'Cy', 'Maximilianedor']); assert.ok(c.rows[0][1].startsWith('1:04')); assert.deepEqual(c.cut, []); await shot('over');
+  for (const a of ['same', 'who', 'end']) assert.deepEqual(await page.evaluate((s) => window.__probe(s), `#turnBody [data-a="${a}"]`), [], `${view}: ${a}`); await press('#turnBody [data-a="end"]');
+  assert.ok(!(await card()).up); assert.deepEqual(await keys(), before, 'your bests, medals and jersey are as they were'); assert.deepEqual(sent.filter((u) => /submit|rpc|runs/.test(u)), [], 'nothing was sent to a leaderboard');
+  await ctx.close(); console.log(`${view}: six turns, Bo wins`);
+}
+await Promise.all((process.env.VIEWS ? process.env.VIEWS.split(',') : ['desktop', 'portrait', 'landscape']).map(game)); assert.deepEqual(errors, []); await browser.close(); srv.close(); console.log('turns ok');

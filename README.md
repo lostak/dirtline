@@ -14,6 +14,8 @@ Four made-up islands beside the real mountains: Airtime Island (jump lines), Cin
 natural halfpipe) and Corkscrew Peak (berms). They are worked out in the page (`src/funmaps.js`), so they need no map server.
 The portal build starts new players on Airtime Island.
 
+Cinder Cone is volcanic (`src/ash.js`, `src/lava.js`): wherever its picture from above shows no green, the ground is black ash and red cinder with clinkers on it, and next to nothing grows there. A lake of lava lies in the crater, *Devil's Bowl* runs down the inside to it, steam stands round it, and after dark its glow lights the crater's walls. Ride in and you are back on its shore.
+
 ## Riding
 
 | | Keyboard | Touch |
@@ -291,6 +293,11 @@ frame, every network call has a timeout, and the ride starts as soon as the grou
 ### Races
 
 Any bike trail of 200 m or more can be raced: **Race** in the Trails panel (or on a result card) puts five riders on the grid in front of you, and the timer shows your place and the gaps as you go. `src/field.js` works out each rider's whole run before the gate drops, from the same pace model as the medal times and a seed: two of them a little quicker than your best on that trail and three slower, or spread round the medals where you have no time yet, and none faster than the trail can be ridden. Everything they do on the way (room to the side, tucking in behind, flying the jumps) is for the eye only and never changes their time. In a **group run** the call carries the seed, so everybody races the same riders, metre for metre, without a message sent about them (off in Settings: Racers in your group runs). A replay of a race shows them too. Only the nearest are drawn in full (two on Low); the others use the light shape of the people by the trail.
+
+**Take turns** (beside *Enduro* in the Trails panel) is for two to six people with one device between them. Type the names, pick one to three rounds, and pass it round: everybody rides the
+same trail in a jersey of their own, the leader's line rides along as the one to beat, and from the second round on the slowest goes first and the leader last. One fresh start a turn;
+the best time wins. None of it goes into your own bests, medals or the leaderboards (`src/turns.js`, `src/turnsui.js`, checked in `tests/turns.accuracy.test.js` and
+`tests/browser/turns.smoke.mjs`).
 
 **Real riders** are in both: the game asks the trail's leaderboard for the fastest run and those nearest to your own time, and up to four of them in a race, ten in a mass start, ride again just as they did, on their own line (`lineOn`, `Replan` in `src/field.js`), in their own colours and over the line in their own time. Made-up riders fill the rest. In a group run whoever calls it names them in the call (`cleanField` in `src/crew.js`), never one who rides along; every game fetches their lines while the gate counts down, and one whose line comes too late is down in the same time on a made-up line, so the result is the same on every screen. Offline, or with *Riders and times* off, all are made up.
 

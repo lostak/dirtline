@@ -45,7 +45,7 @@ test('the shaders read the same numbers as the twin, in the ground and on the tr
   assert.ok(SLAB_PARS.includes(`p * ${SLAB.PER_M[0].toFixed(3)}`) && SLAB_PARS.includes(`p * ${SLAB.PER_M[1].toFixed(3)}`) && SLAB_PARS.includes(SLAB.MIX.toFixed(3)));
   setSlabs(spot('moab')); assert.ok(SLAB_U.value[0] < 1 && SLAB_U.value[1] === 0 && SLAB_U.value[2] === 1); assert.ok(SLAB_HUE.value[0] > SLAB_HUE.value[2] * 1.5, 'orange'); setSlabs(spot('squamish')); assert.equal(SLAB_U.value[1], 1); assert.equal(SLAB_U.value[2], 0);
   setSlabs(null); assert.ok(SLAB_U.value[0] > 1, 'off: one test of a uniform is all it costs');
-  const src = readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'); assert.ok(src.includes('${LITTER_MAP}${SLAB_MAP}') && src.includes('${SLAB_TRAIL') && src.split('sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE;').length === 4 && src.includes('sh.uniforms.rockMap'), 'ground, trail and jumps');
+  const src = readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'); assert.ok(src.includes('${LITTER_MAP}${ASH_MAP}${SLAB_MAP}') && src.includes('${SLAB_TRAIL') && src.split('sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE;').length === 4 && src.includes('sh.uniforms.rockMap'), 'ground, trail and jumps');
   assert.ok(!/sin\(dot\([^)]*\)\) \* 43758/.test(SLAB_PARS + SLAB_MAP + SLAB_TRAIL), 'no sine hash');
 });
 

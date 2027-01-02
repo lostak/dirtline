@@ -71,16 +71,17 @@ test('every trail is named, rated, downhill all the way, and has its jumps', () 
     const lift = w.lifts[0].pts, top = lift.at(-1); assert.ok(funHeight(m, top.x, top.z) - funHeight(m, lift[0].x, lift[0].z) > 180, 'the lift goes up');
     const starts = Math.min(...w.trails.map((t) => Math.hypot(t.pts[0].x - top.x, t.pts[0].z - top.z))); assert.ok(starts < 450, `from the lift's top it is ${starts} m to a trail`);
     for (const t of w.trails) {
-      names.add(t.name); assert.equal(t.kind, 'mtb'); assert.ok(t.gravity && t.oneway && t.diff >= 0 && t.diff <= 3); assert.ok(t.len > 1200 && t.len < 4200, `${t.name} ${t.len}`);
-      const h = (q) => w.ground(q.x, q.z), a = h(t.pts[0]), b = h(t.pts.at(-1)), r = list.find((x) => x.name === t.name); assert.ok(a - b > 170, `${t.name} drops ${a - b}`); assert.equal(r.pts[0].x, t.pts[0].x, 'ridden the way it was drawn'); assert.ok(b > 3, 'ends on dry land');
+      const [long, drop, some] = t.name === "Devil's Bowl" ? [450, 60, 6] : [1200, 170, 15];   // (down the inside of a crater there is only so much room)
+      names.add(t.name); assert.equal(t.kind, 'mtb'); assert.ok(t.gravity && t.oneway && t.diff >= 0 && t.diff <= 3); assert.ok(t.len > long && t.len < 4200, `${t.name} ${t.len}`);
+      const h = (q) => w.ground(q.x, q.z), a = h(t.pts[0]), b = h(t.pts.at(-1)), r = list.find((x) => x.name === t.name); assert.ok(a - b > drop, `${t.name} drops ${a - b}`); assert.equal(r.pts[0].x, t.pts[0].x, 'ridden the way it was drawn'); assert.ok(b > 3, 'ends on dry land');
       // no climbs to speak of: 60 m on you are always lower
       for (let i = 0; i + 20 < t.pts.length; i++) assert.ok(h(t.pts[i + 20]) < h(t.pts[i]) + 0.5, `${t.name} climbs at point ${i}`);
-      const f = w.list.filter((x) => x.trail === t.id), tables = f.filter((x) => x.kind === 'table'); assert.ok(f.length >= 15, `${t.name}: ${f.length} features`);
+      const f = w.list.filter((x) => x.trail === t.id), tables = f.filter((x) => x.kind === 'table'); assert.ok(f.length >= some, `${t.name}: ${f.length} features`);
       const [h0, h1, , , rolls] = t.build; for (const x of tables) assert.ok(x.h >= h0 * 0.9 && x.h <= h1 * 1.1, `${t.name} jump ${x.h}`); assert.equal(tables.length === 0, rolls === 1);
       if (tables.length > 8) { const avg = (l) => l.reduce((s, x) => s + x.h, 0) / l.length; assert.ok(avg(tables.slice(-4)) > avg(tables.slice(0, 4)) * 1.2, `${t.name}: the jumps get bigger`); }
     }
   }
-  assert.equal(names.size, 13); assert.ok(worlds.get('fun-corkscrew').list.filter((f) => f.kind === 'berm').length > 25, 'berms on the berm mountain');
+  assert.equal(names.size, 14); assert.ok(worlds.get('fun-corkscrew').list.filter((f) => f.kind === 'berm').length > 25, 'berms on the berm mountain');
 });
 
 for (const m of FUN) test(`${m.name}: a careful rider and a quick one get down every trail`, () => {

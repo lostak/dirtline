@@ -189,6 +189,7 @@
 <link rel="modulepreload" href="src/hay-at.js">
 <link rel="modulepreload" href="src/grove-at.js">
 <link rel="modulepreload" href="src/steam-at.js">
+<link rel="modulepreload" href="src/ash.js">
 <link rel="modulepreload" href="src/farslope.js">
 <link rel="modulepreload" href="src/ribs-paint.js">
 <link rel="modulepreload" href="src/foliage-paint.js">
@@ -601,13 +602,17 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 .panel h2{font-size:30px;text-transform:uppercase}
 /* the new picture is being made ready beside the ride (src/main.js changePicture) */
 #settings header{position:relative}#settings.making header::after{content:'';position:absolute;left:16px;right:16px;bottom:0;height:3px;border-radius:2px;background:linear-gradient(90deg,transparent,var(--acc),transparent) 0 0/40% 100% no-repeat;animation:making 1.1s linear infinite}@keyframes making{from{background-position:-70% 0}to{background-position:170% 0}}
+@media (min-width:761px) and (min-height:560px){#turnsp{bottom:auto;max-height:calc(100% - 80px - var(--sat) - var(--sab))}}#runBox.turning #runInfo:not(#_){display:flex;flex-wrap:wrap;justify-content:center;gap:0 8px;white-space:nowrap}#turnBody{scroll-padding-bottom:72px;padding:0 16px 16px}#turnBody h3{font:800 34px "Barlow Condensed","Arial Narrow",sans-serif;line-height:1.05;margin:10px 0 6px;overflow-wrap:anywhere}#turnBody p{margin:0 0 10px;line-height:1.45}#turnBody .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}#turnBody .set{padding:10px 0}#turnBody .row.last{position:sticky;bottom:-16px;margin:12px -16px -16px;padding:10px 16px 14px;background:#181e1a;z-index:1}
+.jer{display:inline-block;flex:none;width:16px;height:16px;border-radius:50%;border:1.5px solid rgba(255,255,255,.55)}#turnBody h3 .jer{width:22px;height:22px;margin-right:10px;vertical-align:-1px}
+.tnm{display:flex;align-items:center;gap:10px;margin-bottom:8px}.tnm input{flex:1;min-width:0;height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);font:600 16px Inter,sans-serif}
+#turnBody .lb{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:4px}#turnBody .lb li{display:flex;align-items:center;gap:10px;padding:0 10px;border-radius:10px;background:rgba(255,255,255,.05);height:40px}#turnBody .lb li.me{background:rgba(255,122,47,.16)}#turnBody .lb .n{width:18px;color:var(--dim);font-weight:700}#turnBody .lb .who{flex:1;white-space:nowrap}#turnBody .lb .t{font:700 17px "Barlow Condensed","Arial Narrow",sans-serif}
 .panel .body{flex:1;overflow:auto;padding:0 10px 14px}
 .tfilter{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 12px 8px}
 .tfilter input{flex:1 1 150px;min-width:0;height:36px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);padding:0 10px;font:inherit;user-select:text;-webkit-user-select:text}
 .tfilter .seg button{padding:0 9px;font-size:12.5px}
-.rmode{display:grid;grid-template-columns:repeat(4,auto);gap:6px;padding:0 12px 6px}#raceSay{margin:0;padding:0 14px 8px;font-size:12.5px}
+.rmode{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;padding:0 12px 6px}#raceSay{margin:0;padding:0 14px 8px;font-size:12.5px}
 .rmode button{height:38px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--dim);font:600 13px Inter,sans-serif}
-.rmode button.on{border-color:#ffd35c;color:#ffd35c;background:rgba(255,211,92,.12)}
+.rmode button{grid-column:span 2}.rmode button:nth-child(n+4){grid-column:span 3}.rmode button.on{border-color:#ffd35c;color:#ffd35c;background:rgba(255,211,92,.12)}
 .tprog{display:flex;align-items:center;gap:10px;padding:0 12px 8px;font-size:12.5px;color:var(--dim)}
 .tprog .tpbar{flex:0 0 90px;height:6px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
 .tprog .tpbar i{display:block;height:100%;background:#9be38c;border-radius:3px}
@@ -1269,11 +1274,16 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
 <aside id="trails" class="panel glass hide">
   <header><h2>Trails &amp; lifts</h2><button class="btn sm" id="trailDraw">Draw a trail</button><button class="icon-btn" data-close aria-label="Close">✕</button></header>
   <div class="tabs" id="trailTabs"><button class="on" data-k="mtb">Bike trails</button><button data-k="run">Ski runs</button><button data-k="path">Paths</button><button data-k="lift">Lifts</button><button data-k="real" id="realTab" class="hide">Your ride</button></div>
-  <div class="rmode" id="raceMode" role="group" aria-label="How to ride a trail"><button data-v="0">Time trial</button><button data-v="1">Race</button><button data-v="3">Mass start</button><button data-v="2">Enduro</button></div>
+  <div class="rmode" id="raceMode" role="group" aria-label="How to ride a trail"><button data-v="0">Time trial</button><button data-v="1">Race</button><button data-v="3">Mass start</button><button data-v="2">Enduro</button><button data-v="4">Take turns</button></div>
   <p id="raceSay" class="muted"></p>
   <div class="tfilter"><input id="trailQ" placeholder="Filter by name" autocomplete="off" spellcheck="false" enterkeyhint="search"><div class="seg" id="trailSort"><button data-v="near" class="on">Near</button><button data-v="drop">Drop</button><button data-v="diff">Easy first</button><button data-v="new" title="Trails you have not ridden yet, nearest first">To ride</button></div></div>
   <div id="trailProg" class="tprog hide"></div>
   <div class="body" id="trailList"></div>
+</aside>
+
+<aside id="turnsp" class="panel glass hide" aria-labelledby="turnHead">
+  <header><h2 id="turnHead">Take turns</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
+  <div class="body" id="turnBody"></div>
 </aside>
 
 <aside id="crew" class="panel glass hide">

@@ -29,6 +29,7 @@ import { bikeOf, rollOf, gripOf } from './bikes.js';
 import { BUMPS, wave } from './brakebumps.js';
 import { springs, treadOn } from './setup.js';
 import { MOTOR, stepMotor } from './emotor.js';
+import { inLava, ashore } from './ash.js';
 import { newStyle, airLeft, airStyle, landStyle, groundStyle, styled, STYLE_KEYS } from './style.js';
 
 export const G = 9.81;
@@ -166,6 +167,8 @@ export function step(world, b, inp, dt) {
   if (!b.crashed && world.treeHit) { const hit = world.treeHit(b.p.x, b.p.y, b.p.z); if (hit) crash(b, ev, hit === 'wall' ? 'Hit a wall' : hit === 'car' ? 'Hit a parked car' : hit === 'pole' ? 'Hit a pole' : hit === 'moving car' ? 'Hit a car' : hit === true ? 'Hit a tree' : `Hit ${hit}`, 0.4); }
   const wall = rideWall(b, b.grounded ? b.boards : null, dt); if (wall) ev.push(wall);
   string(b, ev, dt);
+  // into the lava (src/ash.js): you are back on its shore
+  if (world.lava && !b.crashed && inLava(world.lava, b.p.x, b.p.y, b.p.z)) { crash(b, ev, 'The lava got you', 3); const s = ashore(world.lava, b.p.x, b.p.z, (x, z) => world.height(x, z)); b.safe = [{ ...s, y: world.height(s.x, s.z) }]; }
   // remember safe spots to respawn at
   b.safeT += dt;
   if (b.grounded && !b.crashed && b.safeT > 0.5 && b.speed > 1) {

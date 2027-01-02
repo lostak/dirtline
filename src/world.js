@@ -52,7 +52,7 @@ import { ROAD, Roads, roadsFromTile, ROAD_U, yellowLines, growTar } from './road
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
 import { loadPeaks, PEAKS } from './peaks.js';
-import { funAt } from './funmaps.js';
+import { funAt, funVents } from './funmaps.js';
 import { photoGlsl, photoAlbedo, srgbToLinear } from './phototrue.js';
 import { RIBS_MAP } from './farslope.js';
 import { SLENDER, sidesOf, slender } from './slender.js';
@@ -87,6 +87,7 @@ import { golfAt } from './golf-at.js';
 import { hayAt } from './hay-at.js';
 import { grovesAt, OLIVE } from './grove-at.js';
 import { steamAt } from './steam-at.js';
+import { ASH_U, LAVA_U, ASH_PARS, ASH_ON, ASH_OFF, ASH_MAP, LAVA_LIGHT, ashShare, barren } from './ash.js';
 import { TrailIndex, FeatureIndex, TREAD, featureHeight, featureProfile, belowLip, BANKED, DIFF, UNRATED, alongAt, pointAt } from './trails.js';
 import { painted } from './pen.js';
 
@@ -181,12 +182,12 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.swardMap = { value: swardTexture() }; sh.uniforms.ribsMap = { value: ribsTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
-    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.moorK = MOOR_U; sh.uniforms.brushK = BRUSH_U; sh.uniforms.uEver = EVER_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; SLAB_FACE.value ||= rockTexture(); sh.uniforms.rockMap = SLAB_FACE; sh.uniforms.floorMap = { value: floorTexture() }; sh.uniforms.floorK = FLOOR_U; sh.uniforms.mossK = DAMP_U; sh.uniforms.turfy = TURF_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
+    sh.uniforms.ashK = ASH_U; sh.uniforms.lavaP = LAVA_U; sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.moorK = MOOR_U; sh.uniforms.brushK = BRUSH_U; sh.uniforms.uEver = EVER_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; SLAB_FACE.value ||= rockTexture(); sh.uniforms.rockMap = SLAB_FACE; sh.uniforms.floorMap = { value: floorTexture() }; sh.uniforms.floorK = FLOOR_U; sh.uniforms.mossK = DAMP_U; sh.uniforms.turfy = TURF_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
     if (clip) { Object.assign(sh.uniforms, clip); sh.vertexShader = clipShader(sh.vertexShader); }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
       .replace('#include <project_vertex>', '#include <project_vertex>' + SINK_GLSL);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap, ribsMap, rockMap, floorMap;\nuniform vec4 hole; uniform float uEver;\n' + (sea ? 'uniform vec3 uHorizon, uZenith;\n' + SEA_GLSL : '') + photoGlsl() + WET_PARS + PUDDLE_PARS + SLAB_PARS + SLICK_PARS + '\nfloat tPud = 0.0;\n' + COVER_PARS + CLIFF_PARS)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap, ribsMap, rockMap, floorMap;\nuniform vec4 hole; uniform float uEver; ' + ASH_PARS + '\n' + (sea ? 'uniform vec3 uHorizon, uZenith;\n' + SEA_GLSL : '') + photoGlsl() + WET_PARS + PUDDLE_PARS + SLAB_PARS + SLICK_PARS + '\nfloat tPud = 0.0;\n' + COVER_PARS + CLIFF_PARS)
       // only the land with a hole in it may contain a discard: without one the GPU tests depth before shading, so
       // riding ground behind a tree costs nothing
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + (hole ? '\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;' : ''))
@@ -211,16 +212,19 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
         if (wn.y < 0.72 && camD < 700.0) dn = TRI(0.23); else { dfade = 1.0 - smoothstep(30.0, 110.0, camD); if (dfade > 0.0) dn = texture2D(detailMap, vWorldP.xz * 0.23).r; }
         #endif
         diffuseColor.rgb *= mix(1.0, 0.7 + dn * 0.6, dfade) ;
+        ${ASH_ON}
         ${LITTER_K}
+        ${ASH_OFF}
         ${GRAIN_MAP}
         ${BRUSH_FAR}
         ${COVER_MAP}
         ${HILL_MAP}
         ${RIBS_MAP}
-        ${LITTER_MAP}${SLAB_MAP}
+        ${LITTER_MAP}${ASH_MAP}${SLAB_MAP}
         ${CLIFF_MAP}${LEDGE_MAP}
         // everything above works on the photo's own colours; turn them into the albedo that renders as the photo
         diffuseColor.rgb = photoTrue(diffuseColor.rgb);
+        ${LAVA_LIGHT}
         float snowOn = 0.0;   // how much of the ground here is snow
         // rain: wet soil and rock are darker (the albedo), and flat ground takes a water film's sheen (below)
         diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
@@ -232,7 +236,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
       .replace('#include <opaque_fragment>', WET_SKY + SLAB_POOL + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
       .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground42' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground43' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 
@@ -590,6 +594,7 @@ export class World {
   constructor(scene, frame, loader, { quality = QUALITY.medium, imagery = 'esri', season = 'summer', maxAniso = 8, baked = null } = {}) {
     paintBy(loader); foliageTexture();     // (first of all: the tile worker has nothing else to do yet)
     this.scene = scene; this.frame = frame; this.loader = loader; this.q = quality; this.fun = frame ? funAt(frame.lat0, frame.lon0) : null;   // a made-up place (src/funmaps.js): nothing about it is downloaded
+    ASH_U.value = (this.fun && this.fun.ash) || 0; LAVA_U.value[3] = 0; this.lava = (this.fun && this.fun.lava) || null; if (this.lava) import('./lava.js').then((M) => { if (!this.disposed) this.lavaLake = new M.Lava(this.root, this.lava); }).catch(() => { /* a dark hole, then */ });
     this.imagery = this.fun ? FUN_IMAGERY : IMAGERY[imagery] || IMAGERY.esri;
     this.baked = this.imagery.baked ? baked || [] : null;   // baked spot photos (src/baked.js) instead of tile URLs
     this.maxAniso = maxAniso;
@@ -701,6 +706,8 @@ export class World {
   // which share of the shrubs on a bare open slope there is sagebrush (src/kin.js)
   sageAt(x, z) { return sageShare(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx, this.terrain.ground(x, z)); }
   // how much of the ground there is under a blanket of brush: its share of the land, where the photo shows neither grass, earth nor rock
+  // nothing grows here: volcanic ash (src/ash.js). lot: 0 .. 1, the plant's own
+  barren(x, z, lot) { if (!ASH_U.value) return false; const c = this.coverAt(x, z); return !!c && barren(ashShare(c.map((v) => srgbToLinear(v / 255))), lot); }
   brushAt(x, z) { const c = this.brushK > 0 && this.coverAt(x, z); return c ? brushShare(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx, this.terrain.ground(x, z)) * brushy(...c.map((v) => srgbToLinear(v / 255))) : 0; }
   // a house's garden: the grass there is mown and little grows wild
   mown(x, z) { return this.buildings.yard(x, z) > 1 || !!this.golf && this.golf.rough(x, z) || !!this.hay && this.hay.mown(x, z) || !!this.groves && this.groves.on(x, z) || !!this.graves && this.graves.mown(x, z); }
@@ -873,7 +880,7 @@ export class World {
   // open-ground colour of the imagery under (x, z): undefined before its imagery loaded, null if no open ground
   // how red the rock is known to be round here (src/slab.js PLACES)
   // how much of the grass is straw rather than green: as dry as the country is, and never a lawn on red rock (0 .. 1)
-  strawAt(x, z) { return Math.max(juniperShare(this.dryAt(x, z)), this.redLand() * 0.75); }
+  strawAt(x, z) { return this.fun && this.fun.ash && this.barren(x, z, 1) ? 1 : Math.max(juniperShare(this.dryAt(x, z)), this.redLand() * 0.75); }
   redLand() { if (this.slabs === undefined) this.slabs = this.fun ? this.fun.slab || null : slabsAt(this.frame.lat0, this.frame.lon0); if (this.slabs && this.slabs.red && this.slabs.hue) this.stoneHue ||= this.slabs.hue.map((v, i) => v * 0.6 + SOIL.ROCK.HUE[i] * 0.4); /* (a broken face is fresher than the rock the sun has bleached) */ return (this.slabs && this.slabs.red) || 0; }
   // the photo's open ground under a stone, for its colour (src/cliff.js stoneColor); null until it is in
   stoneAt(x, z) { return redStone(this.coverAt(x, z) || this.tintAt(x, z) || null, this.soilWant ? this.soilWant.red : this.redLand(), this.redLand() && this.stoneHue || undefined); }
@@ -1112,11 +1119,11 @@ export class World {
   replantGroves() { for (const t of this.tiles.values()) if (t.treeRaw) this.plantSoon(t, t.treeRaw); if (this.forest) this.forest.reset(); if (this.onWater) this.onWater(); }
   // the steam vents, hot springs and geysers of a featured park that has some: src/steam.js, in the same way
   async laidSteam(spot) {
-    if (!steamAt(spot)) return;
+    if (!steamAt(spot) && !this.lava) return;
     try {
-      const [M, raw] = await Promise.all([import('./steam.js'), fetchTimeout(`data/steam/${spot}.json`, {}, 9000).then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json(); })]); if (this.disposed || this.steam) return;
+      const [M, raw] = await Promise.all([import('./steam.js'), this.lava ? null : fetchTimeout(`data/steam/${spot}.json`, {}, 9000).then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json(); })]); if (this.disposed || this.steam) return;
       const off = (x, z, r) => { let q = [x, z]; for (let k = 0; k < 3; k++) { const n = this.index.nearest(q[0], q[1], 14, (t) => t.kind !== 'run'); const was = q; q = M.besides(q[0], q[1], r, n && { dist: n.dist, x: n.x, z: n.z, half: n.trail.width / 2 }); if (q[0] === was[0] && q[1] === was[1]) break; } return q; };
-      this.steam = new M.Steam(this.root, { ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null) }); this.steam.setQuality(this.pave.q); this.steam.set(M.readSteam(raw, this.frame, off)); if (this.onWater) this.onWater();   // (nothing grows on them)
+      this.steam = new M.Steam(this.root, { ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null) }); this.steam.setQuality(this.pave.q); this.steam.set(raw ? M.readSteam(raw, this.frame, off) : funVents(this.fun).map((v) => { const [x, z] = off(v.x, v.z, v.r); return { ...v, x, z }; })); if (this.onWater) this.onWater();   // (nothing grows on them)
     } catch { /* a cold hill, then */ }
   }
   // reeds in the shallows, once the map turns out to have a lake: src/reeds.js
@@ -1185,7 +1192,7 @@ export class World {
   // they fail.
   async loadWater(lat, lon, radius = 3000, spot = null) {
     const golf = this.laidGolf(spot), groves = this.laidGroves(spot);   // (its own file: it is there without the map's servers too)
-    if (hayAt(spot)) setTimeout(() => this.laidHay(spot), HAY_LATE); if (steamAt(spot)) setTimeout(() => this.laidSteam(spot), HAY_LATE);
+    if (hayAt(spot)) setTimeout(() => this.laidHay(spot), HAY_LATE); if (steamAt(spot) || this.lava) setTimeout(() => this.laidSteam(spot), HAY_LATE);
     try {
       const tpl = this.fun ? '' : await again(tileTemplate), polys = [], lines = [], houses = [], roads = [], trades = [], want = new Set(['water', 'waterway', 'building', 'transportation', 'poi', 'landuse']), ground = [];
       const got = await Promise.all((this.fun ? [] : waterTiles(lat, lon, radius)).map(async (t) => {
@@ -1237,7 +1244,7 @@ export class World {
     if (!this.soilWant || this.soilWant.c !== c) {
       const sums = []; for (const t of this.tiles.values()) if (t.soil && Math.max(Math.abs(t.tx - c.tx), Math.abs(t.ty - c.ty)) <= 1) sums.push(t.soil);
       if (!sums.length) return;
-      const dry = juniperShare(this.dryAt(x, z)), least = this.redLand(), red = redRock(sums, dry, least); this.soilWant = { c, red, k: dirtTint(sums, dry, least, this.fun || least ? null : earthOf(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx, dry)), earth: earthHue(red) };
+      const dry = juniperShare(this.dryAt(x, z)), least = this.redLand(), red = redRock(sums, dry, least); this.soilWant = { c, red, k: this.fun && this.fun.soil ? this.fun.soil.map((v, i) => v / SOIL.REF[i]) : dirtTint(sums, dry, least, this.fun || least ? null : earthOf(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx, dry)), earth: earthHue(red) };
       // (patches are told against it: another dirt round about, and all of them are gone over again)
       const k = this.soilWant.k; if (!this.tintK || k.some((v, i) => Math.abs(v / this.tintK[i] - 1) > 0.04)) { this.tintK = k; this.toTint ||= new Set(); for (const ch of this.pieces()) for (const g of ch.geo) if (g) { if (g.rib) this.toTint.add(g.rib); if (g.feat) this.toTint.add(g.feat); } }
     }
@@ -1290,7 +1297,7 @@ export class World {
     else if (this.roads.dirty && (byRoad || !this.buildings.queue.length)) this.roads.build(g, this.slice(BUILD_MS));
     else if (this.buildings.queue.length) this.buildings.build(g, this.slice(BUILD_MS));
     else this.buildings.dress.update(x, z, 1.5);
-    this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick(); if (this.courts) { this.courts.update(x, z); this.courts.tick(); } if (this.graves) { this.graves.update(x, z); this.graves.tick(); } if (this.golf) { this.golf.update(x, z); this.golf.tick(); } if (this.groves) { this.groves.update(x, z); this.groves.tick(); } if (this.hay) { this.hay.update(x, z); this.hay.tick(); } if (this.steam) this.steam.update(x, z); if (this.boats) this.boats.update(x, z, wind.value); if (this.reeds) { this.reeds.update(x, z); this.reeds.tick(); } else if (!this.waited && !this.reedy) this.growReeds(); if (this.wayside) { this.wayside.update(x, z); this.wayside.tick(x, z); } if (this.rail) { this.rail.update(x, z); this.rail.tick(this.waited ? 0.6 : 3); } if (this.roads.index && !this.waited) { this.banks.update(x, z, this.buildings.count); this.banks.tick(); }
+    this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick(); if (this.courts) { this.courts.update(x, z); this.courts.tick(); } if (this.graves) { this.graves.update(x, z); this.graves.tick(); } if (this.golf) { this.golf.update(x, z); this.golf.tick(); } if (this.groves) { this.groves.update(x, z); this.groves.tick(); } if (this.hay) { this.hay.update(x, z); this.hay.tick(); } if (this.steam) this.steam.update(x, z); if (this.lavaLake) this.lavaLake.update(x, z); if (this.boats) this.boats.update(x, z, wind.value); if (this.reeds) { this.reeds.update(x, z); this.reeds.tick(); } else if (!this.waited && !this.reedy) this.growReeds(); if (this.wayside) { this.wayside.update(x, z); this.wayside.tick(x, z); } if (this.rail) { this.rail.update(x, z); this.rail.tick(this.waited ? 0.6 : 3); } if (this.roads.index && !this.waited) { this.banks.update(x, z, this.buildings.count); this.banks.tick(); }
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
     if (this.rootsDue) { this.rootsDue = false; for (const t of this.tiles.values()) if (t.rootsDue) this.rootsSoon(t); }
     let ranDress = false;
@@ -2182,7 +2189,7 @@ export class World {
   // the colour of the ground round a jump, as the ground draws it (linear albedo); null: its photo isn't here yet
   turfAt(f) {
     const o = [0, 0, 0], r = f.halfW + 2; let n = 0;
-    for (const s of [-r, r]) { const c = this.coverAt(f.x - f.dz * s, f.z + f.dx * s); if (c) { n++; const l = c.map((v) => srgbToLinear(v / 255)), veg = Math.max(0.6, coverOf(...l).veg), g = meadow(l, MEADOW_U.value), e = meadow(l, EARTH_U.value); for (let i = 0; i < 3; i++) o[i] += g[i] * veg + e[i] * (1 - veg); } }
+    for (const s of [-r, r]) { const c = this.coverAt(f.x - f.dz * s, f.z + f.dx * s); if (c) { n++; const l = c.map((v) => srgbToLinear(v / 255)), veg = Math.max(0.6, coverOf(...l).veg), g = meadow(l, MEADOW_U.value), e = meadow(l, EARTH_U.value), ash = ASH_U.value ? ashShare(l) : 0; for (let i = 0; i < 3; i++) o[i] += (g[i] * veg + e[i] * (1 - veg)) * (1 - ash) + l[i] * ash; } }
     if (!n) return null;
     const cv = this.canopyAt(f.x, f.z) || 0;
     return turfLift(photoAlbedo(o.map((v) => v / n))).map((v, i) => v + (LITTER.DUFF[i] - v) * cv * LITTER.K);   // under trees: the forest floor
@@ -2345,6 +2352,7 @@ export class World {
 
   dispose() {
     this.disposed = true;
+    if (this.lavaLake) this.lavaLake.dispose();
     this.water.dispose(); this.stir.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); if (this.courts) this.courts.dispose(); if (this.graves) this.graves.dispose(); if (this.wayside) this.wayside.dispose(); if (this.golf) this.golf.dispose(); if (this.groves) this.groves.dispose(); if (this.hay) this.hay.dispose(); if (this.reeds) this.reeds.dispose(); if (this.boats) this.boats.dispose(); if (this.steam) this.steam.dispose(); if (this.rail) this.rail.dispose(); this.banks.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();

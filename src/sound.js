@@ -8,7 +8,7 @@
 //   the loops fade out by themselves without needing the page's code to run again.
 // - bindPage() suspends the AudioContext when the page is hidden, loses focus or is frozen, and
 //   closes it when the page is unloaded.
-import { brookGain, crackleGain, crackleLoop, cricketGain, cricketLoop } from './ambience.js';
+import { brookGain, lavaGain, crackleGain, crackleLoop, cricketGain, cricketLoop } from './ambience.js';
 import { WOODWORK } from './bridges.js';
 import { rng } from './geo.js';
 import { windLeft } from './slipstream.js';
@@ -131,7 +131,7 @@ export class Sound {
     this.rain = src(grit, 'bandpass', 3200, 0.35);
     this.boards = tone('sawtooth', 50, 'bandpass', 330, 1.1);   // (a phone's speaker has nothing below 200 Hz: it is heard by its overtones)
     this.whine = tone('triangle', 500, 'bandpass', 900, 0.8);   // the electric bike's motor (src/emotor.js)
-    this.noiseBuf = noise; this.gritBuf = grit; this.mates = []; this.creek = this.chirps = this.motor = this.train = this.room = null; this.rung = 0;
+    this.noiseBuf = noise; this.gritBuf = grit; this.mates = []; this.creek = this.chirps = this.motor = this.train = this.room = this.magma = null; this.rung = 0;
   }
   // where the ride sounds (src/space.js heardAt). Built at the first wall or wood there is
   space(s) { if (!this.live() || !this.room && !(s.loud > 0.01 || s.ring > 0.01) || !this.ctx.createConvolver || !this.ctx.createDelay) return; (this.room ||= new Space(this.ctx, this.master)).set(s); }
@@ -228,6 +228,17 @@ export class Sound {
     }
     this.hold(this.chirps.gain, v);
   }
+  // a lake of lava: a deep rumble that comes and goes, and the thick gulps of what wells up in it. b: { loud, pan } (src/ash.js lavaHeard) or null
+  lava(b) {
+    if (!this.live() || !b && !this.magma) return; const c = this.ctx, t = c.currentTime;
+    if (!this.magma) {
+      const out = c.createStereoPanner ? c.createStereoPanner() : c.createGain(), band = (type, f, q, off) => { const s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noiseBuf; s.loop = true; fl.type = type; fl.frequency.value = f; fl.Q.value = q; g.gain.value = 0; s.connect(fl).connect(g).connect(out); s.start(0, off); return { fl, g }; };
+      this.magma = { out, deep: band('lowpass', 95, 0.9, 0.2), gulp: band('bandpass', 210, 7, 0.9) }; out.connect(this.master);
+      for (const [f, by] of [[0.83, 70], [2.3, 55], [5.1, 30]]) { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = f; g.gain.value = by; o.connect(g).connect(this.magma.gulp.fl.frequency); o.start(); }
+    }
+    const { out, deep, gulp } = this.magma, v = b ? lavaGain(b.loud) : 0; if (b && out.pan) out.pan.setTargetAtTime(clamp(b.pan, -1, 1) * 0.7, t, 0.15);
+    this.hold(deep.g.gain, v); this.hold(gulp.g.gain, v * (b ? 0.35 + 0.65 * b.loud : 0));
+  }
   // a campfire near you, from its own side. b: { loud, pan } (src/campfire.js) or null
   crackle(b) {
     if (!this.live() || !b && !this.hearth) return; const c = this.ctx;
@@ -251,7 +262,7 @@ export class Sound {
     p.setTargetAtTime(val, t, 0.08);
     p.setTargetAtTime(0, t + LEASE, 0.06);               // dead man's switch, run by the audio thread
   }
-  idle() { if (!this.ctx) return; for (const k of LOOPS) this.hold(this[k].g.gain, 0); for (const m of this.mates) { this.hold(m.tyre.gain, 0); this.hold(m.hub.gain, 0); } if (this.creek) { this.hold(this.creek.low.g.gain, 0); this.hold(this.creek.high.g.gain, 0); } if (this.chirps) this.hold(this.chirps.gain, 0); if (this.motor) { this.hold(this.motor.road.gain, 0); this.hold(this.motor.hum.gain, 0); } if (this.train) for (const k of ['roar', 'clatter', 'beat']) this.hold(this.train[k].gain, 0); }
+  idle() { if (!this.ctx) return; for (const k of LOOPS) this.hold(this[k].g.gain, 0); for (const m of this.mates) { this.hold(m.tyre.gain, 0); this.hold(m.hub.gain, 0); } if (this.creek) { this.hold(this.creek.low.g.gain, 0); this.hold(this.creek.high.g.gain, 0); } if (this.magma) { this.hold(this.magma.deep.g.gain, 0); this.hold(this.magma.gulp.g.gain, 0); } if (this.chirps) this.hold(this.chirps.gain, 0); if (this.motor) { this.hold(this.motor.road.gain, 0); this.hold(this.motor.hum.gain, 0); } if (this.train) for (const k of ['roar', 'clatter', 'beat']) this.hold(this.train[k].gain, 0); }
 
   // ---- page lifecycle ----
   suspend() { const c = this.ctx; if (c && c.state === 'running' && c.suspend) c.suspend().catch(() => {}); }
@@ -260,7 +271,7 @@ export class Sound {
   rouse() { this.asleep = false; this.resumeCtx(); }
   shut() {
     this.asleep = true; this.idle();
-    const c = this.ctx; this.ctx = null; this.master = null; this.mates = []; this.creek = this.chirps = this.motor = this.train = this.room = null; this.rung = 0;
+    const c = this.ctx; this.ctx = null; this.master = null; this.mates = []; this.creek = this.chirps = this.motor = this.train = this.room = this.magma = null; this.rung = 0;
     if (c && c.state !== 'closed' && c.close) c.close().catch(() => {});
   }
   bindPage(win = window, doc = win.document) {
