@@ -29,7 +29,7 @@ export function sawOn(t, s) {
 export function planSeesaws(trails, features, index, share, ladders = []) {
   const out = []; if (!(share > 0)) return out;
   for (const t of trails) {
-    if (t.kind !== 'mtb' || t.build || t.len < 200 || t.diff === 0) continue; const g = t.tags || {};   // (none on a beginners' trail)
+    if (t.kind !== 'mtb' || t.build || t.lane || t.len < 200 || t.diff === 0) continue; const g = t.tags || {};   // (none on a beginners' trail)
     if (wooden(g) || (g.highway && g.highway !== 'path') || LADDERS.SMOOTH.test(t.name || '')) continue;
     const r = rng(hashStr(`seesaw/${t.id}`)); if (r() >= share * S.SHARE * (t.diff < 0 ? LADDERS.UNSAID : 1)) continue;
     const n = clamp(Math.floor(t.len / S.EACH), 1, S.MOST), part = (t.len - 2 * S.FROM) / n, mine = ladders.filter((b) => b.id === t.id);

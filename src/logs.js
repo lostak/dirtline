@@ -38,7 +38,7 @@ export function logOn(t, s, trunk, side, butt) {
 export function planLogs(trails, features, index, share, wood = []) {
   const out = []; if (!(share > 0)) return out;
   for (const t of trails) {
-    if (t.kind !== 'mtb' || t.build || t.len < 160 || t.diff === 0) continue; const g = t.tags || {};
+    if (t.kind !== 'mtb' || t.build || t.lane || t.len < 160 || t.diff === 0) continue; const g = t.tags || {};
     if (wooden(g) || (g.highway && g.highway !== 'path') || LADDERS.SMOOTH.test(t.name || '')) continue;
     const r = rng(hashStr(`log/${t.id}`)); if (r() >= share * K.SHARE * (t.diff < 0 ? LADDERS.UNSAID : 1)) continue;
     const n = clamp(Math.floor(t.len / K.EACH), 1, K.MOST), part = (t.len - 2 * K.FROM) / n, mine = wood.filter((b) => b.id === t.id);

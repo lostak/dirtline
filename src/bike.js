@@ -27,6 +27,7 @@ import { WALL, rideWall, turned } from './wallride.js';
 import { LOGS } from './logs.js';
 import { bikeOf, rollOf, gripOf } from './bikes.js';
 import { BUMPS, wave } from './brakebumps.js';
+import { stair } from './city.js';
 import { springs, treadOn } from './setup.js';
 import { MOTOR, stepMotor } from './emotor.js';
 import { inLava, ashore } from './ash.js';
@@ -193,9 +194,9 @@ function groundStep(world, b, inp, dt, ev) {
   let u = dot(b.v, f), w = dot(b.v, r);
   const load = clamp(b.load, 0.25, 2.2);
   const wetS = wetSurface(s, WEATHER.wet, WEATHER.snow);
-  b.bumps = s.bumps && s.dir ? { k: s.bumps.k, s: s.bumps.s, c: f.x * s.dir.x + f.z * s.dir.z } : null;   // braking bumps (src/brakebumps.js), and how you come at them
+  b.bumps = s.bumps && s.dir ? { k: s.bumps.k, s: s.bumps.s, stair: !!s.bumps.stair, c: f.x * s.dir.x + f.z * s.dir.z } : null;   // braking bumps (src/brakebumps.js), and how you come at them
   const tread = treadOn(b.tyres, s, wetS, b.rough);
-  const grip = s.grip * wetS.grip * tread[0] * gripOf(K, b.rough) * (b.bumps ? 1 - BUMPS.LOSE * b.bumps.k : 1) * clamp(n.y * 1.15, 0.3, 1);
+  const grip = s.grip * wetS.grip * tread[0] * gripOf(K, b.rough) * (b.bumps && !b.bumps.stair ? 1 - BUMPS.LOSE * b.bumps.k : 1) * clamp(n.y * 1.15, 0.3, 1);
   const u0 = u;
   if (stepManual(b, inp, u, dt, ev, TUNING.autoLevel) === 'loop') { crash(b, ev, 'Looped out', 0.4); return; }
   const swing = stepNose(b, inp, Math.abs(u), dt, ev);
@@ -542,7 +543,7 @@ function suspend(world, b, inp, dt, ev) {
     const f = forwardOf(b.yaw), half = WHEELBASE / 2, d = b.stats.dist;
     const amp = 0.004 + 0.032 * b.rough;
     const cF = chatter(d + WHEELBASE, amp), cR = chatter(d, amp);
-    const Q = b.bumps, over = (e) => (Q ? BUMPS.HIGH * Q.k * (wave(Q.s + Q.c * e) - 0.5) : 0);
+    const Q = b.bumps, over = (e) => (Q ? Q.stair ? stair(Q.s + Q.c * e) : BUMPS.HIGH * Q.k * (wave(Q.s + Q.c * e) - 0.5) : 0);
     const gF = world.height(b.p.x + f.x * half, b.p.z + f.z * half) + cF.h + over(half);
     const gR = world.height(b.p.x - f.x * half, b.p.z - f.z * half) + cR.h + over(-half);
     const vgF = b.gF == null ? 0 : clamp((gF - b.gF) / dt, -12, 12), vgR = b.gR == null ? 0 : clamp((gR - b.gR) / dt, -12, 12);

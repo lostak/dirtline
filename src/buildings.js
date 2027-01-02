@@ -265,7 +265,7 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null, 
   const h = Math.max(b.known ? Math.max(b.h - rise * 0.8, b.h * 0.6, 2.4) : b.h, clear), S = styleOf(place, b, area, h), top = base + h, bot = base - BUILDING.SINK;
   const kind = pitched && wings ? (S.gable ? 'gable' : 'hip') : pitched && area <= BUILDING.HIP_MAX_AREA && convex(r) ? 'pyramid' : 'flat';
   const big = b.big = kind === 'flat' && isBigBox(S, r, area, h, b) ? restyleBox(S, b.id) : null;   // (a store, a school: src/bigbox.js)
-  const second = !big && kind === 'flat' && isHotel(S, r, area, { place, church: b.church }) ? restyle(S, b.id) : null, W = r.map((p, i) => baysOf(Math.hypot(r[(i + 1) % n][0] - p[0], r[(i + 1) % n][1] - p[1]), S.hut));   // (a hotel: src/hotel.js)
+  const second = !big && kind === 'flat' && isHotel(S, r, area, { place, church: b.church }) ? restyle(S, b.id, place) : null, W = r.map((p, i) => baysOf(Math.hypot(r[(i + 1) % n][0] - p[0], r[(i + 1) % n][1] - p[1]), S.hut));   // (a hotel: src/hotel.js)
   // (in the mountains a house too crooked or too tall for a gable has the same skirt of roof, and nothing else of a hotel's)
   const crooked = kind === 'flat' && !second && !big && wearsSkirt(S, place, area, b), skirted = (second || crooked) && skirtOf(r, S, b.id, top, place, b.deck, crooked ? 1 : undefined), wtop = kind === 'flat' && !skirted ? top + (S.hut ? 0.1 : BUILDING.PARAPET) : top;
   // a wall ends under the roof: where the outline stands out a little past the box its roof is laid over, the slope is already below

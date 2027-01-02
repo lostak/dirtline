@@ -20,6 +20,8 @@ export const HOTEL = {
 };
 // the second skin: what goes with walls of boards, and what with walls of plaster
 const WARM = [[COAT.PLASTER, ['#cbbd9f', '#b7a585', '#a8977c', '#9aa08c', '#c4b59a']], [COAT.STONE, ['#857d70', '#8f8577', '#77716a']]], WOOD = [[COAT.BOARDS, ['#6d4a2f', '#7d5a3a', '#5b4634', '#8a6a48']], [COAT.SIDING, ['#6b5a48', '#57503f', '#75695c']]];
+// where a town's big houses are plastered from top to bottom: the colours of the second skin
+const TOWN = { riviera: ['#e9dcc4', '#e3c79c', '#d9b98c', '#cf9a78', '#dfcfb2', '#c98f70'] };
 const pick = (list, t) => list[Math.min(list.length - 1, Math.floor(t * list.length))];
 const masonry = (c) => c === COAT.PLASTER || c === COAT.STONE || c === COAT.BRICK;
 
@@ -31,8 +33,9 @@ export function isHotel(S, r, area, { place, church } = {}) {
 // a house of another kind under a flat roof that would have a pitched one there, were it less crooked: not on a high street of shops in America, nor a church, a shed, a tower
 export const wearsSkirt = (S, place, area, { church, deck, trades } = {}) => !S.hut && area < HOTEL.MOST && S.storeys < 9 && !church && !deck && S.storeys > 1 && !HOTEL.FLAT.includes(place.name) && (!(trades && trades.length) || HOTEL.PITCHED.includes(place.name));
 // what changes about its style: walls of logs do not go up six storeys, its foot is of stone, one balcony the whole front long is not for it
-export function restyle(S, id) {
+export function restyle(S, id, place = null) {
   if (S.coat === COAT.LOGS) { S.coat = COAT.SIDING; S.colour = pick(WOOD[1][1], lot(id, 201)); } S.base ||= [COAT.STONE, pick(WARM[1][1], lot(id, 202))]; S.balcony = false; S.garage = false; S.flat = true;
+  if (place && TOWN[place.name]) { const own = TOWN[place.name].filter((c) => c !== S.colour); return { coat: COAT.PLASTER, colour: pick(own, lot(id, 204)) }; }   // (plaster beside plaster, as on a palazzo)
   const [coat, colours] = masonry(S.coat) ? pick(WOOD, lot(id, 203)) : pick(WARM, lot(id, 203) ** 1.6); return { coat, colour: pick(colours, lot(id, 204)) };
 }
 // its windows' plan, one for all its walls

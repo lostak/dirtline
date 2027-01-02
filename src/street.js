@@ -107,7 +107,7 @@ function seat(x, y, z, dx, dz, s, t) {
 const CELL = 8, ck = (a, b) => a * 73856093 ^ b * 19349663;
 export class Street {
   // o: { ground(x, z) -> m or null, at(x, z, skip) -> another road there, roads: Roads, free(x, z, r): no house, trail, lift or water, yard(x, z), region }
-  constructor(root, o) { this.root = root; this.o = o; this.guests = []; this.sets = new Map(); this.q = 'low'; this.made = new Map(); this.wires = new Wires(root); this.side = new Roadside(root, { ground: o.ground, deck: o.deck, region: o.region }); this.traffic = new Traffic({ roads: o.roads, ground: o.ground, yard: o.yard, left: o.left, look: (s) => carLook(s, o.region), parked: (x, z, r) => this.parked(x, z, r) }); this.reset(); }
+  constructor(root, o) { this.root = root; this.o = o; this.guests = []; this.sets = new Map(); this.q = 'low'; this.made = new Map(); this.wires = new Wires(root); this.side = new Roadside(root, { ground: o.ground, deck: o.deck, region: o.region }); this.traffic = new Traffic({ roads: o.roads, ground: o.ground, yard: o.yard, left: o.left, shut: o.shut, look: (s) => carLook(s, o.region), parked: (x, z, r) => this.parked(x, z, r) }); this.reset(); }
   setQuality(name) { this.q = STREET.NEAR[name] ? name : 'low'; this.last = null; this.side.setQuality(this.q); }
   reset() { this.plans = new Map(); this.grid = new Map(); this.poles = new Map(); this.posts = new Map(); this.shaded = null; this.wires.begin(); this.wires.end(); this.side.reset(); this.traffic.reset(); this.last = null; for (const s of this.sets.values()) { s.im.count = 0; s.im.visible = false; } }
   // Vans that stand somewhere else than by a road, at a camp (src/wayside.js): { kind, x, y, z, dx, dz: the way it looks, lie: how the ground

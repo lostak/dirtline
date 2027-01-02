@@ -79,6 +79,7 @@ import { Signs } from './signs.js';
 import { Traps } from './radar.js';
 import { VIEWS, viewFrom, lookouts, shutsView, before as beforeBench } from './lookout.js';
 import { isDrawn } from './drawnid.js';
+import { kindAt, gradePoints, gradeTile } from './city.js';
 import { BUMPS, BUMPS_LAY, BUMPS_LEAN, BUMPS_PARS, across, depthFor, stretches, swell, wave } from './brakebumps.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, WAY_OPEN, WAY_DUST, woodsRound, stony } from './treadface.js';
 import { DROP, FACED, LEDGE_JUMP, LEDGE_SNOW, edgeOf } from './drops.js';
@@ -633,10 +634,10 @@ export class World {
     this.terrain.bridges = this.bridges;
     // parked cars and street lamps, clear of houses, trails, lifts, water and every other road's lane
     const W = this; this.street = new Street(this.root, {
-      roads: this.roads, left: !!frame && leftHand(frame.lat0, frame.lon0), region: frame ? placeAt(frame.lat0, frame.lon0).name : 'west', yard: (x, z) => this.buildings.yard(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null),
+      roads: this.roads, left: !!frame && leftHand(frame.lat0, frame.lon0), region: frame ? placeAt(frame.lat0, frame.lon0).name : 'west', shut: (x, z, dx, dz) => this.streetShut(x, z, dx, dz), yard: (x, z) => this.buildings.yard(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null),
       other: (x, z, r, w, s) => this.roads.index.at(x, z, w, r.id, true, s), inside: (x, z) => this.buildings.inside(x, z), house: (x, z) => (this.buildings.index ? this.buildings.index.at(x, z) : null), town: (x, z) => (this.pave ? this.pave.town(x, z) : 0), deck: function* (x, z) { yield* W.pave.surveyed(x, z); return W.pave.at(x, z); },
       door: (x, z) => { const b = this.buildings.index && this.buildings.index.at(x, z), d = b && doorOf(b); return !!d && Math.hypot(d.x - x, d.z - z) < 1.5; },
-      free: (x, z, w) => { const n = this.index.nearest(x, z, w + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + w + 0.6 || Math.hypot(x, z) < 9 || this.nearLift(x, z, 7) || this.tableNear(x, z, w + 1.7) || this.water.wet(x, z) || this.water.creeks.near(x, z, 1)) return false; for (const [a, b] of [[0, 0], [w, w], [w, -w], [-w, w], [-w, -w]]) if (this.buildings.inside(x + a, z + b)) return false; return true; },
+      free: (x, z, w) => { const n = this.index.nearest(x, z, w + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + w + (n.trail.lane ? 2.4 : 0.6) || Math.hypot(x, z) < 9 || this.nearLift(x, z, 7) || this.tableNear(x, z, w + 1.7) || this.water.wet(x, z) || this.water.creeks.near(x, z, 1)) return false; for (const [a, b] of [[0, 0], [w, w], [w, -w], [-w, w], [-w, -w]]) if (this.buildings.inside(x + a, z + b)) return false; return true; },
     });
     // the yards at the lifts' feet (src/base.js): room there is where nothing of the map or the trails is
     // pavements beside the roads in the towns: where no house, other road, trail or water is
@@ -817,6 +818,7 @@ export class World {
     const r = this.roads.index && this.roads.index.at(x, z), road = Math.max(this.pave.at(x, z), r && !r.bridge ? ROAD.LIFT + (r.rank || 0) : 0); if (road) return road - SEAT.SINK;   // on the tarmac or up on the pavement
     const n = this.index && this.index.nearest(x, z, 4, (t) => t.kind !== 'run' && t.samples), e = n ? Math.min(1, (n.trail.width / 2 + TREAD.SH + SEAT.FADE - n.dist) / SEAT.FADE) : 0, fh = this.terrain.built(x, z);
     if (this.onWood(x, z)) return LADDER.UP - SEAT.SINK;
+    if (n && n.trail.lane && this.lanes && e > 0) return (this.laneM.LANE.LIFT + this.laneM.LANE.RISE / 2) * e;
     return e > 0 ? Math.max(0, this.trailY(x, z, fh) - this.terrain.base(x, z) - fh - SEAT.SINK) * e : 0;
   }
   top(x, z) { return this.height(x, z) + (this.bag(x, z) ? -this.bags.sag(x, z) : this.seat(x, z)); }
@@ -879,7 +881,22 @@ export class World {
     this.liftsDue = true;
     if (this.forest) this.forest.reset();
     if (this.crags) this.crags.reset();
+    this.laidLanes();
   }
+  // the stone lanes of a city downhill (src/lane.js), where there is one; its walls once the houses are known
+  laidLanes() {
+    const own = this.trails.some((t) => t.lane); if (!own && !this.lanes) return; const go = (M) => {
+      if (this.disposed) return; this.laneM = M; this.lanes ||= new M.Lanes(this.root, { ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.height(x, z) : null), free: (x, z) => this.wallRoom(x, z), road: (x, z, over) => (over ? this.laneOver(x, z) : this.laneRoad(x, z)) });
+      this.lanes.setQuality(this.laneQ); this.lanes.set(this.trails); if (this.laid) this.lanes.stand();
+    }; if (this.laneM) go(this.laneM); else import('./lane.js').then(go).catch(() => { /* bare ground, then */ });
+  }
+  // a street the town has shut for its downhill: the course runs along it here (not across it)
+  streetShut(x, z, dx, dz) { const n = this.index && this.index.nearest(x, z, 5, (t) => !!t.lane); if (!n) return false; const a = n.trail.pts[n.seg - 1], b = n.trail.pts[n.seg]; return Math.abs((b.x - a.x) * dx + (b.z - a.z) * dz) > 0.8 * Math.hypot(b.x - a.x, b.z - a.z); }
+  // is there a road (or a paved square) to be seen at (x, z)? where a town's line has none it is paved like the rest of it
+  laneRoad(x, z) { return !this.laid || !!this.roads.mapped(x, z, 0.3) || !!this.pave.at(x, z); }
+  laneOver(x, z) { const r = this.laid && this.roads.mapped(x, z, -0.7); return !!r && !r.bridge && r.paved; }
+  // may a garden wall stand at (x, z)? not on a road or its pavement, on another trail, in a house or within reach of its wall, or in water
+  wallRoom(x, z) { const n = this.index.nearest(x, z, 3.5, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + (n.trail.lane ? 0.28 : 0.5)) && !this.roads.mapped(x, z, 1) && !this.buildings.inside(x, z) && !this.water.wet(x, z) && !this.pave.at(x, z); }
 
   // open-ground colour of the imagery under (x, z): undefined before its imagery loaded, null if no open ground
   // how red the rock is known to be round here (src/slab.js PLACES)
@@ -898,9 +915,10 @@ export class World {
   hip(p, v) { return this.terrain.hip(p, v); }
   wall(x, z) { return wallAt(this.features, x, z); }
   // how much of a trail's dirt lies on a road at (x, z): all of it where the trail crosses, none 4 m past its edge
-  trailDirt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind === 'mtb'); return n ? Math.max(0, Math.min(1, 1 - (n.dist - n.trail.width / 2) / 4)) : 0; }
+  trailDirt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind === 'mtb' && !t.lane); return n ? Math.max(0, Math.min(1, 1 - (n.dist - n.trail.width / 2) / 4)) : 0; }
   // the braking bumps of a trail (src/brakebumps.js): which of its corners have them, and how deep, once the ground there is in. None on a jump, a drop or a deck
   bumpsOn(t) {
+    if (t.lane) return [];   // (stone)
     const L = t.bumpy ||= stretches(t); if (!t.bumpsDue && t.bumpsDue !== undefined) return L; t.bumpsDue = 0;
     for (const z of L) if (z.deep === undefined) {
       const p = pointAt(t.pts, z.a), q = pointAt(t.pts, z.b); if (!this.terrain.has(p.x, p.z) || !this.terrain.has(q.x, q.z)) { t.bumpsDue++; continue; }
@@ -985,6 +1003,10 @@ export class World {
       // rough: 0 (groomed) .. 1 (rock garden), for the bike's chatter; off the trail it's rough ground
       const rough = on ? Math.min(1, 0.06 + (n.trail.tech || 0) * 0.55 + (this.detail && this.detail.height(x, z) > 0 ? 0.35 : 0)) : 0.6;
       const o = { onTrail: on, grip: on ? 1.05 : 0.88, roll: on ? 0.014 : 0.04, rough, dir: n.dir, dist: n.dist, cx: n.x, cz: n.z, trail: n.trail };
+      if (on && n.trail.lane && this.laneM) {
+        const A = this.laneM.LANE, s = alongAt(n.trail.pts, n.seg - 1) + n.t * Math.hypot(n.trail.pts[n.seg].x - n.trail.pts[n.seg - 1].x, n.trail.pts[n.seg].z - n.trail.pts[n.seg - 1].z), k0 = kindAt(n.trail.lane, s), k = k0 === 'r' && !this.laneRoad(x, z) ? 'p' : k0, st = k === 's';
+        if (k !== 'r') { Object.assign(o, { grip: A.GRIP, roll: A.ROLL, rough: A.ROUGH[st ? 1 : 0], paved: true }); if (st) o.bumps = { k: 1, s, stair: true }; return o; }
+      }
       if (on && n.trail.kind === 'mtb' && n.trail.pts) { const s = alongAt(n.trail.pts, n.seg - 1) + n.t * Math.hypot(n.trail.pts[n.seg].x - n.trail.pts[n.seg - 1].x, n.trail.pts[n.seg].z - n.trail.pts[n.seg - 1].z), k = this.bumpAt(n.trail, s) * across(n.dist, n.trail.width / 2); if (k > 0.01) { o.bumps = { k, s }; o.rough = Math.min(1, rough + BUMPS.ROUGH * k); } }
       return o;
     }
@@ -994,7 +1016,7 @@ export class World {
   // is (x, y, z) inside a building, or a tree's crown as drawn? (whatever must not show through the branches;
   // checks the neighbouring cells too, crowns are wide). The camera only minds buildings (sightBlock): branches
   // in its way dissolve (src/foliage.js SEE) instead of shoving it about.
-  sightBlock(x, y, z) { return !!this.buildings && this.buildings.block(x, y, z) || !!this.street && (this.street.hit(x, y, z, 1.15) || !!this.street.traffic.hit(x, y, z, 1.15)); }
+  sightBlock(x, y, z) { return !!this.buildings && this.buildings.block(x, y, z) || !!this.lanes && !!this.lanes.hit(x, y, z) || !!this.street && (this.street.hit(x, y, z, 1.15) || !!this.street.traffic.hit(x, y, z, 1.15)); }
   treeBlock(x, y, z) {
     if (this.sightBlock(x, y, z)) return true;
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
@@ -1024,7 +1046,7 @@ export class World {
   treeHit(x, y, z) {
     if (this.buildings && this.buildings.hit(x, y, z)) return 'wall';
     if (this.street && this.street.hit(x, y, z)) return 'car'; if (this.street && this.street.traffic.hit(x, y, z)) return 'moving car'; const c = this.street && this.street.post(x, y, z); if (c) return c.what || 'pole';
-    const o = this.bases && this.bases.hit(x, y, z) || this.gardens && this.gardens.hit(x, y, z) || this.courts && this.courts.hit(x, y, z) || this.graves && this.graves.hit(x, y, z) || this.wayside && this.wayside.hit(x, y, z) || this.rail && this.rail.hit(x, y, z) || this.boats && this.boats.hit(x, y, z) || this.golf && this.golf.hit(x, y, z) || this.hay && this.hay.hit(x, y, z) || this.groves && this.groves.hit(x, y, z); if (o) return o;
+    const o = this.lanes && this.lanes.hit(x, y, z) || this.bases && this.bases.hit(x, y, z) || this.gardens && this.gardens.hit(x, y, z) || this.courts && this.courts.hit(x, y, z) || this.graves && this.graves.hit(x, y, z) || this.wayside && this.wayside.hit(x, y, z) || this.rail && this.rail.hit(x, y, z) || this.boats && this.boats.hit(x, y, z) || this.golf && this.golf.hit(x, y, z) || this.hay && this.hay.hit(x, y, z) || this.groves && this.groves.hit(x, y, z); if (o) return o;
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
     for (let src = 0; src < 2; src++) {
       const a = src ? this.forest && this.forest.cell(cx, cz) : this.treeGrid.get(cx * 73856093 ^ cz * 19349663);
@@ -1222,7 +1244,7 @@ export class World {
       for (const t of this.tiles.values()) if (t.spires) this.standSpires(t, t.spireRaw);
       if (this.forest) this.forest.reset();
       if (this.crags) this.crags.reset();
-      this.laid = true; this.fordSoon(); this.onWater && this.onWater();
+      this.laid = true; if (this.lanes) this.lanes.stand(); this.fordSoon(); this.onWater && this.onWater();
     } catch { /* no tiles service: no water */ }
   }
   // The benches with the best views (src/lookout.js), a little a frame, once the houses and the far land are in: the map's own by a trail, and the best places the land
@@ -1326,7 +1348,7 @@ export class World {
     else if (this.roads.dirty && (byRoad || !this.buildings.queue.length)) this.roads.build(g, this.slice(BUILD_MS));
     else if (this.buildings.queue.length) this.buildings.build(g, this.slice(BUILD_MS));
     else this.buildings.dress.update(x, z, 1.5);
-    this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick(); if (this.courts) { this.courts.update(x, z); this.courts.tick(); } if (this.graves) { this.graves.update(x, z); this.graves.tick(); } if (this.golf) { this.golf.update(x, z); this.golf.tick(); } if (this.groves) { this.groves.update(x, z); this.groves.tick(); } if (this.hay) { this.hay.update(x, z); this.hay.tick(); } if (this.steam) this.steam.update(x, z); if (this.lavaLake) this.lavaLake.update(x, z); if (this.boats) this.boats.update(x, z, wind.value); if (this.reeds) { this.reeds.update(x, z); this.reeds.tick(); } else if (!this.waited && !this.reedy) this.growReeds(); if (this.wayside) { this.wayside.update(x, z); this.wayside.tick(x, z); } if (this.rail) { this.rail.update(x, z); this.rail.tick(this.waited ? 0.6 : 3); } if (this.roads.index && !this.waited) { this.banks.update(x, z, this.buildings.count); this.banks.tick(); }
+    if (this.lanes) { this.lanes.update(x, z); this.lanes.tick(this.waited ? 8 : 1); } this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick(); if (this.courts) { this.courts.update(x, z); this.courts.tick(); } if (this.graves) { this.graves.update(x, z); this.graves.tick(); } if (this.golf) { this.golf.update(x, z); this.golf.tick(); } if (this.groves) { this.groves.update(x, z); this.groves.tick(); } if (this.hay) { this.hay.update(x, z); this.hay.tick(); } if (this.steam) this.steam.update(x, z); if (this.lavaLake) this.lavaLake.update(x, z); if (this.boats) this.boats.update(x, z, wind.value); if (this.reeds) { this.reeds.update(x, z); this.reeds.tick(); } else if (!this.waited && !this.reedy) this.growReeds(); if (this.wayside) { this.wayside.update(x, z); this.wayside.tick(x, z); } if (this.rail) { this.rail.update(x, z); this.rail.tick(this.waited ? 0.6 : 3); } if (this.roads.index && !this.waited) { this.banks.update(x, z, this.buildings.count); this.banks.tick(); }
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
     if (this.rootsDue) { this.rootsDue = false; for (const t of this.tiles.values()) if (t.rootsDue) this.rootsSoon(t); }
     let ranDress = false;
@@ -1420,6 +1442,7 @@ export class World {
         const by = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => this.tiles.get(tileKey(Z, t.tx + dx, t.ty + dy))).filter(Boolean);
         if (!r.mended && !t.checked && by.some((n) => n.mended === 'all')) { this.requestHeights(t, true); return; }
         if (r.mended === 'all') for (const n of by) if (n.state === 'ready' && !n.mended && !n.checked) this.requestHeights(n, true);
+        const put = gradeTile(r.heights, this.frame, Z, t.tx, t.ty, this.lanePoints ||= gradePoints(this.frame)); if (put) this.loader.dig(Z, t.tx, t.ty, put.idx, put.h);   // (a city's lanes: src/city.js)
         this.terrain.setTile(t.tx, t.ty, r.heights); t.dug = null; this.digOut(t);
         t.state = 'ready';
         this.queueBuild(t);
@@ -2144,7 +2167,7 @@ export class World {
     const ground = (x, z) => this.terrain.height(x, z);   // ribbons keep a vertex where the line bends or the ground does (src/lod.js)
     const opt = far ? DRESS.ribbonFar : DRESS.ribbonNear;
     for (const tr of this.trails) {
-      if (tr.kind === 'run') continue;
+      if (tr.kind === 'run' || tr.lane) continue;
       if (tr.box && (tr.box[1] < b[0] || tr.box[0] >= b[1] || tr.box[3] < b[2] || tr.box[2] >= b[3])) continue;
       if (!tr.samples) continue;   // (made when they are asked for: only of those that come by here)
       const S = tr.samples;
@@ -2383,7 +2406,7 @@ export class World {
   dispose() {
     this.disposed = true;
     if (this.lavaLake) this.lavaLake.dispose();
-    this.traps.dispose(); this.water.dispose(); this.stir.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); if (this.courts) this.courts.dispose(); if (this.graves) this.graves.dispose(); if (this.wayside) this.wayside.dispose(); if (this.golf) this.golf.dispose(); if (this.groves) this.groves.dispose(); if (this.hay) this.hay.dispose(); if (this.reeds) this.reeds.dispose(); if (this.boats) this.boats.dispose(); if (this.steam) this.steam.dispose(); if (this.rail) this.rail.dispose(); this.banks.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
+    if (this.lanes) this.lanes.dispose(); this.traps.dispose(); this.water.dispose(); this.stir.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); if (this.courts) this.courts.dispose(); if (this.graves) this.graves.dispose(); if (this.wayside) this.wayside.dispose(); if (this.golf) this.golf.dispose(); if (this.groves) this.groves.dispose(); if (this.hay) this.hay.dispose(); if (this.reeds) this.reeds.dispose(); if (this.boats) this.boats.dispose(); if (this.steam) this.steam.dispose(); if (this.rail) this.rail.dispose(); this.banks.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();
