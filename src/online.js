@@ -1,8 +1,8 @@
 // Online trail leaderboards: Dirtline's own free Supabase project (schema in supabase/migrations). Plain fetch to the PostgREST RPC endpoints:
 // no client library. The anon key is public by design; the database functions check every write.
-// No account needed: a random device id stands in for the rider. If the rider is signed in to
+// No account needed: a random key of this browser's own (timesKey) stands in for the rider. If the rider is signed in to
 // Dirtline (supabase-js session in localStorage), that session is used instead.
-import { encodeGhost, decodeGhost } from './runs.js';
+import { encodeGhost, decodeGhost, keep } from './runs.js';
 import { readLook } from './ghostlook.js';
 import { cleanName } from './wordfilter.js';
 
@@ -13,8 +13,30 @@ export const NAME_RE = /^[A-Za-z0-9_ -]{3,16}$/;
 export const LEADERBOARDS_LIVE = true;
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 3) | 8).toString(16); }));
+// who this browser is to the riders around it (src/together.js)
 export function deviceId(store = globalThis.localStorage) {
-  try { let id = store.getItem('dirtline:device'); if (!id) { id = uid(); store.setItem('dirtline:device', id); } return id; } catch { return uid(); }
+  try { let id = store.getItem('dirtline:device'); if (!id) { timesKey(store); id = uid(); store.setItem('dirtline:device', id); } return id; } catch { return uid(); }
+}
+// What this browser's leaderboard times are kept under. Only the leaderboard is told. A browser that has ridden before there was one
+// has its times under its deviceId() until moveTimes() has brought them over.
+const KEY = 'dirtline:key', FROM = 'dirtline:key:from';
+export function timesKey(store = globalThis.localStorage) {
+  try {
+    const was = store.getItem(FROM); let k = store.getItem(KEY); if (k) return was || k;
+    const id = store.getItem('dirtline:device'); k = uid();
+    return (!id || keep(store, FROM, id)) && keep(store, KEY, k) ? id || k : id || uid();
+  } catch { return uid(); }
+}
+let moving = null;
+export function moveTimes(store = globalThis.localStorage) {
+  if (moving) return moving;
+  const going = moving = (async () => {
+    try {
+      timesKey(store); const p_from = store.getItem(FROM), p_to = store.getItem(KEY); if (!p_from || !p_to) return;
+      await rpc('dirtline_move_times', { p_from, p_to }); store.removeItem(FROM);
+    } catch { /* not now: the old key still works, and the next run asks again */ }
+  })();
+  going.then(() => { moving = null; }); return going;
 }
 export function riderName(rng = Math.random) {
   const a = ['Loamy', 'Dusty', 'Rooty', 'Berm', 'Flow', 'Gnar', 'Tacky', 'Rocky', 'Shred', 'Drift'], b = ['Fox', 'Marmot', 'Elk', 'Lynx', 'Hawk', 'Goat', 'Bear', 'Pika'];
@@ -69,8 +91,9 @@ export class Board {
   async submit({ place, route, routeName, time, len, frame, ghost, look }) {
     if (!this.enabled()) return null;
     const packed = ghost && ghost.length ? packGhost(frame, ghost, look) : null;
+    await moveTimes();
     const r = await rpc('dirtline_submit', {
-      p_device: deviceId(), p_place: place, p_route: route.slice(0, 120), p_route_name: (routeName || 'Trail').slice(0, 80),
+      p_device: timesKey(), p_place: place, p_route: route.slice(0, 120), p_route_name: (routeName || 'Trail').slice(0, 80),
       p_rider: this.name(), p_time: Math.round(time * 100) / 100, p_len: Math.round(len), p_ghost: packed && packed.length <= 16000 ? packed : null,
     });
     this.cache.delete(this.key(place, route));

@@ -18,7 +18,7 @@ import { GROUP, groupEye, handOf, poseWords } from './groupshot.js';
 import { Gesture } from './gesture.js';
 import { FIND } from './finder.js';
 import { GHOST, lookCode, readLook, ghostKit, ghostName } from './ghostlook.js';
-import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } from './online.js';
+import { Board, moveTimes, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } from './online.js';
 import { route, submitFor, allowMenu } from './keys.js';
 import { say as saidHere, tip, TIPS, dress as sayPage, helpHTML } from './controls.js';
 import { TrailMap } from './trailmap.js';
@@ -49,7 +49,7 @@ import { Airborne } from './airpose.js';
 import { Legs, Pedalling, FootDown, Dab, ghostMotion } from './legs.js';
 import { clockText } from './gate.js';
 import { Splits, lineSplits, sections, sectionsHtml, splitWords, SPLIT } from './splits.js';
-import { pace as paceOf, mergeRoutes, listRoutes, routeStats, startRoute, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, refTime, routeOf, lieOf, fallsAs, MEDALS } from './runs.js';
+import { pace as paceOf, mergeRoutes, listRoutes, routeStats, startRoute, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, keep, medalTimes, medalFor, refTime, routeOf, lieOf, fallsAs, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { FUN, FUN_START, findFun, funAt, funArea } from './funmaps.js';
@@ -208,8 +208,8 @@ if (PORTAL) {
 if (PORTAL) settings.imagery = PORTAL.imagery;
 // baked spot photos (portal imagery, src/baked.js): the index comes down once, early, with the rest of the boot
 const bakedIdx = IMAGERY[settings.imagery] && IMAGERY[settings.imagery].baked ? fetchJson(IMAGERY[settings.imagery].baked, 15000).catch(() => null) : null;
-const board = new Board({ enabled: () => settings.online === '1', name: () => settings.rider });
-const saveSettings = () => localStorage.setItem('dirtline:settings', JSON.stringify(settings));
+const board = new Board({ enabled: () => settings.online === '1', name: () => settings.rider }); if (board.enabled()) moveTimes();
+const saveSettings = () => keep(localStorage, 'dirtline:settings', JSON.stringify(settings));
 const applyTuning = () => { TUNING.assist = settings.assist === '1' ? 1 : 0; TUNING.autoLevel = settings.autoLevel === '1' ? 1 : 0; };
 applyTuning();
 
@@ -312,7 +312,8 @@ function feel(ev) {
   const ms = isTouch && navigator.vibrate ? phoneBuzz(ev) : 0;
   if (ms) try { navigator.vibrate(ms); } catch { /* not allowed */ }
 }
-const records = new Records(), sketches = new Sketchbook();
+const records = new Records(localStorage, (PORTAL || {}).lines), sketches = new Sketchbook();
+records.trim();
 // records follow a trail's name, so they survive switching between map sources (ids differ)
 const routeKey = (r) => (r.name && !isDrawn(r.id) && !r.via && !r.nameless ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
 const spray = new Dust(S.scene, 200), dust = new Dust(S.scene, 160, spray); spray.setKind(WATER); spray.points.name = 'spray'; spray.points.visible = false;

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { googleEnabled, Account } from '../src/account.js';
-import { SUPABASE_URL, SUPABASE_ANON_KEY, deviceId } from '../src/online.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, timesKey } from '../src/online.js';
 import { Progress } from '../src/progress.js';
 import { fakeSupabase } from './fakesupa.js';
 
@@ -83,9 +83,34 @@ test('Account.sync: a bad account name is ignored; a bad local name is pushed as
   assert.equal(s1.settings.rider, 'LoamyFox42');
   const s2 = setup();
   s2.settings.rider = 'x';                                  // too short for NAME_RE
+  s2.a.read = 'user-1';                                     // (the account's copy was read before)
   await s2.a.sync(false);
   assert.equal(s2.a.client.log.length, 1, 'push only: no pull');
   assert.equal(upserts(s2.a)[0].rider, null);
+});
+
+test('Account.sync: nothing is pushed until the account copy has been read', async () => {
+  const s = setup(), account = { rider: 'Bradley', gear: {}, progress: { stats: { runs: 240 }, trails: ['t1', 't2', 't3'] } };
+  let up = false; const awards = s.calls.award;
+  s.a.client = fakeSupabase((table, chain) => (chain[0] && chain[0][0] === 'select' ? (up ? { data: account, error: null } : { data: null, error: { message: 'fetch failed' } }) : { data: null, error: null }));
+  assert.deepEqual(await s.a.sync(true), []);                // signing in on a weak connection
+  s.a.tick(1e15); await s.a.syncing;                         // and what follows by itself
+  await s.a.sync(false);
+  assert.equal(upserts(s.a).length, 0, 'the copy in the account is left alone');
+  assert.equal(s.a.lastSync, 0); assert.equal(s.settings.rider, 'LoamyFox42');
+  up = true; await s.a.sync(false);                          // the connection is back: read, merged, pushed
+  assert.equal(upserts(s.a).length, 1); const [row] = upserts(s.a);
+  assert.equal(row.rider, 'Bradley'); assert.equal(row.progress.stats.runs, 240); assert.deepEqual(row.progress.trails, ['t1', 't2', 't3']);
+  assert.ok(awards.length === 1 && awards[0].some((x) => x.id === 'runs1'), 'and what came with it is told'); assert.equal(s.calls.synced, 1);
+  const n = s.a.client.log.length; await s.a.sync(false); assert.equal(s.a.client.log.length, n + 1, 'from then on a push is just a push');
+  s.a.user = { id: 'user-2' }; up = false; await s.a.sync(false); assert.equal(upserts(s.a).length, 2, 'another account is read first too');
+});
+
+test('Account.sync: signing out or changing account while the copy is on its way writes nothing', async () => {
+  for (const next of [null, { id: 'user-2' }]) {
+    const s = setup(); s.a.client = fakeSupabase((table, chain) => { if (chain[0][0] === 'select') s.a.user = next; return { data: { rider: 'Remote Rider', gear: {}, progress: { stats: { runs: 9 } } }, error: null }; });
+    await s.a.sync(true); assert.equal(upserts(s.a).length, 0); assert.equal(s.progress.stats.runs, 0); assert.equal(s.settings.rider, 'LoamyFox42');
+  }
 });
 
 test('Account.sync: no account row yet -> just pushes; a failed push leaves lastSync alone', async () => {
@@ -132,7 +157,7 @@ test('Account.signedIn: claims this device\'s leaderboard times, pulls, awards u
   try {
     const { a, calls } = setup({ remote: { rider: null, gear: {}, progress: { stats: { runs: 1 } } } });
     await a.signedIn();
-    assert.deepEqual(a.client.log[0], { rpc: 'dirtline_claim_device', args: { p_device: deviceId(store) } });
+    assert.deepEqual(a.client.log[0], { rpc: 'dirtline_claim_device', args: { p_device: timesKey(store) } });
     assert.equal(calls.award.length, 1);
     assert.ok(calls.award[0].some((x) => x.id === 'runs1'));
     assert.equal(calls.synced, 1);

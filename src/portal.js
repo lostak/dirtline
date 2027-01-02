@@ -19,6 +19,7 @@ export const PORTALS = {
     sw: false,           // the portal serves the files; no service worker of ours
     imagery: 'open',     // commercially clean imagery (src/loader.js IMAGERY.open)
     weather: false,      // Open-Meteo's free service is not for sites with ads: Live light is the sun and moon there, no weather
+    lines: 600000,       // characters of ridden lines kept (src/runs.js LINES): all saves together have to fit the portal's 1 MB cloud save
     voice: false,        // no microphones: what is said can't be moderated, and the portal's players start at 13
   },
 };
