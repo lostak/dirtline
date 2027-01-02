@@ -79,8 +79,32 @@ export function phoneBuzz(ev) {
   return r && r.strong >= 0.5 ? Math.round(r.ms * 0.6) : 0;
 }
 
+// The trail in your hands: what the ground does to the bike this moment, or null (in the air there is nothing to feel, and that is how you know).
+// strong: the blows its springs take; weak: the grain of the ground, a tyre that slides, boards; left: the brake lever, which chatters when the wheel locks
+// (only controllers with motors in their triggers have that). b: the bike (src/bike.js), wood: on boards
+export const TRAIL = { LEAST: 1, BLOW: [0.38, 1.9], STRONG: 0.5, GRAIN: 0.26, FAST: 14, SLIDE: 0.4, WOOD: 0.16, LEVER: [0.1, 0.6], EVERY: 90, LONG: 120, JUMP: 0.18, FAINT: 0.035, IDLE: 10000, TICK: [0.5, 170, 7, 11] };
+const c01 = (v) => (v > 0 ? Math.min(1, v) : 0);
+export function trailFeel(b, wood = false) {
+  const T = TRAIL, v = b.speed || 0; if (!b.grounded || b.crashed || v < T.LEAST) return null;
+  const blow = c01((Math.max(Math.abs(b.suspVF || 0), Math.abs(b.suspVR || 0)) - T.BLOW[0]) / (T.BLOW[1] - T.BLOW[0])), slide = c01(b.skid) * Math.min(1, v / 6), on = c01(b.brakeOn);
+  return { blow, strong: T.STRONG * blow, weak: c01(T.GRAIN * (wood ? 0 : c01(b.rough)) * Math.min(1, v / T.FAST) + T.SLIDE * slide + (wood ? T.WOOD : 0)), left: on * (T.LEVER[0] * Math.min(1, v / T.FAST) + T.LEVER[1] * slide) };
+}
+
 export class Pad {
-  constructor(nav = typeof navigator !== 'undefined' ? navigator : null) { this.nav = nav; this.edges = new Edges(); this.index = -1; }
+  constructor(nav = typeof navigator !== 'undefined' ? navigator : null) { this.nav = nav; this.edges = new Edges(); this.index = -1; this.used = -Infinity; this.busy = this.sent = this.ticked = -Infinity; this.most = null; this.last = 0; }
+  // Once a frame, now in ms: f from trailFeel, or null. What was strongest since the last time is played every EVERY ms, a sudden blow at once; a landing
+  // is never cut short by it, nor does a controller lying on the table buzz. Without one, a phone ticks at the blows. -> what was played: 'pad', 'phone' or null
+  trail(f, now, phone = null) {
+    const T = TRAIL; if (!f) { this.most = null; this.last = 0; return null; }
+    if (now - this.used > T.IDLE) { if (!phone || f.blow < T.TICK[0] || now - this.ticked < T.TICK[1] || now < this.busy) return null; this.ticked = now; try { phone(Math.round(T.TICK[2] + T.TICK[3] * f.blow)); } catch { return null; } return 'phone'; }
+    const m = this.most ||= { strong: 0, weak: 0, left: 0 }; for (const k in m) m[k] = Math.max(m[k], f[k]);
+    if (now < this.busy || now - this.sent < T.EVERY && m.strong < this.last + T.JUMP) return null;
+    this.most = null; this.last = m.strong; if (Math.max(m.strong, m.weak, m.left) < T.FAINT) return null;
+    const gp = this.current(), act = gp && gp.vibrationActuator; if (!act || !act.playEffect) return null; this.sent = now;
+    const r = (v) => Math.round(v * 1000) / 1000, o = { duration: T.LONG, strongMagnitude: r(m.strong), weakMagnitude: r(m.weak) }, kind = act.effects && [...act.effects].includes('trigger-rumble') ? 'trigger-rumble' : 'dual-rumble';
+    if (kind === 'trigger-rumble') { o.leftTrigger = r(m.left); o.rightTrigger = 0; }
+    try { const p = act.playEffect(kind, o); if (p && p.catch) p.catch(() => {}); } catch { return null; } return 'pad';
+  }
   // the controller in use: the first connected standard-mapped pad (any pad if none is standard)
   current() {
     let list = [];
@@ -93,13 +117,13 @@ export class Pad {
   poll() {
     const gp = this.current();
     if (!gp) { this.edges.down('cam', false); this.edges.down('replay', false); return null; }
-    const s = readPad(gp);
+    const s = readPad(gp); if (s.hop || s.trick || s.sprint || s.tuck || s.cam || s.replay || s.steer || s.fwd || s.pedal || s.brake) this.used = typeof performance !== 'undefined' ? performance.now() : 0;
     s.camPress = this.edges.down('cam', s.cam);
     s.replayPress = this.edges.down('replay', s.replay);
     return s;
   }
-  rumble(r) {
-    if (!r) return false;
+  rumble(r, now = typeof performance !== 'undefined' ? performance.now() : 0) {
+    if (!r) return false; this.busy = now + r.ms;
     const gp = this.current(), act = gp && gp.vibrationActuator;
     if (!act || !act.playEffect) return false;
     try { const p = act.playEffect('dual-rumble', { duration: r.ms, strongMagnitude: r.strong, weakMagnitude: r.weak }); if (p && p.catch) p.catch(() => {}); } catch { return false; }

@@ -29,6 +29,10 @@ The portal build starts new players on Airtime Island.
 | Trails, map, riders, camera | T, M, P, C (Esc: back to the globe) | buttons top right |
 | Replay and photo | V (in a replay: Space, ← →, C, F, R to film it) | replay button top right |
 
+A game controller works too, and with *Rumble* on *Trail* you feel the ground through it: roots thump, loose ground buzzes, boards hum, a locked wheel
+chatters in the brake trigger (where the controller has a motor there), and in the air it goes quiet. A phone ticks at the hard roots. *Landings* keeps to landings
+and crashes (`src/pad.js`, checked in `tests/pad.test.js` and `tests/browser/pad.smoke.mjs`).
+
 Landing angle matters: match the slope you land on. Trail assist (on by default) helps hold the line on trails;
 auto-level in the air can be turned off for full control. Trees are solid.
 

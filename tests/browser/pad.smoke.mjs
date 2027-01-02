@@ -29,6 +29,10 @@ try {
   await page.evaluate(() => window.__set(7, 1));
   await rolled(page, p0);
   assert.equal(await page.evaluate(() => window.__dirtline.input.pedal), 1, 'RT = full pedal');
+  // the trail comes through the pad as it goes by, and not when only landings are asked for
+  const roll = () => page.evaluate(() => { const b = window.__dirtline.bike; window.__rumbles.length = 0; b.v.x = -Math.sin(b.yaw) * 10; b.v.z = -Math.cos(b.yaw) * 10; }); await roll();
+  await page.waitForFunction(() => window.__rumbles.length > 1, null, { timeout: 15000 }); assert.ok(await page.evaluate(() => window.__rumbles.some(([t, o]) => t === 'dual-rumble' && o.duration === 120 && o.weakMagnitude > 0.03 && o.strongMagnitude <= 0.5)), 'grain in the hands');
+  await page.evaluate(() => { window.__dirtline.settings.rumble = '2'; }); await roll(); await frames(page, 40); assert.equal(await page.evaluate(() => window.__rumbles.filter(([, o]) => o.duration === 120).length), 0, 'landings only'); await page.evaluate(() => { window.__dirtline.settings.rumble = '1'; });
   // left stick steers
   await page.evaluate(() => { window.__pad.axes[0] = 1; });
   await frames(page, 3);

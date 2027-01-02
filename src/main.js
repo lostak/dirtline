@@ -65,7 +65,7 @@ import { STORM, Storm, placeKey, stormy, thundery, thunderOf } from './storm.js'
 import { TiltSteer, TILT } from './tilt.js';
 import { TRICKS, BOOK, describeLanding, trickWords, trickPoints, worthTelling } from './tricks.js';
 import { STYLE_KEYS, packStyle } from './style.js';
-import { Pad, merge as mergeInput, rumbleFor, phoneBuzz } from './pad.js';
+import { Pad, merge as mergeInput, rumbleFor, phoneBuzz, trailFeel } from './pad.js';
 import { Tutorial } from './tutorial.js';
 import { Behind, ResScaler, startScale, keptScale, FrameStats, ceilOf } from './perf.js';
 import { Post } from './post.js';
@@ -306,7 +306,7 @@ addEventListener('gamepadconnected', () => { toast('Controller connected', 1800)
 addEventListener('gamepaddisconnected', () => { if (!pad.current()) { toast('Controller disconnected', 1800); showHelp(); } });
 function feel(ev) {
   sound.event(ev);
-  if (settings.rumble !== '1') return;
+  if (settings.rumble === '0') return;
   if (pad.rumble(rumbleFor(ev))) return;
   const ms = isTouch && navigator.vibrate ? phoneBuzz(ev) : 0;
   if (ms) try { navigator.vibrate(ms); } catch { /* not allowed */ }
@@ -2358,6 +2358,7 @@ function frameBody(now, ms, dt) {
   groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub, strew, [world.forest, world.bridges.shade(S.camera.position.x, S.camera.position.z, (x, z) => world.ground(x, z))], world.gardens.shade(S.camera.position.x, S.camera.position.z, performance.now()), desert, world.street ? world.street.shade(S.camera.position.x, S.camera.position.z, GSHADE[P.shade].R, pic.shadows) : null);
   const then = replay ? hearReplay() : null;
   if (!replay) { const go = bike.speed > 0.5 && !still; sound.planks = go && bike.grounded && world.onWood(bike.p.x, bike.p.z); sound.loam = go && !sound.planks ? world.loamAt(bike.p.x, bike.p.z) : 0; }
+  if (settings.rumble === '1') pad.trail(replay || still || lifted ? null : trailFeel(bike, sound.planks), now, isTouch && navigator.vibrate ? (ms) => navigator.vibrate(ms) : null);   // (the trail in your hands)
   sound.update(dt, then ? then.bike : replay || still ? QUIET : bike, then ? then.pedal : !replay && !still && !!ride.legs && ride.legs.turning, replay || still ? 0 : inp.brake);
   heardNow = false;
   if (replay) replayFrame(dt, now);
