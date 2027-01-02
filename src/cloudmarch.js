@@ -8,7 +8,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { CLOUDS, CLOUD_NOISE_GLSL } from './cloudshade.js';
 
-export const DECK = { BASE: CLOUDS.BASE, THICK: 780, THIN: 0.022, LIFT: 0.08, FROM: 0.0, FULL: 0.24, SHAPE: 1500, FINE: 400, RISE: 1.6 };   // m: how high the undersides are over you, how deep the deck; how much light a metre of cloud stops; LIFT: how the far ones crowd toward the horizon; noise over the edge of the shade where a cloud begins, and where it is at its thickest; m a repeat of the noises; m/s the billows rise in it
+export const DECK = { BASE: CLOUDS.BASE, THICK: 780, THIN: 0.022, LIFT: 0.08, FROM: 0.0, FULL: 0.24, SHAPE: 1500, FINE: 400, RISE: 1.6, WIDTH: 420, ROUND: 8, LOW: 0.2 };   // m: how high the undersides are over you, how deep the deck; how much light a metre of cloud stops; LIFT: how the far ones crowd toward the horizon; noise over the edge of the shade where a cloud begins, and where it is at its thickest; m a repeat of the noises; m/s the billows; WIDTH, ROUND: how far round about, m, and at how many spots, there has to be cloud for one to grow high; LOW: how high the smallest gets, of the deck rise in it
 export const MARCH = { SIZE: { low: 1024, medium: 1024, high: 1280 }, STEPS: { low: 48, medium: 56, high: 72 }, TILE: 64, EVERY: { low: 2, medium: 2, high: 2 }, FIRST: 5, HURRY: 3, AGE: 24, FAR: 220, TURN: 0.03, COVER: 0.02, SUDDEN: 0.25, FADE: 5, QUICK: 1.2, COVERS: 256, WIDE: 19000 };
 // tiles: one every EVERY frames, FIRST a frame until there is a picture, HURRY after a sudden change; s and m (as the clouds see you go) and radians of sun before the next; s of fading; the picture of where there is cloud: its size and half its width in m
 export const RIM = 0.94;                   // how far out the picture is marched, of half its width: about 1.6 degrees over the horizon
@@ -28,6 +28,9 @@ export function tilesOf(size, yaw = null, tile = MARCH.TILE) {
   } return out.sort((a, b) => a[2] - b[2]);
 }
 
+/** How high a cloud grows at x, z (share of the deck), by how much cloud (cover(x, z), 0..1) there is there and round about: the shader's own sum (COVER, and body) */
+export function growsTo(cover, x, z) { let m = cover(x, z); for (let i = 0; i < DECK.ROUND; i++) { const a = i * 2 * Math.PI / DECK.ROUND; m += cover(x + Math.cos(a) * DECK.WIDTH, z + Math.sin(a) * DECK.WIDTH); } m /= DECK.ROUND + 1; return DECK.LOW + (1 - DECK.LOW) * m * (2 - m); }
+
 const F = (v) => v.toFixed(5), v2 = () => ({ value: new THREE.Vector2() }), blank = (d, Class = THREE.DataTexture, ...a) => { const t = new Class(d, ...a); t.needsUpdate = true; return t; };
 /** What the sky's shader reads (src/clouds.js), and the stars'. volK: how much of a picture there is yet, how much of it is the second, and how much of it shows (none under a closed lid of cloud) */
 export const VOL_U = { volA: { value: blank(new Uint8Array(4), THREE.DataTexture, 1, 1) }, volB: { value: blank(new Uint8Array(4), THREE.DataTexture, 1, 1) }, volAt: { value: new THREE.Vector4() }, volK: { value: new THREE.Vector3(0, 0, 1) } };
@@ -37,12 +40,16 @@ vec2 volMap(vec2 q) { return q * (0.5 / (1.0 + sqrt(1.0 + dot(q, q)))) + 0.5; }
 vec4 volume(vec3 d) { vec2 q = d.xz / (d.y + ${F(DECK.LIFT)}); vec4 a = volK.y < 1.0 ? textureLod(volA, volMap(q + volAt.xy), 0.0) : vec4(0.0); if (volK.y > 0.0) a = mix(a, textureLod(volB, volMap(q + volAt.zw), 0.0), volK.y); return a * volK.x; }`;
 
 const COVER = `varying vec2 vQ; uniform vec2 at; uniform float edge; ${CLOUD_NOISE_GLSL}
-void main() { float n = cloudNoise((at + vQ * ${F(MARCH.WIDE)}) / ${CLOUDS.SCALE.toFixed(1)}); gl_FragColor = vec4(smoothstep(edge + ${F(DECK.FROM)}, edge + ${F(DECK.FULL)}, n), 0.0, 0.0, 1.0); }`;
+float coverAt(vec2 p) { return smoothstep(edge + ${F(DECK.FROM)}, edge + ${F(DECK.FULL)}, cloudNoise(p / ${CLOUDS.SCALE.toFixed(1)})); }
+void main() {                                                           // r: how much cloud; g: how high it grows, by how much there is round about: a small one on its own stays low and wide, and the tops are round
+  vec2 p = at + vQ * ${F(MARCH.WIDE)}; float c = coverAt(p), m = c; for (int i = 0; i < ${DECK.ROUND}; i++) { float a = float(i) * ${F(2 * Math.PI / DECK.ROUND)}; m += coverAt(p + vec2(cos(a), sin(a)) * ${F(DECK.WIDTH)}); } m *= ${F(1 / (DECK.ROUND + 1))};
+  gl_FragColor = vec4(c, m * (2.0 - m), 0.0, 1.0);
+}`;
 const FRAG = `precision highp sampler3D; varying vec2 vQ; uniform vec2 at; uniform sampler2D cover; uniform sampler3D billow; uniform vec3 sun; uniform float steps; uniform float rise;
 float body(vec3 p, bool fine) {                                         // p: m, y over the undersides, xz from right over you
   float a = p.y * ${F(1 / DECK.THICK)}; if (a <= 0.0 || a >= 1.0) return 0.0;
-  float c = textureLod(cover, p.xz * ${F(0.5 / MARCH.WIDE)} + 0.5, 0.0).r; if (c <= 0.004) return 0.0;
-  float tall = 0.25 + 0.75 * c, h = a / tall; if (h >= 1.0) return 0.0;
+  vec2 got = textureLod(cover, p.xz * ${F(0.5 / MARCH.WIDE)} + 0.5, 0.0).rg; float c = got.r; if (c <= 0.004) return 0.0;
+  float tall = ${F(DECK.LOW)} + ${F(1 - DECK.LOW)} * got.g, h = a / tall; if (h >= 1.0) return 0.0;
   vec3 q = vec3(p.xz + at, p.y - rise).xzy;
   vec2 n = textureLod(billow, q * ${F(1 / DECK.SHAPE)}, 0.0).rg;
   float much = min(0.62 + 0.3 * c, c * 1.9) *  smoothstep(0.0, 0.2 / tall, h + 0.05) * (1.0 - h * h * h), s = n.r * (0.75 + 0.25 * h) + 0.25 * (1.0 - h) + much * 1.12 - 1.0;      // what sticks out of a level that is the lower the more cloud there is
@@ -73,7 +80,7 @@ export class CloudMarch {
     const target = (s, format) => new THREE.WebGLRenderTarget(s, s, { depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format }), size = MARCH.SIZE[tier] || MARCH.SIZE.low;
     if (!this.mat) {
       const mat = (fragmentShader, uniforms) => new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, vertexShader: VERT, fragmentShader, uniforms });
-      this.where = target(MARCH.COVERS, THREE.RedFormat); this.at = v2(); this.wide = mat(COVER, { at: this.at, edge: { value: 1 } });
+      this.where = target(MARCH.COVERS, THREE.RGFormat); this.at = v2(); this.wide = mat(COVER, { at: this.at, edge: { value: 1 } });
       this.mat = mat(FRAG, { at: v2(), cover: { value: this.where.texture }, billow: { value: this.noise }, sun: { value: new THREE.Vector3(0, 1, 0) }, steps: { value: 36 }, rise: { value: 0 } });
       this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); this.quad.frustumCulled = false; this.scene = new THREE.Scene(); this.scene.add(this.quad); this.cam = new THREE.Camera();
     }

@@ -113,3 +113,12 @@ test('clouds: a plain sky until the worker has them ready, once; then they fade 
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'); assert.ok(main.includes("mark('riding'); world.growSky();"), 'the start does not wait for them');
   const t = performance.now(); fadeClouds(t + SKYC.FADE * 500); assert.ok(CLOUD_U.skyIn.value > 0.4 && CLOUD_U.skyIn.value < 0.6); fadeClouds(t + SKYC.FADE * 1100); assert.equal(CLOUD_U.skyIn.value, 1);
 });
+
+test('a small cloud on its own stays low and wide, a big one towers, and no cloud is a cone', async () => {
+  const { growsTo } = await import('../src/cloudmarch.js'), round = (r) => (x, z) => { const d = Math.hypot(x, z) / r; return d >= 1 ? 0 : 1 - d * d * (3 - 2 * d); };
+  const small = growsTo(round(300), 0, 0), big = growsTo(round(1400), 0, 0); near(growsTo(() => 1, 5, 5), 1, 1e-9); near(growsTo(() => 0, 5, 5), DECK.LOW, 1e-9);
+  assert.ok(small * DECK.THICK < 2 * 300, `a cloud 600 m wide is ${small * DECK.THICK} m high`); assert.ok(small < 0.45 && big > 0.85, `small ${small}, big ${big}`);
+  // (halfway out to the rim a cone has lost half of its height over the lowest, a heap of cloud much less)
+  const half = (growsTo(round(1400), 700, 0) - DECK.LOW) / (big - DECK.LOW); assert.ok(half > 0.6, `halfway out it still has ${half}`);
+  const src = readFileSync(new URL('../src/cloudmarch.js', import.meta.url), 'utf8'); assert.ok(src.includes('gl_FragColor = vec4(c, m * (2.0 - m), 0.0, 1.0);') && src.includes('* got.g, h = a / tall;') && src.includes('THREE.RGFormat)'), 'the shader goes by the same');
+});

@@ -61,6 +61,8 @@ export function seenHere(world, x, z, d) {
 export const VERGE = { GAP: 0.14, LOW: 0.55, WIDE: 1.1, FROM: 0.7, TO: 2.2 }, STEEP = 0.78;
 // ... and in dry country (juniperShare) most of the ground is bare between the shrubs
 export const STEPPE = 0.35;
+// how dried out a tuft is where the climate is dry (steppe 0..1); lot 0..1: some are greener than others
+export const sunDried = (steppe, lot) => steppe * Math.min(1, 0.72 + 0.5 * lot);
 const STRAW = [1.3, 1.06, 0.55];      // dried grass, times the ground's own brightness
 const DUFF = [0.06, 0.04, 0.018];     // linear: sRGB ~ (70, 56, 36), dry needles in shade
 // on a slope a tuft leans this far from upright to square with the ground, and so takes the sun as the ground does
@@ -321,7 +323,7 @@ export class Grass {
       // the ground's own colour here: how thick the grass is, and what colour
       const own = world.coverAt && world.coverAt(gx, gz); let dry = 0; if (own === undefined && !wait) wait = [gx, gz];
       c.setRGB(...(own || tint).map((v) => v / 255), THREE.SRGBColorSpace);
-      if (own) { const w = hayed(moored(coverOf(c.r, c.g, c.b), c.r * 0.3 + c.g * 0.59 + c.b * 0.11), [c.r, c.g, c.b], 1 - straw); if (hash(i - 47, j + 83) > (w.moor || 0) * STAND.moor + w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = Math.max(1 - w.veg, steppe * 0.6) * 0.8; }
+      if (own) { const w = hayed(moored(coverOf(c.r, c.g, c.b), c.r * 0.3 + c.g * 0.59 + c.b * 0.11), [c.r, c.g, c.b], 1 - straw); if (hash(i - 47, j + 83) > (w.moor || 0) * STAND.moor + w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = Math.max(1 - w.veg, sunDried(steppe, h2)) * 0.8; }
       if (steppe > 0 && hash(i + 61, j - 29) < steppe * (1 - STEPPE)) continue;
       const sc = (0.75 + h1 * 0.6) * (this.q.size || 1) * (VERGE.LOW + (1 - VERGE.LOW) * verge);
       q.setFromAxisAngle(up, h2 * 6.283).premultiply(tq.setFromUnitVectors(up, nv.set(nr.x * LEAN, 1 + (nr.y - 1) * LEAN, nr.z * LEAN).normalize()));
@@ -329,7 +331,7 @@ export class Grass {
       m.compose(p, q, s); mat.push(...m.elements);
       const v = 0.85 + h2 * 0.3;
       { const k = shadowShare(c.r * 0.3 + c.g * 0.59 + c.b * 0.11), G = SHADOWED.GRASS; if (k > 0) c.setRGB(c.r + (G[0] - c.r) * k, c.g + (G[1] - c.g) * k, c.b + (G[2] - c.b) * k); }
-      const glade = cv * (this.far ? 0 : lightOf(off)); dry *= 1 - glade;   // (the ground there wears the crowns' green in the photo, whatever the open land round it looks like, and so does its grass)
+      const glade = cv * (this.far ? 0 : lightOf(off)); dry *= 1 - glade * (1 - steppe);   // (the ground there wears the crowns' green in the photo, whatever the open land round it looks like, and so does its grass)
       c.setRGB(...meadow([c.r, c.g, c.b], hue)); if (glade > 0) { const u = (c.r * 0.3 + c.g * 0.59 + c.b * 0.11) * (1 - glade * (1 - GLADE.LIGHT)), k = glade * GLADE.K; c.setRGB(c.r + (u * hue[0] - c.r) * k, c.g + (u * hue[1] - c.g) * k, c.b + (u * hue[2] - c.b) * k); } const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
       c.setRGB(...[c.r, c.g, c.b].map((u, k) => u + (l * STRAW[k] - u) * dry));
       if (cv > 0) { const k = (cv - glade) * 0.42; c.setRGB(c.r + (DUFF[0] - c.r) * k, c.g + (DUFF[1] - c.g) * k, c.b + (DUFF[2] - c.b) * k); }

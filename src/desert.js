@@ -170,5 +170,5 @@ export class Desert {
     if (this.chunks.size > want.length * 3) for (const key of this.chunks.keys()) { const ci = Math.round(key / 100003), cj = key - ci * 100003; if (Math.hypot(ci * C - x, cj * C - z) > reach * 2) this.chunks.delete(key); }
   }
   // its shadow on the ground, as src/groundshade.js takes it
-  shade(ch, k, i, a, g) { const at = (ch.lie ||= new Map()), id = k * 1e4 + i; let o = at.get(id); if (!o) { const [x, y, z, size] = a.subarray(i, i + 4), [, , , , wide, high] = DESERT.KINDS[k]; at.set(id, (o = { x, y, z, r: wide * size * 0.8, h: high * size * 0.8, fx: (y - g(x + 0.6, z)) / 0.6, fz: (y - g(x, z + 0.6)) / 0.6 })); } return o; }
+  shade(ch, k, i, a, g) { const at = (ch.lie ||= new Map()), id = k * 1e4 + i; let o = at.get(id); if (!o) { const [x, y, z, size] = a.subarray(i, i + 4), [, , , , wide, high] = DESERT.KINDS[k]; at.set(id, (o = { x, y, z, r: wide * size * (k ? 0.8 : 1), h: high * size * 0.8, blades: !k,  fx: (y - g(x + 0.6, z)) / 0.6, fz: (y - g(x, z + 0.6)) / 0.6 })); } return o; }
 }
