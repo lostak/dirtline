@@ -11,7 +11,7 @@ import { SKIN_PARS, SKIN_SHEEN, skinLights, skinNormal } from './skins.js';
 import { windowLight } from './scene.js';
 import { WINDOW_GLSL, softOn } from './softlight.js';
 import { pxToLat, pxToLon } from './geo.js';
-import { ringArea, triangulate, WaterIndex, faceUp } from './water.js';
+import { ringArea, triangulate, WaterIndex, boxOf, faceUp } from './water.js';
 import { COAT, BAY, WARES, LAYERS } from './facade-paint.js';
 import { GOODS, WARE } from './ware-paint.js';
 import { shopLift, shopRuns, wareOf } from './shops.js';
@@ -79,6 +79,50 @@ export function buildingsFromTile(layers, z, tx, ty, frame) {
     }
   }
   return out;
+}
+
+// The houses a bike trail runs through: built since the trail was mapped, or drawn a little off, and a rider came to a wall in the middle of the
+// trail (Hafjell, Finale Ligure). The trail wins: a house it only cuts a part off (a trail past the corner of a lift station) ends ROOM m beside it, where KEEP
+// of it is left; else the house is left out. LEAST: m of trail inside that count; at a trail's own end END m, as it may well end at a door
+export const THROUGH = { STEP: 0.5, LEAST: 1, END: 6, ROOM: 2.2, KEEP: 0.6 };
+// index: the trails' (src/trails.js TrailIndex), which knows the stretches near a house, so that thousands of houses take no time.
+// -> [{ b, pts }]: the house, and the trail's points in it
+export function ridThrough(list, index) {
+  const out = [], T = THROUGH, C = index.cell;
+  for (const b of list) {
+    const [x0, x1, z0, z1] = boxOf(b); let of = null;
+    for (let i = Math.floor(x0 / C); i <= x1 / C; i++) for (let j = Math.floor(z0 / C); j <= z1 / C; j++) { const a = index.map.get(i * 73856093 ^ j * 19349663); if (a) for (let k = 0; k < a.length; k += 2) { const t = index.trails[a[k]]; if (t.kind !== 'mtb') continue; of ||= new Map(); let q = of.get(t); if (!q) of.set(t, (q = new Set())); q.add(a[k + 1]); } }
+    if (!of) continue; const inside = (x, z) => x > x0 && x < x1 && z > z0 && z < z1 && within(b.outer, x, z) && !(b.holes || []).some((h) => within(h, x, z));
+    for (const [t, q] of of) {
+      let pts = null, s = 0, first = 0, end = false, last = -1; const stop = (at, atEnd) => { if (pts && at - first >= (end || atEnd ? T.END : T.LEAST)) out.push({ b, pts }); pts = null; };
+      for (const i of [...q].sort((a, c) => a - c)) {
+        const a = t.pts[i - 1], c = t.pts[i], l = Math.hypot(c.x - a.x, c.z - a.z), n = Math.max(1, Math.ceil(l / T.STEP)); if (i !== last + 1) stop(s, false); last = i;
+        for (let k = i === 1 ? 0 : 1; k <= n; k++) { const at = s + l * k / n, x = a.x + (c.x - a.x) * k / n, z = a.z + (c.z - a.z) * k / n; if (!inside(x, z)) { stop(at, false); continue; } if (!pts) { pts = []; first = at; end = i === 1 && k === 0; } pts.push([x, z]); }
+        s += l;
+      }
+      stop(s, last === t.pts.length - 1);
+    }
+  }
+  return out;
+}
+// what is left of a house beside a trail through it: its outline on the bigger side, or null
+export function cutBack(b, pts) {
+  const [ax, az] = pts[0], [bx, bz] = pts[pts.length - 1], l = Math.hypot(bx - ax, bz - az), whole = Math.abs(ringArea(b.outer)); if (l < 0.5 || (b.holes && b.holes.length)) return null;
+  const nx = -(bz - az) / l, nz = (bx - ax) / l, side = ([x, z]) => (x - ax) * nx + (z - az) * nz; let best = null, most = THROUGH.KEEP * whole;
+  for (const k of [1, -1]) {
+    const edge = Math.max(0, ...pts.map((p) => side(p) * k)) + THROUGH.ROOM, d = b.outer.map((p) => side(p) * k - edge), r = []; let cuts = 0;
+    b.outer.forEach((p, i) => { const j = (i + 1) % b.outer.length, q = b.outer[j]; if (d[i] >= 0) r.push(p); if (d[i] >= 0 !== d[j] >= 0) { const f = d[i] / (d[i] - d[j]); cuts++; r.push([p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]); } });
+    if (cuts > 2 || r.length < 3) continue; const a = Math.abs(ringArea(r)); if (a >= most) { most = a; best = r; }
+  }
+  return best;
+}
+// the houses with every bike trail free
+export function freeTrails(list, index) {
+  let look = list; for (let n = 0; n < 3 && look.length; n++) {
+    const of = new Map(); for (const { b, pts } of ridThrough(look, index)) if (!of.has(b)) { const r = n < 2 && cutBack(b, pts); of.set(b, r ? { ...b, outer: r } : null); } if (!of.size) break;
+    list = list.flatMap((b) => (!of.has(b) ? [b] : of.get(b) ? [of.get(b)] : [])); look = [...of.values()].filter(Boolean);   // (only what was cut is looked at again: another trail may run through it)
+  }
+  return list;
 }
 
 // The map has some houses twice, or a house and its parts one in the other: walls in the same place flicker. Of two, the smaller one is

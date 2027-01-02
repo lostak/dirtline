@@ -191,6 +191,7 @@ each other; who has handed over is set down at their next flags (`src/relay.js`,
 
 - Trails, MTB routes, ski runs, lifts: © OpenStreetMap contributors (ODbL), via the Overpass API, cached in the browser. When the public Overpass servers are busy, paths, tracks and lifts come from [OpenFreeMap](https://openfreemap.org) vector tiles (OpenMapTiles schema) instead, and a late Overpass answer upgrades them between runs
 - A bike trail without a name on the map goes by the bike route it is part of, or by the lift it starts or ends at ("Mont Chéry trail 1"); the daily and the cup keep to trails with a name of their own (`src/runs.js mergeRoutes`, `tests/routes.accuracy.test.js`)
+- Which paths are bike trails: what the map rates or marks for bikes, bike park lines it has as cycle paths, and since Jan 2 2027 also paths with a name that bikes may ride or a bike route runs over, and the few parks it only has names of (`src/trails.js isLine, isRidden, KNOWN`). A house that stands on a bike trail ends beside it or is left out (`src/buildings.js freeTrails`)
 - Ski area index: [OpenSkiMap](https://openskimap.org) (OSM-derived), rebuilt monthly by `.github/workflows/index.yml`
 - Terrain: Terrarium tiles from AWS Open Data (Mapzen/Tilezen: SRTM, USGS 3DEP, Copernicus and national lidar)
 - Imagery: Esri World Imagery (free for non-commercial use), or Sentinel-2 cloudless by EOX (settings)
