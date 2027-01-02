@@ -176,6 +176,8 @@
 <link rel="modulepreload" href="src/slender.js">
 <link rel="modulepreload" href="src/stature.js">
 <link rel="modulepreload" href="src/still.js">
+<link rel="modulepreload" href="src/goals.js">
+<link rel="modulepreload" href="src/trailgoals.js">
 <link rel="modulepreload" href="src/golf-at.js">
 <link rel="modulepreload" href="src/hay-at.js">
 <link rel="modulepreload" href="src/grove-at.js">
@@ -480,6 +482,14 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 #runInfo{font-size:12px;color:var(--dim)}
 #runMedals{display:flex;gap:10px;justify-content:center;font-size:11.5px;font-variant-numeric:tabular-nums;margin-top:3px;color:var(--dim)}
 #runMedals:empty{display:none}#runMedals .sea b{color:var(--ink);margin-left:3px}
+#runGoals{display:flex;gap:10px;justify-content:center;font-size:11.5px;font-variant-numeric:tabular-nums;margin-top:3px;color:var(--dim);white-space:nowrap}#runGoals:empty,#runBox.racing #runGoals{display:none}
+.gl{display:inline-flex;align-items:center;gap:5px}.gl b{color:var(--ink);font-weight:600}.gl.on{color:var(--ink)}.gl.lost{opacity:.5;text-decoration:line-through}
+.gl>i,.gls>i{flex:none;width:8px;height:8px;border:1.5px solid rgba(255,255,255,.42);transform:rotate(45deg);border-radius:1.5px}.gl.on>i,.gls>i.on{background:var(--acc2);border-color:var(--acc2)}
+.gls{display:inline-flex;gap:5px;margin-right:8px;vertical-align:1px}.gls>i{width:6px;height:6px}
+#resGoals{display:flex;gap:6px;margin:10px 0 2px}#resGoals:empty{display:none}#resGoals .gl{flex:1 1 0;min-width:0;flex-direction:column;gap:7px;padding:10px 6px 8px;border-radius:10px;background:rgba(255,255,255,.05);font-size:12.5px;line-height:1.25;color:var(--dim)}
+#resGoals .gl.on{color:var(--ink);background:rgba(255,255,255,.09)}#resGoals .gl>i{width:11px;height:11px}#resGoals small{display:block;font-size:12px;color:var(--dim);margin-top:2px}#resGoals .gl.new>i{animation:goalIn .6s cubic-bezier(.2,1.6,.4,1) .25s both}
+@keyframes goalIn{from{transform:rotate(-135deg) scale(0)}to{transform:rotate(45deg) scale(1)}}@media (prefers-reduced-motion:reduce){#resGoals .gl.new>i{animation:none}}
+#result.sea #resGoals{display:none}
 #runMedals .mt{display:inline-flex;align-items:center;gap:4px;transition:opacity .3s}
 #runMedals .mt.gone{opacity:.35;text-decoration:line-through}
 #runMedals .mt.got{color:var(--ink)}
@@ -847,6 +857,7 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
   body.touch:not(.is-result,#_) #achToast{top:calc(300px + var(--sat));max-width:calc(100vw - 88px)}   /* under the clock, the map and the banners */
   #runTime{font-size:28px}
   #runInfo{display:none}
+  #runGoals{gap:7px;font-size:11px}#runGoals .gl:first-child>span{display:none}#runGoals .gl{gap:4px}
   body.touch #bkRiders:has(.jam){display:grid;grid-template-columns:minmax(0,1fr);gap:0;line-height:1.2}body.touch #bkRiders .jam{padding-right:6px}body.touch #bkRiders .jam b{flex:1;max-width:none;min-width:0}body.touch #bkRiders .jam:nth-child(3):not(.turn){display:none}
   body.touch #bikeBox{left:calc(118px + var(--sal));right:calc(60px + var(--sar));width:auto;max-width:none;transform:none;top:calc(78px + var(--sat))}
   body.touch.bikegame #runBox{top:calc(196px + var(--sat));padding:1px 12px}body.touch.bikegame #runBox>:not(#runTop){display:none}
@@ -874,6 +885,8 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
   body.touch.bikegame #toast,body.touch.bikegame #groupBanner,body.touch.bikegame #stageBar{top:calc(160px + var(--sat))}
   body.touch #bikeBox{top:calc(56px + var(--sat));max-width:330px}body.touch.bikegame #runBox{top:calc(10px + var(--sat));min-width:0;padding:1px 12px}body.touch.bikegame #runBox>:not(#runTop){display:none}
   #result{top:calc(50% + (var(--sat) - var(--sab)) / 2);max-height:calc(100% - var(--sat) - var(--sab) - 16px);overflow:auto;padding:14px 22px}
+  #result:not(.stage):not(.sea){scroll-padding-bottom:100px}
+  body.touch #runInfo:not(:empty):has(~ #runGoals:not(:empty)){display:none}#result:not(.stage):not(.sea) .row{position:sticky;bottom:-14px;margin:8px -22px -14px;padding:8px 22px 10px;background:#181e1a;gap:6px}#result:not(.stage):not(.sea) .row .btn{min-height:36px;padding:0 12px;font-size:13px}
   #result h3{font-size:48px}#result.sea .row{bottom:-14px;margin:8px -22px -14px;padding:8px 22px 10px;flex-wrap:nowrap}#result.sea .row .btn{padding:0 11px;font-size:13px;white-space:nowrap;flex:0 0 auto}#result.sea #resCup{flex:1 0 auto}#result.sea #resCup span,#result.sea kbd{display:none}
   #result.stage .row{position:sticky;bottom:-14px;margin:8px -22px -14px;padding:8px 22px 10px;background:rgba(24,30,26,.94);flex-wrap:nowrap}#result.stage .row .btn{padding:0 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#result.stage .row .btn:not(#resNext){flex:0 0 auto}#result.stage kbd,#result.stage #resMedal{display:none}   /* the way on, without scrolling for it */
   #stick{width:130px;height:130px}
@@ -1142,7 +1155,7 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
     <button class="icon-btn" id="bSettings" title="Settings and controls" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     <button class="icon-btn" id="bExit" title="Back to the map (Esc)" aria-label="Back to the map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></button>
   </div>
-  <div id="runBox" class="glass hide"><div id="runTop"><div id="runPlace" class="hide"><b></b><i></i></div><div id="runTime">0:00.00</div></div><div id="runSplit" class="hide" role="status"></div><div id="runInfo"></div><div id="runMedals"></div><div id="runBar"><i></i></div><div id="runRace" class="hide" aria-live="off"></div></div>
+  <div id="runBox" class="glass hide"><div id="runTop"><div id="runPlace" class="hide"><b></b><i></i></div><div id="runTime">0:00.00</div></div><div id="runSplit" class="hide" role="status"></div><div id="runInfo"></div><div id="runMedals"></div><div id="runGoals"></div><div id="runBar"><i></i></div><div id="runRace" class="hide" aria-live="off"></div></div>
   <div id="pop"><h3></h3><div></div></div>
   <div id="bal" aria-hidden="true"><b></b><i></i><small></small></div>
   <div id="prompt" class="glass hide"><span id="promptText"></span><button class="btn go sm" id="promptGo"><span id="promptDo">Ride lift</span> <kbd>E</kbd></button></div>
@@ -1156,7 +1169,7 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
   </div>
   <div id="mini" class="glass"><canvas id="miniC" width="340" height="340"></canvas></div>
   <div id="toast" class="glass hide"></div>
-  <div id="result" class="glass hide"><div class="rk" id="resKind">Finished</div><h3 id="resTime">0:00.00</h3><div id="resSub" class="muted"></div><div id="resMedal"></div><div id="resParts"></div><div id="resCoach"></div><div id="resDaily"></div><div id="resGroup"></div><div id="resBoard"></div>
+  <div id="result" class="glass hide"><div class="rk" id="resKind">Finished</div><h3 id="resTime">0:00.00</h3><div id="resSub" class="muted"></div><div id="resMedal"></div><div id="resGoals"></div><div id="resParts"></div><div id="resCoach"></div><div id="resDaily"></div><div id="resGroup"></div><div id="resBoard"></div>
     <div class="row"><button class="btn go hide" id="resNext"></button><button class="btn go hide" id="resCup"></button><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn hide" id="resRace">Race this trail</button><button class="btn" id="resReplay">Watch replay <kbd>V</kbd></button><button class="btn hide" id="resDailyCal">Calendar</button><button class="btn" id="resClose">Close</button></div></div>
   <div id="count" class="hide"></div>
   <div id="peaks" aria-hidden="true"></div>

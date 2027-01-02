@@ -8,6 +8,7 @@ import { PUMP, paceOf } from './pumptrack.js';
 import { logDaily, cleanDailyLog, mergeDailyLog } from './daily.js';
 import { logCup, cleanCups, mergeCups, cupsRidden } from './cup.js';
 import { cleanSeason, mergeSeasons } from './season.js';
+import { GOALS, cleanGoals, countOf } from './goals.js';
 // Gear. `free` items are always there; the rest unlock with an achievement or a rider level.
 export const GEAR = {
   frame: [
@@ -115,6 +116,9 @@ export const ACH = [
   A('daily2', 'Daily', 'Habit forming', 'Finish 10 daily trails', 'daily', 10, 500),
   A('cup1', 'Daily', 'Cup rider', 'Ride all three stages of a weekly cup', 'cups', 1, 300),
   A('cup2', 'Daily', 'A whole season', 'Ride all three stages of 8 weekly cups', 'cups', 8, 1000),
+  A('goal1', 'Trails', 'Hat trick', 'Reach all three goals of a trail', 'goalTrails', 1, 200),
+  A('goal2', 'Trails', 'By the book', 'Reach all three goals on 25 trails', 'goalTrails', 25, 1000),
+  A('goal3', 'Trails', 'All at once', 'Reach all three goals of a trail in one run', 'goalRuns', 1, 400),
   A('sea1', 'Racing', 'Into the final', 'Qualify for the final of a season round', 'seaFinals', 1, 150),
   A('sea2', 'Racing', 'Hot seat', 'Win a round of the season', 'seaWins', 1, 500),
   A('sea3', 'Racing', 'Season champion', 'Win a season, in any class', 'seaTitles', 1, 1500),
@@ -171,12 +175,12 @@ export function levelOf(xp) {
   return { level: L, into: xp - levelXp(L), need: levelXp(L + 1) - levelXp(L) };
 }
 
-const STATS = { seaFinals: 0, seaWins: 0, seaTitles: 0, masses: 0, massPassed: 0, massWins: 0, nights: 0, nightWins: 0, cups: 0, hides: 0, hideWins: 0, seekWins: 0, finds: 0, shows: 0, showBest: 0, showWins: 0, relays: 0, relayWins: 0, relayGold: 0, handBest: 0, drills: 0, noses: 0, pumpLaps: 0, pumpGold: 0, pumpBest: 0, pumpCatches: 0, dashes: 0, dashWins: 0, fires: 0, thanked: 0, sweeps: 0, dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, barspins: 0, tailwhips: 0, supermans: 0, nohanders: 0, bigManual: 0, bigLine: 0, ladders: 0, gaps: 0, drops: 0, hips: 0, walls: 0, lakes: 0, jamBest: 0, jamWins: 0, jams: 0, foxBest: 0, foxWins: 0, foxes: 0, fives: 0, crewGoals: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0, towed: 0, slaloms: 0, slalomWins: 0 };
+const STATS = { goals: 0, goalTrails: 0, goalRuns: 0, seaFinals: 0, seaWins: 0, seaTitles: 0, masses: 0, massPassed: 0, massWins: 0, nights: 0, nightWins: 0, cups: 0, hides: 0, hideWins: 0, seekWins: 0, finds: 0, shows: 0, showBest: 0, showWins: 0, relays: 0, relayWins: 0, relayGold: 0, handBest: 0, drills: 0, noses: 0, pumpLaps: 0, pumpGold: 0, pumpBest: 0, pumpCatches: 0, dashes: 0, dashWins: 0, fires: 0, thanked: 0, sweeps: 0, dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, barspins: 0, tailwhips: 0, supermans: 0, nohanders: 0, bigManual: 0, bigLine: 0, ladders: 0, gaps: 0, drops: 0, hips: 0, walls: 0, lakes: 0, jamBest: 0, jamWins: 0, jams: 0, foxBest: 0, foxWins: 0, foxes: 0, fives: 0, crewGoals: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0, towed: 0, slaloms: 0, slalomWins: 0 };
 
 // XP from the counts alone (the profile page computes a public rider's level the same way)
 export function xpFrom({ stats = {}, trails = 0, places = 0, medals = {}, unlocked = [] }) {
   const s = { ...STATS, ...stats };
-  let xp = s.dist / 100 + s.vert / 10 + s.air * 2 + s.runs * 40 + trails * 30 + places * 60 + s.perfects * 5 + (s.flips + s.spins + s.tailwhips) * 20 + (s.barspins + s.supermans + s.nohanders) * 10 + s.whips * 5 + s.lifts * 10 + s.trainPoints / 20;
+  let xp = s.dist / 100 + s.vert / 10 + s.air * 2 + s.runs * 40 + trails * 30 + places * 60 + s.perfects * 5 + (s.flips + s.spins + s.tailwhips) * 20 + (s.barspins + s.supermans + s.nohanders) * 10 + s.whips * 5 + s.lifts * 10 + s.trainPoints / 20 + s.goals * GOALS.XP;
   xp += (medals.bronze || 0) * 20 + (medals.silver || 0) * 40 + (medals.gold || 0) * 80;
   const done = new Set(unlocked);
   for (const a of ACH) if (done.has(a.id)) xp += a.xp;
@@ -256,11 +260,12 @@ export class Progress {
     // saved bike setups and followed riders (src/fits.js merges them; stored raw here)
     this.presets = mergePresets(d.presets, null);
     this.follows = mergeFollows(d.follows);
+    this.goals = cleanGoals(d.goals);   // the goals done on each trail (src/goals.js): { trail: bits }
     this.medals = {};
     if (d.medals && typeof d.medals === 'object') for (const [k, v] of Object.entries(d.medals)) if (v >= 1 && v <= 3) this.medals[k] = v | 0;
   }
   toJSON() {
-    return { v: 1, dailyDone: this.dailyDone || null, dailyDays: [...this.dailyDays].sort().slice(-400), dailyLog: cleanDailyLog(this.dailyLog), cups: cleanCups(this.cups), ...(this.season && { season: this.season }), stats: this.stats, trails: [...this.trails].slice(-3000), places: [...this.places].slice(-500), clearedAt: [...this.clearedAt], medals: this.medals, unlocked: this.unlocked, presets: this.presets, follows: this.follows, updated: this.updated };
+    return { v: 1, dailyDone: this.dailyDone || null, dailyDays: [...this.dailyDays].sort().slice(-400), dailyLog: cleanDailyLog(this.dailyLog), cups: cleanCups(this.cups), ...(this.season && { season: this.season }), ...(Object.keys(this.goals).length && { goals: this.goals }), stats: this.stats, trails: [...this.trails].slice(-3000), places: [...this.places].slice(-500), clearedAt: [...this.clearedAt], medals: this.medals, unlocked: this.unlocked, presets: this.presets, follows: this.follows, updated: this.updated };
   }
   save(force = false) {
     if (!this.dirty && !force) return;
@@ -280,6 +285,8 @@ export class Progress {
     if (o.season) this.season = mergeSeasons(this.season, o.season);
     if (o.dailyDone) { this.dailyDays.add(o.dailyDone); if (!this.dailyDone || o.dailyDone > this.dailyDone) this.dailyDone = o.dailyDone; }
     for (const [k, v] of Object.entries(o.medals || {})) if (v >= 1 && v <= 3 && v > (this.medals[k] || 0)) this.medals[k] = v | 0;
+    for (const [k, v] of Object.entries(cleanGoals(o.goals))) this.goals[k] = (this.goals[k] || 0) | v;
+    this.countGoals();
     for (const [id, at] of Object.entries(o.unlocked || {})) if (!this.unlocked[id]) this.unlocked[id] = at;
     this.presets = mergePresets(this.presets, o.presets);
     this.follows = mergeFollows(this.follows, o.follows);
@@ -297,6 +304,13 @@ export class Progress {
     return this.stats[stat] || 0;
   }
   medalOf(trailKey) { return this.medals[trailKey] || 0; }
+  goalsOf(trailKey) { return this.goals[trailKey] || 0; }
+  countGoals() { let n = 0, full = 0; for (const b of Object.values(this.goals)) { n += countOf(b); if (b === GOALS.ALL) full++; } const s = this.stats; s.goals = Math.max(s.goals, n); s.goalTrails = Math.max(s.goalTrails, full); }
+  // a run that reached these (bits): which of them are new on that trail, and what it unlocked
+  reached(trailKey, bits) {
+    const had = this.goalsOf(trailKey), fresh = bits & ~had & GOALS.ALL; if (bits === GOALS.ALL) this.stats.goalRuns++; if (fresh) this.goals[trailKey] = had | fresh;
+    this.countGoals(); this.dirty = true; return { fresh, all: had | fresh, list: this.check() };
+  }
   // how many trails you hold each medal on (your best per trail)
   medalCounts() { const c = { gold: 0, silver: 0, bronze: 0 }; for (const m of Object.values(this.medals)) c[['', 'bronze', 'silver', 'gold'][m]]++; return c; }
   dailyFinished(day) { if (!day) return; this.dailyDone = day; this.dailyDays.add(day); this.dirty = true; }
