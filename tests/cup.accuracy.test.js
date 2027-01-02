@@ -47,8 +47,8 @@ test('your times: the best of every stage, and their sum once you have all three
   assert.equal(Object.keys(cleanCups(Object.fromEntries(Array.from({ length: 90 }, (_, i) => [addDays(W, i * 7), { t: [9, 9, 9], r: 3 }])))).length, CUP.KEEP);
 });
 test('three times as the card shows them make the total under them, in the log and in the table, whatever is behind the hundredths', () => {
-  const cs = (t) => t.split(':').reduce((m, s) => m * 60 + Number(s), 0); for (const t of [[250.0299, 260.0299, 270.0299], [59.996, 61.114, 72.226], [80.005, 90.0149, 100.0049]]) { const shown = Math.round(t.reduce((a, v) => a + cs(fmtTime(v)), 0) * 100) / 100; assert.equal(cs(fmtTime(sumTimes(t))), shown); assert.equal(cupTable([[], [], []], 'Me', t)[0].total, sumTimes(t)); const log = {}; let g; t.forEach((time, i) => { g = logCup(log, { week: W, i, time }); }); assert.equal(g.total, sumTimes(t)); }
-  assert.notEqual(fmtTime(250.0299 + 260.0299 + 270.0299), fmtTime(sumTimes([250.0299, 260.0299, 270.0299])), 'as it was: a hundredth too much');
+  const cs = (t) => t.split(':').reduce((m, s) => m * 60 + Number(s), 0); for (const t of [[250.026, 260.026, 270.026], [59.996, 61.114, 72.226], [80.005, 90.0149, 100.0049]]) { const shown = Math.round(t.reduce((a, v) => a + cs(fmtTime(v)), 0) * 100) / 100; assert.equal(cs(fmtTime(sumTimes(t))), shown); assert.equal(cupTable([[], [], []], 'Me', t)[0].total, sumTimes(t)); const log = {}; let g; t.forEach((time, i) => { g = logCup(log, { week: W, i, time }); }); assert.equal(g.total, sumTimes(t)); }
+  assert.notEqual(fmtTime(250.026 + 260.026 + 270.026), fmtTime(sumTimes([250.026, 260.026, 270.026])), 'as it was: a hundredth too much');
 });
 test('the table: who has three stages first, by their sum; you stand in it with what the boards have not heard yet', () => {
   const b = (...r) => r.map(([rider, secs]) => ({ rider, secs })), boards = [b(['Ann', 60], ['Ben', 62], ['Cat', 50]), b(['Ben', 70], ['Ann', 75]), b(['Ann', 90], ['Ben', 89], ['Cat', 80])];
