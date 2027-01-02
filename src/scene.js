@@ -147,7 +147,7 @@ export function baseFov(aspect) {
 // gold came out cream. Pale land and snow get less of it (src/eye.js Meter), or they would be white all over.
 export const LIGHTS = {
   day: { dir: [-0.45, 0.62, 0.64], sun: '#fff1dc', si: 1.55, up: 1.7, sky: 0.86, zen: '#3a5e9d', hor: '#c9d7e0', fog: 0.000045, hs: '#dfe9f3', hg: '#5b5040', hi: 1.25, exp: 1.05, cloud: 0.55, lit: 0, rays: 0.22, disc: 1, air: [38, 0.369] },
-  golden: { dir: [-0.78, 0.2, 0.6], sun: '#ffae5c', si: 4, up: 1.35, sky: 0.68, zen: '#3f6399', hor: '#f7b56e', mid: [0.04, 0.09, 0.09], fog: 0.00006, hs: '#d9d3d6', hg: '#7d5c3a', hi: 1.35, exp: 1.2, cloud: 0.45, lit: 0.3, rays: 0.6, mist: [0.0009, 90], disc: 1, air: [2.8, 0.28] },
+  golden: { dir: [-0.78, 0.2, 0.6], sun: '#ffc687', si: 3.6, up: 1.35, sky: 0.68, zen: '#3f6399', hor: '#f7b56e', mid: [0.04, 0.09, 0.09], fog: 0.00006, hs: '#d6d6dc', hg: '#7a614a', hi: 1.35, exp: 1.2, cloud: 0.45, lit: 0.3, rays: 0.6, mist: [0.0009, 90], disc: 1, air: [2.8, 0.28] },
   overcast: { dir: [-0.3, 0.85, 0.42], sun: '#e8eef2', si: 0.55, up: 1.6, zen: '#8d9aa6', hor: '#c4ccd2', fog: 0.00011, hs: '#e6ecf0', hg: '#5d5a52', hi: 1.75, exp: 1.0, cloud: 1.0, lit: 0.2, mist: [0.0016, 110], disc: 1 },
   // rain: low cloud, flat light, short visibility, wet ground and falling rain (wet/rain: see src/rain.js)
   rain: { dir: [-0.25, 0.9, 0.35], sun: '#d9e0e6', si: 0.32, up: 1.5, zen: '#68747f', hor: '#a1a9b0', fog: 0.00024, hs: '#cdd5dc', hg: '#45433e', hi: 1.6, exp: 1.05, cloud: 1.0, lit: 0.45, wet: 1, rain: 1, mist: [0.003, 140], disc: 1 },

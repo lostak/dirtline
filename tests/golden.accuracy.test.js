@@ -14,7 +14,7 @@ const mauve = ([r, g, b]) => Math.min(r, b) - g;
 
 test('golden hour: the sun is gold, the shade is not, and there is contrast between them', () => {
   const G = LIGHTS.golden, sun = lin(G.sun), sky = lin(G.hs);
-  assert.ok(sun[0] > sun[1] && sun[1] > sun[2] && sun[0] / sun[2] > 4, `a gold sun: ${sun}`);
+  assert.ok(sun[0] > sun[1] && sun[1] > sun[2] && sun[0] / sun[2] > 4, `a gold sun: ${sun}`); assert.ok(sun[0] / sun[1] < 2 && sun[0] / sun[2] < 6, 'but not a fire: grass stays grass in it (it was 2.4 and 9.4, and every meadow went orange)');
   assert.ok(Math.max(...sky) / Math.min(...sky) < 1.15, `the shade is neutral, neither rust (as it was) nor mint: ${sky}`);
   // a slope square to the sun against the same one in the shade, as three lights them
   const up = G.hi, lit = sun.map((v, i) => v * G.si + sky[i] * up), shade = sky.map((v) => v * up);

@@ -55,7 +55,8 @@ test('light through the crown: the sun with every shade on it, never the helmet 
   assert.ok(/skyColor \* treeSS\.y/.test(sh.fragmentShader), 'less sky under other trees');
   // a leaf throws back and lets through about the same; through is yellower. Never more than it was given over all colours
   const lum = LEAF_THRU.TINT[0] * 0.2126 + LEAF_THRU.TINT[1] * 0.7152 + LEAF_THRU.TINT[2] * 0.0722;
-  for (const k of ['SUN', 'SKY']) assert.ok(LEAF_THRU[k] * lum > 0.7 && LEAF_THRU[k] * lum <= 1.3, `${k}: ${(LEAF_THRU[k] * lum).toFixed(2)} of what it throws back`);
+  // one leaf lets through about what it throws back (the sky's light, from all round); the sun reaches the far side through the leaves before it
+  for (const [k, lo, hi] of [['SUN', 0.3, 0.6], ['SKY', 0.7, 1.3]]) assert.ok(LEAF_THRU[k] * lum > lo && LEAF_THRU[k] * lum <= hi, `${k}: ${(LEAF_THRU[k] * lum).toFixed(2)} of what it throws back`);
   assert.ok(LEAF_THRU.TINT[2] < 0.6 && LEAF_THRU.TINT[1] > 1);
 });
 

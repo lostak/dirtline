@@ -8,7 +8,7 @@ import { clings, onSteep, STEEP, spireGeometry, spireHeight, cardOf, cardTexture
 import { CARD, PAINT, paintCards, toneOf } from '../src/farpaint.js';
 import { QUALITY, DRAW, World, leafyShare } from '../src/world.js';
 import { FOREST } from '../src/forest.js';
-import { spruce, pine, leafyTree } from '../src/foliage.js';
+import { spruce, pine, leafyTree, SPRUCE, spruceRadius } from '../src/foliage.js';
 
 const W = 512, photo = (paint) => { const px = new Uint8ClampedArray(W * W * 4); for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) px.set([...paint(x, y), 255], (y * W + x) * 4); return px; };
 const WOOD = [38, 58, 34], MEADOW = [140, 160, 96], ROCK = [150, 146, 140];
@@ -210,4 +210,12 @@ test('rock walls are bare but for a tree here and there; woods up to 49 degrees 
   let was = 1; for (let s = 1.2; s < 1.8; s += 0.1) { const n = left(s); assert.ok(n < was); was = n; } assert.ok(Math.abs(left((STEEP.WALL[0] + STEEP.WALL[1]) / 2) - (1 + STEEP.CLING) / 2) < 0.04);
   assert.ok(clings(0, 0.9999) && clings(9, 0) && !clings(9, 0.5)); assert.ok(STEEP.WALL[0] >= Math.tan(48 * Math.PI / 180));
   assert.deepEqual([...onSteep([0, 0, 0, true, 1, 1.5, 0], 1, 8)], [...onSteep([0, 0, 0, true, 1, 1.5, 0], 1, 8)], 'the same ones in every game');
+});
+
+test('a spruce near you: its trunk narrows all the way up into the tree, no post sawn off flat where the boughs fold away', () => {
+  for (const [name, g] of [['whole', spruce(11, 8, 7, 11, 8, 3, 0.54)], ['a little way off', spruce(0, 6, 0, 4, 0, 2)]]) {
+    const P = g.attributes.position, F = g.attributes.aFol, rim = new Map(); for (let i = 0; i < P.count; i++) if (F.getZ(i) < -0.5) { const y = P.getY(i).toFixed(2); rim.set(y, Math.max(rim.get(y) || 0, Math.hypot(P.getX(i), P.getZ(i)))); }
+    const L = [...rim].map(([y, r]) => [+y, r]).sort((a, b) => a[0] - b[0]), top = L[L.length - 1]; assert.ok(top[0] > SPRUCE.TOP - 1 && top[1] < 0.03, `${name}: ends ${top[1]} m thick at ${top[0]} m`); for (let i = 1; i < L.length; i++) assert.ok(L[i][1] <= L[i - 1][1] + 1e-6, name);
+    for (const [y, r] of L) if (y > SPRUCE.BASE) assert.ok(r < Math.max(0.03, spruceRadius(y)), `${name}: inside its boughs at ${y} m`);
+  }
 });

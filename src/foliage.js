@@ -172,10 +172,11 @@ export function barkOf(sort) {
 export function spruce(whorls, sides, droop, trunkSides = 4, core = 5, whole = 0, from = 0) {
   const L = new Leaves(), { BASE, TOP, R } = SPRUCE, H = TOP - BASE;
   const bark = lin('#85705c'), barkDark = lin('#5e4d3e'), heart = lin('#40362b'), inner = lin('#1f2f22'), outer = lin('#52664a');
-  trunk(L, trunkSides, SPRUCE.TRUNK, BASE + (whorls ? 1.8 : 0.7), whorls ? 0.13 : 0.16, barkDark, bark);   // (no whorls to hide its end: it stops where the painted boughs are thick)
+  // the trunk goes on to the top, darker as it goes: close to the camera the boughs fold away, and what stood there was a post sawn off flat
+  trunk(L, trunkSides, SPRUCE.TRUNK, TOP - 0.9, 0.02, barkDark, mixc(bark, heart, 0.7));
   // its dark heart, whose foot is seen from under the tree as the trunk going on up. It knows its place round the trunk (its last number says plain):
   // where the boughs have folded away before the camera it is trunk, bark and all (src/world.js treeMaterial)
-  if (core) { L.bark = 0; L.tube(core, 0, BASE + 1.1, 0, R * 0.2, 0, whole ? BASE + H * (from + 0.1) : TOP - 1.2, 0, 0, heart, inner, 0.4, SPRUCE.TRUNK); L.bark = -1; }
+  if (core) { L.bark = 0; L.tube(core, 0, BASE + 1.1, 0, R * 0.2, 0, TOP - 0.9, 0, 0, heart, inner, 0.4, SPRUCE.TRUNK); L.bark = -1; }
   if (whole) L.crown(whole, BASE - 0.75, TOP, R * 1.1, 0.5, mixc(inner, outer, 0.6), outer, 5, FOL.BURST, SPRUCETOP.SHAPE, from);
   for (let i = 0; i < whorls && (!whole || i / whorls < from + 0.12); i++) {
     const t = i / whorls, y = BASE + H * t * (0.97 - 0.02 * t), r = Math.max(0.42, spruceRadius(y)) * (0.93 + 0.14 * hash(i, 13)), h = r * 0.62 + (H / whorls) * 0.75;

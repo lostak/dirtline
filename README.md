@@ -141,6 +141,11 @@ stages in any order and as often as you like; the result card leads on to the ne
 out from the date, no mountain comes again within ten weeks, and each stage has a board of its own, so nothing new was needed on the server (`src/cup.js`,
 checked in `tests/cup.accuracy.test.js` and `tests/browser/cup.smoke.mjs`).
 
+**The race season**: to ride alone, from the Daily panel. Three classes (Regional, National, World) of five to seven rounds, each on the race track or a flow
+line of another mountain. One qualifying run picks the 16 for the final out of 25; the slowest qualifier starts first, so after your run you sit in the hot seat
+and watch the rest come down. Points go to the same 24 rivals all season, who each have their strengths, and a podium at the end opens the next class. All of it
+is worked out on your device and saved with your progress (`src/season.js`, checked in `tests/season.accuracy.test.js` and `tests/browser/season.smoke.mjs`).
+
 ## Draw your own trail
 
 **Draw a trail** (on the trail map, and over the Trails list) turns a line drawn down any mountain with a finger or the mouse
