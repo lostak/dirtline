@@ -61,6 +61,10 @@ try {
   // sound on: the riding loops exist and the context runs
   const snd = await page.evaluate(() => { const s = window.__dirtline.sound; return { state: s.ctx && s.ctx.state, loops: ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub', 'rain'].filter((k) => s[k] && s[k].g) }; });
   assert.equal(snd.loops.length, 8, JSON.stringify(snd));
+  // the land's echo, through a real sound card: a click comes back after 0.4 s, at the strength asked for, and rings in between
+  const back = await page.evaluate(async () => { const { Space } = await import('/src/space.js'), c = new OfflineAudioContext(2, 48000, 48000), from = c.createGain(), b = c.createBuffer(1, 480, 48000), d = b.getChannelData(0), n = c.createBufferSource(); for (let i = 0; i < 480; i++) d[i] = Math.sin(i * 0.13); n.buffer = b; n.connect(from);
+    const sp = new Space(c, from); sp.set({ echo: 0.4, loud: 0.4, pan: 0, ring: 0.3, rock: 1 }); n.start(0.2); const out = (await c.startRendering()).getChannelData(0), e = (a, z) => { let t = 0; for (let i = Math.round(a * 48000); i < z * 48000; i++) t += out[i] * out[i]; return t; }; return { before: e(0, 0.2), ring: e(0.212, 0.5), echo: e(0.6, 0.612), after: e(0.75, 0.95) }; });
+  assert.ok(back.before < 1e-9 && back.ring > 0.3 && back.echo > 3 && back.echo < 60 && back.after < 0.2, JSON.stringify(back));
   assert.deepEqual(errors, [], 'no page errors');
   console.log('controller smoke ok', JSON.stringify({ cam0, snd }));
 } finally {

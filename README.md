@@ -82,6 +82,9 @@ round you every quarter of a minute or so, lights up the land and the clouds, an
 off it rolls. A crew sees the same lightning. It never flickers, and with *reduce motion* on it is a faint glow (`src/storm.js`, `src/storm-look.js`,
 checked in `tests/storm.accuracy.test.js`).
 
+**What the land gives back**: below a rock wall your tyres, chain and landings come back off it, as late as sound takes there and back; a canyon rings, and
+woods do a little, softly. On an open ridge there is nothing but the wind (`src/space.js`, checked in `tests/space.accuracy.test.js`).
+
 **Up in the sky**: paragliders circle in the thermals and glide from ridge to ridge where people really fly, most over the Alps, on sunny days. When the sun comes out
 behind the rain a rainbow stands opposite it, and now and then one far off at the golden hour. By night there are shooting stars, and on the nights of the year's
 showers (Perseids, Geminids ...) many more, out of the part of the sky they really come from. A crew sees the same sky (`src/skylife.js`, `src/skylife-look.js`,

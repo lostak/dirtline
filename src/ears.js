@@ -25,7 +25,7 @@ export class Ears {
 
 // The sound of a film (src/filming.js): while its pictures are drawn, whatever the game would play is written down with the picture it
 // belongs to, and played afterwards in one go, into a file instead of the speakers.
-const PLAYED = ['update', 'event', 'thud', 'flop', 'splash', 'plank', 'slap', 'friends', 'car', 'rails', 'horn', 'thunder', 'bell', 'hoot', 'brook', 'crickets', 'crackle', 'call'];
+const PLAYED = ['update', 'event', 'thud', 'flop', 'splash', 'plank', 'slap', 'friends', 'car', 'rails', 'horn', 'thunder', 'bell', 'hoot', 'brook', 'crickets', 'crackle', 'call', 'space'];
 const SET = ['planks', 'loam', 'snow', 'rainLevel'];
 const copy = (a) => (Array.isArray(a) ? a.map(copy) : a && typeof a === 'object' ? { ...a } : a);
 export class Tape {
@@ -39,4 +39,4 @@ export function playTape(tape, sound, paper, fps) {
   for (const { i, k, a, s } of tape.list) { paper.currentTime = i / fps; if (s) { SET.forEach((q, n) => { sound[q] = s[n]; }); sound.update(1 / fps, a[1], a[2], a[3]); } else sound[k](...a); }
 }
 // A sound card that only writes: everything is set up ahead, each thing at the time it is for, and then worked out as fast as the machine can
-export function paperFor(ctx) { const p = { currentTime: 0, sampleRate: ctx.sampleRate, destination: ctx.destination, state: 'running' }; for (const k of ['createBuffer', 'createBufferSource', 'createBiquadFilter', 'createGain', 'createOscillator', 'createStereoPanner']) if (ctx[k]) p[k] = (...a) => ctx[k](...a); return p; }
+export function paperFor(ctx) { const p = { currentTime: 0, sampleRate: ctx.sampleRate, destination: ctx.destination, state: 'running' }; for (const k of ['createBuffer', 'createBufferSource', 'createBiquadFilter', 'createGain', 'createOscillator', 'createStereoPanner', 'createDelay', 'createConvolver']) if (ctx[k]) p[k] = (...a) => ctx[k](...a); return p; }

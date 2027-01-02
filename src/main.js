@@ -54,6 +54,7 @@ import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { FUN, FUN_START, findFun, funAt, funArea } from './funmaps.js';
 import { Sound, TRAIN_HEARD } from './sound.js';
+import { SPACE, heardAt } from './space.js';
 import { BROOK, brookAt, brookPan } from './ambience.js';
 import { Crossing } from './ladders.js';
 import { FAR, FarBook, Flags, measure } from './farflag.js';
@@ -2257,7 +2258,7 @@ function blendOut() {
 let roadT = 0; const realDt = (now) => { const d = roadT ? Math.min(0.25, Math.max(0, (now - roadT) / 1000)) : 0; roadT = now; return d; };
 const onRoad = (at) => { const a = replay || ride.lift ? [] : [{ x: bike.p.x, z: bike.p.z, vx: bike.v.x, vz: bike.v.z, me: true }]; for (const r of together.local) if (!r.s.lift) a.push({ x: r.x, z: r.z, vx: 0, vz: 0 }); for (const p of passers) a.push({ x: p.x, z: p.z }); return a; };
 let photoFrame = false;   // the frame after a photo carries the photo's own (2x) render: not a slow GPU
-let brook = null, brookT = 0;   // the creek you hear (src/ambience.js), looked for a few times a second
+let brook = null, brookT = 0, spaceT = 0;   // the creek you hear (src/ambience.js), looked for a few times a second
 function frameBody(now, ms, dt) {
   const s = film || photoFrame || swap || Q.res || behind.rare ? null : scaler.sample(P.limit === 30 ? ms / 2 : ms); if (s) { if (!pic.post) resize(); keepRes(); }
   // Auto's safety net: smooth beats pretty. Frames slow even at the scaler's floor: a step down from the next ride
@@ -2348,7 +2349,9 @@ function frameBody(now, ms, dt) {
   }
   // the creek beside the trail, from its own side; crickets after dark
   { const cp = S.camera.position, e = S.camera.matrixWorld.elements; brookT -= dt; if (brookT <= 0) { brookT = BROOK.EVERY; brook = soundWanted() ? brookAt(world.water.creeks.around(cp.x, cp.z, BROOK.REACH, (x, z) => (world.terrain.has(x, z) ? world.terrain.ground(x, z) : null), WET[0]), cp.x, cp.z) : null; }
-    if (brook) brook.pan = brookPan(brook, cp.x, cp.z, e[0], e[2]); sound.brook(brook); sound.crickets(S.lamp * (1 - WET[3])); }
+    if (brook) brook.pan = brookPan(brook, cp.x, cp.z, e[0], e[2]); sound.brook(brook); sound.crickets(S.lamp * (1 - WET[3]));
+    // the land throws the ride's sounds back (src/space.js)
+    spaceT -= dt; if (spaceT <= 0) { spaceT = SPACE.EVERY; if (soundWanted()) { const s = heardAt(cp.x, cp.y, cp.z, (x, z) => (world.terrain.has(x, z) ? world.terrain.ground(x, z) : NaN), (x, z) => world.canopyAt(x, z)); s.pan = s.way[0] * e[0] + s.way[1] * e[2]; sound.space(s); } } }
   S.camera.updateMatrixWorld(); lookThrough(S.camera, replay || camMode || ride.lift ? null : (together.watchTarget() || bike).p);   // (nothing parked hides you: src/seethrough.js)
   if (world.forest) world.forest.look(S.camera);
   const B = film ? 12 : 1;   // (a film has time: what grows is laid out at once wherever it cuts to)
