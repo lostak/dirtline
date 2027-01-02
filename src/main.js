@@ -2394,7 +2394,7 @@ function frameBody(now, ms, dt) {
   beams.update(dt, P.beams, S.camera, S.sunDir, RAYS[0], beamHue.setRGB(SKY_F[42], SKY_F[43], SKY_F[44]), treeShade, landHigh, !!pic.post);
   if (shooting || ++frameNo % renderEvery === 0) {
     riderShadows();
-    if (!shooting || film && film.wait > 0) ready.look(S.scene, S.camera, pic.post ? post.rt : null, vital);
+    if (!shooting || film && film.wait > 0) { const to = pic.post ? post.rt : null; ready.look(S.scene, S.camera, to, vital); ready.ahead(S.farScene, S.farCam, to); }
     if (pic.post) {
       // speed blur from ~40 km/h, full by ~85 km/h; none in replays' slow motion or photos
       const want = !P.blur || replay || still || !bike || bike.crashed ? 0 : clamp((bike.speed - 11) / 13, 0, 1) * 0.7;

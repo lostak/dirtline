@@ -37,19 +37,23 @@ export function* onSteep(p, thick, i) {
 // spots: findSpires' numbers; place(u, v, i) -> [x, y, z, kind (leafy: true, spruce: false, or 'pine'), size (1), slope east, slope
 // south (0)] in the world, or null where no tree may stand; o: the mesh's origin. A tree smaller than 1 stands on its own.
 // block: only these, { ids, stay } of spireBlocks; the geometry's userData.stay is how many of its cards stay far off
-// (placeSpires: where they stand, a few at a time -> { at, stay }, for spireGeometry's last argument)
+// (placeSpires: where they stand, a few at a time -> { at, stay }, for spiring)
 export function* placeSpires(spots, place, block = null) {
   const at = [], more = [], N = block ? block.ids.length : spots.length / 6;
-  for (let k = 0; k < N; k++) { if (k && k % 32 === 0) yield; const i = block ? block.ids[k] : k, thin = block && k >= block.stay, p = place(spots[i * 6] / 65535, spots[i * 6 + 1] / 65535, i); if (p) for (const one of onSteep(p, spireThick(spots[i * 6 + 2]), i)) (thin && !holds(i, p) ? more : at).push([i, one, 0]); }
+  for (let k = 0; k < N; k++) { if (k && k % 8 === 0) yield; const i = block ? block.ids[k] : k, thin = block && k >= block.stay, p = place(spots[i * 6] / 65535, spots[i * 6 + 1] / 65535, i); if (p) for (const one of onSteep(p, spireThick(spots[i * 6 + 2]), i)) (thin && !holds(i, p) ? more : at).push([i, one, 0]); }
   const stay = at.length; for (const m of more) { m[2] = 1; at.push(m); }
   return { at, stay };
 }
-export function spireGeometry(spots, place, o, block = null, placed = null) {
-  if (!placed) { const job = placeSpires(spots, place, block); let r; while (!(r = job.next()).done); placed = r.value; }
+export function spireGeometry(spots, place, o, block = null) {
+  const job = (function* () { return yield* spiring(spots, yield* placeSpires(spots, place, block), o); })(); let r; while (!(r = job.next()).done); return r.value;
+}
+// the same a few trees at a time, of what placeSpires gave
+export function* spiring(spots, placed, o) {
   const { at, stay } = placed, box = new THREE.Box3(), v = new THREE.Vector3();
   const nv = at.length * 4, pos = new Float32Array(nv * 3), tint = new Uint8Array(nv * 4), form = new Int8Array(nv * 4), lean = new Int8Array(nv * 4), idx = new (nv > 65535 ? Uint32Array : Uint16Array)(at.length * 6);
   const byte = (x) => Math.max(-127, Math.min(127, Math.round(x)));
-  at.forEach(([i, p, thin], n) => {
+  for (let n = 0; n < at.length; n++) {
+    if (n && n % 64 === 0) yield; const [i, p, thin] = at[n];
     box.expandByPoint(v.set(p[0] - o[0], p[1] - o[1], p[2] - o[2]));
     const size = p[4] || 1, s = spots[i * 6 + 2], [cell, half] = cardOf(p[3], size < 1 ? 0 : spireThick(s)), turned = (i + (size < 1 ? Math.round(size * 50) : 0)) % 2 ? -1 : 1, slope = Math.hypot(p[5] || 0, p[6] || 0), pull = size < 1 && slope > STEEP.LEAN ? STEEP.LEAN / slope : 1;
     for (let c = 0; c < 4; c++) {
@@ -60,8 +64,8 @@ export function spireGeometry(spots, place, o, block = null, placed = null) {
       for (let k = 0; k < 3; k++) tint[q * 4 + k] = spots[i * 6 + 3 + k];
       tint[q * 4 + 3] = s & 255;
     }
-    idx.set([0, 1, 2, 2, 1, 3].map((k) => n * 4 + k), n * 6);
-  });
+    const a = n * 4, b = n * 6; idx[b] = a; idx[b + 1] = idx[b + 4] = a + 1; idx[b + 2] = idx[b + 3] = a + 2; idx[b + 5] = a + 3;
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('tint', new THREE.BufferAttribute(tint, 4, true));

@@ -13,7 +13,7 @@ import { buildGrid, buildAdaptive } from './grid.js';
 import { COVER_G } from './decode.js';
 import { FARF, spireBlocks } from './spires.js';
 import { coastal, SEA } from './heights.js';
-import { clings, spireGeometry, placeSpires, spireMaterial, crownTint, growCards } from './farforest.js';
+import { clings, spiring, placeSpires, spireMaterial, crownTint, growCards } from './farforest.js';
 import { earthOf } from './earths.js';
 import { SOIL, SOIL_U, PATCH, soilSum, dirtTint, patchTint, roadTint, redRock, redStone, easeSoil } from './soil.js';
 import { growClouds } from './clouds.js';
@@ -1247,9 +1247,14 @@ export class World {
     const want = Math.max(ms, Math.min(SLICE.MOST, this.frameMs * SLICE.SHARE)); if (this.began === undefined || this.waited || this.dressBudget > 3) return want;   // (behind the loading screen it is what is waited for)
     return Math.min(want, Math.max(SLICE.LEAST, Math.max(SLICE.PURSE, Math.min(SLICE.ALL, this.frameMs * SLICE.OF)) - (performance.now() - this.began)));
   }
+  // how long a frame takes here, of late (slice goes by it). By the middle one of the last three: one that stuck is no slow machine. It had counted in full, so for
+  // a second after every hitch the frames were given three times the building work, and the next hitch was made of that
+  tookFrame(ms) {
+    const [a, b] = this.took || [ms, ms]; this.took = [b, ms]; this.frameMs += (Math.min(1000, Math.max(Math.min(a, b), Math.min(Math.max(a, b), ms))) - this.frameMs) * 0.1;
+  }
   update(x, z) {
     if (this.disposed) return;
-    { const now = this.began = performance.now(); if (this.lastUp) this.frameMs += (Math.min(1000, now - this.lastUp) - this.frameMs) * 0.1; this.lastUp = now; }
+    { const now = this.began = performance.now(); if (this.lastUp) this.tookFrame(now - this.lastUp); this.lastUp = now; }
     if (!(this.floorIn-- > 0) && this.leafyAt) { this.floorIn = 20; floorOf((a, b) => this.leafyAt(a, b, this.ground(a, b) || 0) || 0, x, z, this.kin === 'gum'); }
     { const dry = this.strawAt(x, z); meadowHue(dry, MEADOW_U.value); TURF_U.value = MOSS_U.value = 1 - dry; this.redLand(); setSlabs(this.slabs); SLAB_FACE.value = this.slabs && this.slabs.kind === 'sand' ? slickTexture() : rockTexture(); }
     const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000), x, z); this.soilAt = soilT;
@@ -1588,18 +1593,17 @@ export class World {
       const stand = () => {
         if (t.spires !== grp) return;
         const r = rects[c], o = [(r[0] + r[1]) / 2, this.terrain.ground((r[0] + r[1]) / 2, (r[2] + r[3]) / 2), (r[2] + r[3]) / 2];
-        const job = placeSpires(raw, (u, v, i) => {
+        const spots = placeSpires(raw, (u, v, i) => {
           const x = b[0] + (b[1] - b[0]) * u, z = b[2] + (b[3] - b[2]) * v;
           const y = this.terrain.ground(x, z), E = 6, sx = (this.terrain.ground(x + E, z) - y) / E, sz = (this.terrain.ground(x, z + E) - y) / E;
           return this.water.wet(x, z) || this.water.creeks.near(x, z, 0.8) || this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < this.leafyAt(x, z, y) || (CONIFER.pine && 'pine'), 1, sx, sz];
-        }, part);
+        }, part), job = (function* () { return yield* spiring(raw, yield* spots, o); })();
         // a block has a thousand of them and more: a little a turn, or that one frame is a hitch
         const some = () => {
           if (t.spires !== grp) return;
           const t0 = performance.now(), ms = this.slice(SPIRE_MS); let s;
           while (!(s = job.next()).done) if (performance.now() - t0 > ms) { this.upload(() => UPLOAD.image(t.ring) + 2, some, t); return; }
-          const g = spireGeometry(raw, null, o, null, s.value);
-          const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert, crownTint(this.woods, this.kin)));
+          const g = s.value, m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert, crownTint(this.woods, this.kin)));
           m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires; m.userData.b = r;
           grp.add(m); if (this.focus) this.lodSpires(t, this.focus.x, this.focus.z);
         };
@@ -1674,7 +1678,7 @@ export class World {
       im.userData.kind = kind; im.userData.b = rects[c]; im.userData.odd = new Uint8Array(total);   // (odd: a juniper or an olive, which stand on feet of their own)
       let k = 0;
       for (let i = 0; i < n; i++) {
-        if (sp[i] !== kind || ch[i] !== c) continue;
+        if (sp[i] !== kind || ch[i] !== c) continue; if (k && k % 64 === 0) yield;
         const sc = keep[i * 4 + 3], tall = 0.88 + ((i * 7) % 6) * 0.05;
         q.setFromAxisAngle(up, (i * 2.399) % 6.283);
         s.set(sc, sc * tall, sc); p.set(keep[i * 4], keep[i * 4 + 1] - 0.3, keep[i * 4 + 2]); if (jun[i] === 2) { s.x *= OLIVE.WIDE; s.z *= OLIVE.WIDE; s.y *= OLIVE.HIGH; p.y -= OLIVE.SUNK * sc; }

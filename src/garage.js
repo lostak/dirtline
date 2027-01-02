@@ -21,6 +21,7 @@ import { GEAR, GEAR_KINDS, ACH, gearItem, PRESET_N } from './progress.js';
 import { ROOM, PLINTH, EYE } from './room.js';
 import { painted, pen } from './pen.js';
 import { keepPrograms, neverDelete } from './regain.js';
+import { asksWhy } from './ready.js';
 export { ROOM, PLINTH, EYE };
 const _aim = new THREE.Vector3();
 const WALLS = {
@@ -361,7 +362,7 @@ export class Garage {
   build() {
     this.built = true;
     const coarse = this.h.coarse;
-    const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' }); r.debug.checkShaderErrors = asksWhy(navigator, location);
     if (this.h.shy) neverDelete(r.getContext());
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
     r.shadowMap.enabled = true; r.shadowMap.type = coarse ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;

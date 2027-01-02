@@ -1,5 +1,6 @@
 // Renderer, sky, light and fog.
 import * as THREE from '../vendor/three.module.min.js';
+import { asksWhy } from './ready.js';
 import { setWeather } from './rain.js';
 import { CLOUD_AT, setClouds, driftClouds } from './cloudshade.js';
 import { CLOUD_SKY_GLSL, CLOUD_U, SKYC, fadeClouds, heaps } from './clouds.js';
@@ -165,7 +166,7 @@ export function lightLevelOf(L) {
   return Math.max(0.1, Math.min(1, v));
 }
 export function createScene(canvas, { antialias = true } = {}) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias, powerPreference: 'high-performance', stencil: false });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias, powerPreference: 'high-performance', stencil: false }); renderer.debug.checkShaderErrors = asksWhy(globalThis.navigator, globalThis.location);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = TONE;
   renderer.toneMappingExposure = 1.05;

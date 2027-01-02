@@ -37,6 +37,15 @@ test('at a corner of a trail the same stretch is named from every side', () => {
   for (const D of [3, 15, 30]) { const n = ix.nearest(22, -2, D); assert.equal(n.seg, 1); assert.equal(n.t, 1); }
 });
 // (Dec 25: with 60 ms for all of them a machine that draws one picture a second took twice as long to its first trees)
+test('one frame that stuck is not a slow machine: the next ones are not given more to build for it', () => {
+  const w = Object.create(World.prototype); w.frameMs = 16; const run = (...L) => { for (const ms of L) w.tookFrame(ms); return w.frameMs; };
+  assert.ok(Math.abs(run(16, 17, 350, 16, 17, 16, 400, 15, 16) - 16) < 0.5, `${w.frameMs}`); w.began = performance.now(); assert.ok(w.slice(1.2) < 1.7);
+  // frames that go on being long do count: after half a minute of one a second it builds for that
+  for (let i = 0; i < 30; i++) w.tookFrame(1000); assert.ok(w.frameMs > 900, `${w.frameMs}`); for (let i = 0; i < 60; i++) w.tookFrame(16); assert.ok(w.frameMs < 20);
+  // and a pace that swings is its middle, neither end
+  for (let i = 0; i < 90; i++) w.tookFrame([30, 50, 40][i % 3]); assert.ok(Math.abs(w.frameMs - 40) < 3, `${w.frameMs}`);
+});
+
 test('one purse for all the work of a frame, and a slow machine is not starved by it', () => {
   const slice = (frameMs, spent, ms = 3, o = {}) => World.prototype.slice.call({ frameMs, began: performance.now() - spent, dressBudget: 3, ...o }, ms);
   assert.ok(Math.abs(slice(16, 0) - 3) < 0.1); assert.ok(slice(16, 4) < 1.1); assert.equal(slice(16, 50), 0.4, 'the purse is empty: a little even so');
