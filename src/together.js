@@ -95,6 +95,7 @@ export class Together {
       try { this.client = await supabaseClient(); } catch { this.client = null; }
       let store = null; try { store = localStorage; } catch { /* not allowed */ }
       this.crew = new Crew(this.transport(), this.me(), { onChange: (k, d) => this.changed(k, d), day: new CrewDay({ store }), friends: this.friends, mineNow: () => this.mineAre() });
+      this.crew.ground = (lat, lon) => { const w = this.h.getWorld(), r = this.h.getRide(); if (!w || !r || !r.frame) return NaN; const l = r.frame.toLocal(lat, lon), y = w.height(l.x, l.z); return Number.isFinite(y) ? y : NaN; };
     }
     const code = cleanInvite(place.crew || new URLSearchParams(location.search).get('crew') || this.crew.crew || '');
     // a page loaded in a background tab or on flaky wifi often fails the first handshake: try again before giving up
