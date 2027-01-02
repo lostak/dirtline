@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { HOLE, holed, quarter, mend, above, loadHeights, forgetAbove } from '../src/heights.js';
+import { HOLE, holed, quarter, mend, above, loadHeights, forgetAbove, seams, closeSeams } from '../src/heights.js';
 import { decodeHeights } from '../src/decode.js';
 
 // a mountainside, as metres at zoom-14 pixel (X, Y); a tile of it at any zoom from 14 up, averaged the way the source is
@@ -76,6 +76,24 @@ test('the tile above: right numbers, whatever else is in the address', () => {
   assert.equal(above(url(14, 8471, 5893)), url(13, 4235, 2946));
   assert.equal(above('https://s3.test/a/v1/terrarium/3/5/2.png?k=1'), 'https://s3.test/a/v1/terrarium/2/2/1.png?k=1');
   assert.equal(above(url(0, 0, 0)), null); assert.equal(above('https://x.test/tile.png'), null);
+});
+
+// two sheets of the survey meet at pixel `at`: some of nothing (0 m) in each of these (as at 5 W over Fort William, and at 50 N)
+const SLOT = [0.02, 0.12, 0.29, 0.34, 0.2, 0.05], slot = (h, at, across = false) => h.map((v, i) => { const k = (across ? i >> 8 : i & 255) - at; return v * (1 - (SLOT[k] || 0)); });
+test('a slot where two sheets of the survey meet is found, closed to within a metre, and nothing else is touched', () => {
+  for (const at of [6, 113, 228, 244]) for (const across of [false, true]) {
+    const h = slot(truth, at, across); assert.ok(Math.max(...truth.map((v, i) => v - h[i])) > 400, 'a deep one'); const found = seams(h, across); assert.equal(found.length, 1); assert.ok(found[0][0] <= at && found[0][1] >= at + 5, `${at}: ${found}`); assert.equal(seams(h, !across).length, 0);
+    assert.equal(closeSeams(h), 1); let worst = 0, moved = 0; for (let i = 0; i < 65536; i++) { const d = Math.abs(h[i] - truth[i]), k = (across ? i >> 8 : i & 255) - at; worst = Math.max(worst, d); if (d > 0.001 && (k < -4 || k > 9)) moved++; } assert.ok(worst < 1, `${at} ${across}: ${worst}`); assert.equal(moved, 0);
+  }
+});
+test('no slot where there is none: the land, a cliff, a canal, a steep gully, a sea', () => {
+  const X = (i) => i & 255, Y = (i) => i >> 8, whole = (h, n) => { const was = h.slice(); assert.equal(closeSeams(h), 0, n); assert.deepEqual(h, was, n); };
+  whole(truth.slice(), 'land'); whole(truth.map((v, i) => (X(i) > 120 ? v - 300 : v)), 'a cliff'); whole(truth.map((v, i) => (Math.abs(X(i) - 90) < 3 ? 1500 + 0.9 * 90 - 0.6 * 128 - 40 : v)), 'a railway cutting, level');
+  whole(new Float32Array(65536).map((_, i) => (Math.abs(X(i) - 90) < 2 ? 42 : 45)), 'a canal'); whole(new Float32Array(65536), 'the sea');
+  whole(truth.map((v, i) => v - 300 * Math.max(0, 1 - Math.abs(X(i) - 90 - Y(i) / 12) / 4)), 'a gully that is not quite straight');
+});
+test('a tile comes out of the loader with its slot closed', async () => {
+  forgetAbove(); const u = url(15, 9, 9), got = (await loadHeights(u, async () => rgbaOf(slot(truth, 113)))).heights, want = decodeHeights(rgbaOf(truth)); let worst = 0; for (let i = 0; i < 65536; i++) worst = Math.max(worst, Math.abs(got[i] - want[i])); assert.ok(worst < 1, `${worst}`);
 });
 
 test('both loaders use it, and the world holds a hole\'s neighbours against the level above', async () => {

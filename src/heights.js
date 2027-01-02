@@ -58,6 +58,46 @@ export function mend(h, p, z = 14, size = 256) {
   return some ? 'part' : '';
 }
 
+// Seams. The survey of Europe comes in sheets of 5 degrees, and where two of them meet some zoom-14 and 15 tiles were mixed
+// with nothing (0 m) instead of with the next sheet: a slot four or five pixels wide and a fifth of the mountain's height
+// deep, dead straight from one side of the tile to the other (5 W, through the whole of Fort William; 50, 55 and 60 N).
+// No land does that, so it is easy to tell: every row is down by the same share of its height.
+export const SEAM = {
+  REACH: 5,         // pixels to either side, where the land is whole
+  SHARE: 0.9,       // of its height, or less, is what is left in the middle of a slot
+  SAME: 0.07,       // the share differs by no more than this ...
+  MOST: 0.85,       // ... in so much of the rows
+  ROWS: 40,         // on land (above LAND m), at least
+  LAND: 5,
+  RIM: 3,           // pixels to either side of it that caught some
+};
+// the slots of a tile that run down it (or across it): [first, last] pixel of each, rim and all
+export function seams(h, across = false, size = 256) {
+  const { REACH: W, RIM } = SEAM, at = across ? (i, j) => i * size + j : (i, j) => j * size + i, cut = [], r = [];   // (i over the slot, j along it)
+  for (let i = W; i < size - W; i++) {
+    // (below both its sides: a cliff is not. A few rows tell that there is none, as good as always)
+    let seen = 0, low = 0; for (let j = 3; j < size; j += 10) { const land = Math.min(h[at(i - W, j)], h[at(i + W, j)]); if (land > SEAM.LAND) { seen++; if (h[at(i, j)] < land * SEAM.SHARE) low++; } }
+    if (!low || low < seen * 0.6) continue;
+    r.length = low = 0; for (let j = 0; j < size; j++) { const u = h[at(i - W, j)], v = h[at(i + W, j)], lo = Math.min(u, v); if (lo > SEAM.LAND) { r.push(h[at(i, j)] * 2 / (u + v)); if (h[at(i, j)] < lo * SEAM.SHARE) low++; } }
+    if (r.length < SEAM.ROWS || low < r.length * SEAM.MOST) continue;
+    const mid = r.slice().sort((a, b) => a - b)[r.length >> 1]; let same = 0; for (const q of r) if (Math.abs(q - mid) < SEAM.SAME) same++;
+    if (same >= r.length * SEAM.MOST) { const l = cut[cut.length - 1]; if (l && i <= l[1] + 2) l[1] = i; else cut.push([i, i]); }
+  }
+  return cut.filter(([a, b]) => b - a < 2 * W).map(([a, b]) => [Math.max(1, a - RIM), Math.min(size - 2, b + RIM)]);
+}
+// ...and the land laid on over them, as it comes in from either side. Changes h; says how many there were
+export function closeSeams(h, size = 256) {
+  let n = 0;
+  for (const across of [false, true]) { const at = across ? (i, j) => i * size + j : (i, j) => j * size + i; for (const [a, b] of seams(h, across, size)) {
+    n++; const i0 = a - 1, i1 = b + 1, L = i1 - i0, p0 = Math.max(0, i0 - 3), p1 = Math.min(size - 1, i1 + 3);
+    for (let j = 0; j < size; j++) {
+      const u = h[at(i0, j)], v = h[at(i1, j)], m0 = i0 > p0 ? (u - h[at(p0, j)]) / (i0 - p0) * L : v - u, m1 = p1 > i1 ? (h[at(p1, j)] - v) / (p1 - i1) * L : v - u;
+      for (let i = a; i <= b; i++) { const t = (i - i0) / L, t2 = t * t, t3 = t2 * t; h[at(i, j)] = (2 * t3 - 3 * t2 + 1) * u + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * v + (t3 - t2) * m1; }
+    }
+  } }
+  return n;
+}
+
 // The sea. At the levels the far land is drawn from (z 11 and up) the data has the sea floor in it, thousands of metres
 // down; what you see is the surface, at 0. Land below the sea stays as it is: polders and marshes (down to MARSH m), and
 // the deep dry basins (BASINS: south, north, west, east).
@@ -106,5 +146,6 @@ async function whole(url, read, check, up) {
       try { mended = mend(h, quarter((await p).h, +m[2], +m[3]), +m[1]); } catch { /* offline */ }
     }
   }
+  if (up > 0) closeSeams(h);
   return { h, mended };
 }
