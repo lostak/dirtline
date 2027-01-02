@@ -7,7 +7,7 @@ import { mergeRoutes, listable, liftName, NAMELESS } from '../src/runs.js';
 import { dailyRoute } from '../src/daily.js';
 import { cupStages } from '../src/cup.js';
 import { makeFrame, unpackPark } from '../src/geo.js';
-import { slim } from '../scripts/bake-spots.mjs';
+import { giveWays, slim } from '../scripts/bake-spots.mjs';
 
 const frame = makeFrame(46, 7), geo = (pts) => pts.map(([x, z]) => frame.toGeo(x, z)), way = (id, pts, tags = {}) => ({ type: 'way', id, tags: { highway: 'path', ...tags }, geometry: geo(pts) }), rel = (id, ways, tags) => ({ type: 'relation', id, tags: { route: 'mtb', ...tags }, ways });
 const read = (els) => { const a = parseArea(els, frame); return { ...a, routes: mergeRoutes(a.trails, 4, a.lifts) }; }, by = (R, name) => R.find((r) => r.name === name);
@@ -50,4 +50,10 @@ test('the parks of the Alps have trails to pick: Les Gets, Livigno, Lenzerheide,
 test('a trail goes by its lift\'s name as one says it, whatever else the map wrote there', () => {
   for (const [map, said] of [['Carosello 3000 II (12)', 'Carosello 3000 II'], ['7 (Versant du Midi)', 'Versant du Midi'], ['1a (Tapis Magique)', 'Tapis Magique'], ['13 - Nordhanglift', 'Nordhanglift'], ['Shedhorn 4 - High Speed', 'Shedhorn 4'], ['Talstation Brembergkopf 2', 'Brembergkopf 2'], ['Golden Eagle Express Lower Station', 'Golden Eagle Express'], ['Highlands Gondola Upper Lift House', 'Highlands Gondola'], ['Revelation Gondola - Upper', 'Revelation Gondola'],
     ['Rothorn 2', 'Rothorn 2'], ['Mont Chéry', 'Mont Chéry'], ['Prati di Gaggia - Paganella 2', 'Prati di Gaggia - Paganella 2'], ['12er Express', '12er Express'], ['Chair 25', 'Chair 25'], ['(3)', '(3)']]) assert.equal(liftName(map), said);
+});
+
+test('the routes\' ways can be added to a file that is there, and no way on the map changes', () => {
+  const ways = [way(1, [[0, 0], [0, 400]]), way(2, [[50, 0], [50, 400]])], park = { elements: [...ways, { type: 'relation', id: 5, tags: { route: 'mtb', name: 'A' } }, { type: 'relation', id: 6, tags: { route: 'mtb', name: 'B' } }, { type: 'relation', id: 7, tags: { route: 'mtb', name: 'C' } }] }, was = JSON.stringify(ways);
+  assert.equal(giveWays(park, new Map([[5, { id: 5, members: [{ type: 'way', ref: 2 }, { type: 'node', ref: 1 }, { type: 'way', ref: 99 }] }], [6, { id: 6, members: [{ type: 'way', ref: 98 }] }]])), 2);
+  assert.deepEqual(park.elements.filter((e) => e.type === 'relation').map((e) => [e.id, e.ways]), [[5, [2]], [7, undefined]], 'one with none of its ways here goes, one not answered for waits'); assert.equal(JSON.stringify(park.elements.slice(0, 2)), was);
 });
