@@ -107,6 +107,10 @@ each takes, so a slow phone makes the same smooth film as a fast desktop. A repl
 Whoever rode within 150 m of you is in it where you saw them (`src/company.js`, at most the six nearest): their names are
 above the bar, a tap follows that rider, their tricks are on the list with yours, and a photo's caption says who is in it.
 
+**Anybody's run**: the play button beside a name on a trail's leaderboard, or *Watch the record* on the trail map, plays that rider's run with all these cameras,
+photos and film. Straight after your own run of the trail the two go down side by side, each to be followed, and the bar says how many seconds lie between them
+just there (`src/watchrun.js`, checked in `tests/watchrun.accuracy.test.js` and `tests/browser/watch.smoke.mjs`).
+
 Pure logic in `src/replay.js` (`tests/replay.test.js`); the real game is driven in `tests/browser/replay.smoke.mjs`.
 The film: `src/film.js` plans it (what, how time runs, which camera when, the words), `src/ears.js` works out from the recording what the
 ride sounded like, `src/filming.js` squeezes it with the browser's own encoders (H.264, or VP9 where there is none; AAC or Opus) and
