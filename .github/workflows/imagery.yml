@@ -24,7 +24,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm i --no-save --no-package-lock sharp@0.34 geotiff@2
+      # a source that does not answer is for the report, not a broken run
       - run: node scripts/bake-imagery.mjs --probe --out dist/probe
+        timeout-minutes: 12
+        continue-on-error: true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: imagery-probe, path: dist/probe, retention-days: 14 }

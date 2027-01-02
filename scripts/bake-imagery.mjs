@@ -35,7 +35,9 @@ async function libs() {
   GeoTIFF ||= await import('geotiff');
 }
 
+let probing = false;   // one look at every source: who does not answer soon is not waited for (a dead server held the probe past its limit, and the whole run read as cancelled, Jan 2)
 async function get(url, { tries = 3, ms = 90000, text = false } = {}) {
+  if (probing) { tries = 1; ms = Math.min(ms, 20000); }
   let err;
   for (let i = 0; i < tries; i++) {
     const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), ms);
@@ -403,6 +405,7 @@ async function main() {
   const log = (s) => console.log(s);
   let jobs = [], every = null;
   if (a.probe) {
+    probing = true;
     for (const s of reg.sources) if (s.probe) jobs.push({ id: `probe-${s.id}`, group: `probe-${s.id}`, lat: s.probe[0], lon: s.probe[1], halfSize: 400, mpp: 400 / 256 });
     opts.out = a.out || 'dist/probe';
     const report = [];
