@@ -18,11 +18,11 @@ export const BIRCH = [
   { box: [41.5, 52, -96, -57], share: 0.3 }, { box: [50.5, 71, -11, 32], share: 0.4 }, { box: [44.5, 50.5, 4, 25], share: 0.2 },
   { box: [48.3, 60, -128, -114], share: 0.35 }, { box: [35.5, 46, 136, 146], share: 0.4 },
 ];
-const GUMS = [-44, -10, 112, 154];
+const GUMS = [-44, -10, 112, 154], WET_TROPICS = [-19.2, -15.5, 144.9, 146.6];   // round Cairns the forest is rain forest: dark, closed crowns, no gums
 // Tree ferns stand under the forest where it is mild and wet: Tasmania and the south-east corner of Australia, and New
 // Zealand's North Island and west coast. SHARE: of the forest's sites, inside their gullies (GULLY: as the groves are cut), TOP: m, and none higher.
 // [south, north, west, east, the share between the gullies]. LOW: and of the smaller ones under the trees, over the share there, from canopy LOW.FROM on
-export const TREE_FERNS = { BOXES: [[-43.8, -40.5, 144.5, 148.6, 0.07], [-39, -37.2, 144.8, 149.5, 0.07], [-41.8, -34.3, 172.4, 178.7, 0.2]], SHARE: 0.34, LOW: { SHARE: 1.7, FROM: 0.25, SIZE: [0.3, 0.95] }, GULLY: [0.42, 0.56], TOP: 700, WOODS: 0.45 };
+export const TREE_FERNS = { BOXES: [[-43.8, -40.5, 144.5, 148.6, 0.07], [-39, -37.2, 144.8, 149.5, 0.07], [-41.8, -34.3, 172.4, 178.7, 0.2], [-19.2, -15.5, 144.9, 146.6, 0.12]], SHARE: 0.34, LOW: { SHARE: 1.7, FROM: 0.25, SIZE: [0.3, 0.95] }, GULLY: [0.42, 0.56], TOP: 700, WOODS: 0.45 };
 // What the bushes beside the trail are in flower with, where a place is known for it: [colour, share of them, 'low': only ever a cushion on the ground] each. The first
 // box that fits. (The desert's sagebrush never is.)
 export const BLOOMS = [
@@ -31,6 +31,8 @@ export const BLOOMS = [
   { id: 'gorse', box: [49.8, 59, -11, 2], of: [['#eebb12', 0.12], ['#b06cb4', 0.55, 'low']] },                         // Britain and Ireland: and, most of all, heather
   { id: 'broom', box: [36, 44.5, -10, 12], of: [['#ecc21a', 0.26], ['#ece3ee', 0.12]] },                        // Mediterranean: and rock rose
   { id: 'alpenrose', box: [44.5, 48, 5.5, 16], of: [['#cc3f63', 0.3, 'low']] },                                        // Alps
+  { id: 'fynbos', box: [-35, -33, 18, 20], of: [['#c8688c', 0.2], ['#ddd05a', 0.16]] },                        // the Cape: heaths and proteas
+  { id: 'buckwheat', box: [32.4, 34.6, -119.6, -117.1], of: [['#ead9cf', 0.2], ['#dd8b3c', 0.07]] },             // the coast of southern California: and monkeyflower
   { id: 'wattle', box: [-44, -28, 140, 154], of: [['#efc62b', 0.24], ['#eeeae0', 0.14]] },                      // south-east Australia: and tea tree
   { id: 'kanuka', box: [-41.8, -34, 172.4, 179], of: [['#efeae6', 0.1], ['#ecc21a', 0.03]] },                    // New Zealand's North Island: green, most of it
   { id: 'manuka', box: [-47.5, -34, 166, 179], of: [['#efeae6', 0.26], ['#ecc21a', 0.12]] },                    // New Zealand: and broom
@@ -52,13 +54,13 @@ export function bloomAt(x, z) {
 }
 export const bloomsAt = (lat, lon) => (BLOOMS.find((b) => inside(b.box, lat, lon)) || { of: [] }).of;
 const inside = ([s, n, w, e], lat, lon) => lat >= s && lat <= n && lon >= w && lon <= e;
-export const kinAt = (lat, lon) => (inside(ASPEN.BOX, lat, lon) ? 'aspen' : inside(GUMS, lat, lon) ? 'gum' : birchAt(lat, lon) ? 'birch' : 'maple');
+export const kinAt = (lat, lon) => (inside(ASPEN.BOX, lat, lon) ? 'aspen' : inside(GUMS, lat, lon) ? (inside(WET_TROPICS, lat, lon) ? 'maple' : 'gum') : birchAt(lat, lon) ? 'birch' : 'maple');
 export const birchAt = (lat, lon) => (BIRCH.find((b) => inside(b.box, lat, lon)) || { share: 0 }).share;
 
 // Sagebrush grows far beyond the desert (src/climate.js knows that one): over the open, sunny slopes of the mountain West, from the east side
 // of the Sierra and the Cascades to the front of the Rockies, up to where it gets alpine. [south, north, west, east, the share of the
 // shrubs on bare, dry ground that are]. FADE: m under that height over which they give out. SOIL: how bare the photo shows the ground, from the first to all of them
-export const SAGE = { BOXES: [[35.4, 47.5, -117.5, -104.6, 0.88], [37, 39, -119.3, -117.5, 0.75], [39, 42, -120.4, -117.5, 0.5], [42, 47.5, -121.7, -117.5, 0.55]], TOP: (lat) => 3150 - 90 * (lat - 39), FADE: 300, SOIL: [0.06, 0.42] };
+export const SAGE = { BOXES: [[32.4, 34.6, -119.6, -117.1, 0.7], [35.4, 47.5, -117.5, -104.6, 0.88], [37, 39, -119.3, -117.5, 0.75], [39, 42, -120.4, -117.5, 0.5], [42, 47.5, -121.7, -117.5, 0.55]], TOP: (lat) => 3150 - 90 * (lat - 39), FADE: 300, SOIL: [0.06, 0.42] };
 export function sageShare(lat, lon, y) { const b = SAGE.BOXES.find((q) => inside(q, lat, lon)); return b ? b[4] * clamp01((SAGE.TOP(lat) - y) / SAGE.FADE) : 0; }
 
 // How much moss grows on fallen logs and boulders under the trees, 0..1: little in the dry-summer mountains of the American
@@ -73,7 +75,7 @@ export const MOORS = [
   [-38.6, -35, 146, 149.6, [1.2, 1.03, 0.56], 0.5],  // Australian Alps: snow grass
 ];
 export const moorAt = (lat, lon) => { const b = MOORS.find((q) => inside(q, lat, lon)); return b ? [...b[4], b[5]] : [1, 1, 1, 0]; };
-export const MOSS = { REST: 0.72, BOXES: [[-43.8, -40.5, 144.5, 148.6, 1], [-47.5, -34.3, 166, 178.7, 0.95], [44, 61, -135, -121.9, 1], [50, 59, -11, 2, 0.95], [30, 52, -122, -102, 0.16], [32, 42, -124.5, -114, 0.16], [34, 44.6, -10, 28, 0.35]] };
+export const MOSS = { REST: 0.72, BOXES: [[-43.9, -43.5, 172.4, 173.2, 0.3], [-35, -33, 18, 20, 0.25], [-43.8, -40.5, 144.5, 148.6, 1], [-47.5, -34.3, 166, 178.7, 0.95], [44, 61, -135, -121.9, 1], [42, 44, -124.6, -121.75, 1], [48.8, 52, -118.6, -115.8, 0.6], [50, 59, -11, 2, 0.95], [30, 52, -122, -102, 0.16], [32, 42, -124.5, -114, 0.16], [34, 44.6, -10, 28, 0.35]] };
 export const mossAt = (lat, lon) => { const b = MOSS.BOXES.find((q) => inside(q, lat, lon)); return b ? b[4] : MOSS.REST; };
 // rain forest: sword ferns where elsewhere there are bushes (src/understory.js lush)
 export const RAIN_COAST = [41.8, 60, -136, -121.7], lushAt = (lat, lon) => inside(RAIN_COAST, lat, lon) || fernsAt(lat, lon);

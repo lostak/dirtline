@@ -21,7 +21,7 @@ const WHO = { park: [['van', 5], ['caravan', 5], ['tunnel', 1]], site: [['tent',
 // One site -> what stands on it: [{ kind, x, z, id, way }]. Rows of pitches turned the way the site lies, the nearest to its middle first, a little out of line
 export function pitches(a, land = 'austria') {
   const sort = a.sort || 'site', n = CAMP.ALL[sort], t = lot(a.id, 1) * Math.PI, u = [Math.cos(t), Math.sin(t)], d = CAMP.APART * (sort === 'wild' ? 1.25 : 1), at = []; for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) at.push([i, j, Math.hypot(i, j * 0.9 + 0.2)]);
-  at.sort((p, q) => p[2] - q[2] || p[0] - q[0] || p[1] - q[1]); const out = [], fires = sort === 'wild' || ['america', 'canada', 'australia', 'newzealand'].includes(land);
+  at.sort((p, q) => p[2] - q[2] || p[0] - q[0] || p[1] - q[1]); const out = [], fires = sort === 'wild' || ['america', 'canada', 'australia', 'newzealand', 'southafrica'].includes(land);
   for (let k = 0; out.length < n + (fires ? 2 : 0) && k < at.length; k++) {
     const id = (Math.imul(a.id ^ (k + 1), 2654435761) ^ (k * 977)) >>> 0, [i, j] = at[k]; if (k && lot(id, 2) < 0.14) continue; const o = 0.16, s = (i + (lot(id, 3) - 0.5) * o * 2) * d, q = (j + (lot(id, 4) - 0.5) * o * 2) * d, x = a.x + u[0] * s - u[1] * q, z = a.z + u[1] * s + u[0] * q;
     let kind = pick(WHO[sort], lot(id, 5)); if (fires && (k === 0 || out.length === 7)) kind = 'fire';

@@ -44,10 +44,11 @@ export const SIGNS = {
   // white on green on posts with a red top (the Norwegian marking handbook), white on dark blue on iron pipes (the Swedish mountain trails' sign manual), red boards (Slovenia), carved wood (Japan)
   norway: { plate: '#1f5a3a', ink: '#f4f4ee', tail: '#b3261e', post: '#7d6a50', wood: true, says: 'km', bus: ['#1d4fa0', '#ffffff'] }, sweden: { plate: '#003b5c', ink: '#ffffff', post: '#9a9fa2', says: 'km', bus: ['#1d4fa0', '#f2c200'] },
   slovenia: { plate: '#b8281f', ink: '#ffffff', post: '#6d5138', wood: true, says: 'time', bus: ['#1d4fa0', '#ffffff'] }, japan: { plate: '#6a4a2e', ink: '#f6f0dc', post: '#5a4330', wood: true, says: 'km', bus: ['#1f3f78', '#ffffff'] },
+  southafrica: { plate: '#4a5230', ink: '#f2ecd2', post: '#5a4330', wood: true, says: 'km', bus: ['#1d5fae', '#ffffff'] },
   canada: { plate: '#5a4126', ink: '#f4e8c6', post: '#6b4f33', wood: true, says: 'km', bus: ['#1d5fae', '#ffffff'] }, america: { plate: '#5f3f22', ink: '#f6e6b4', post: '#5f452c', wood: true, says: 'mi', bus: ['#1d5fae', '#ffffff'] },
 };
 const LANDS = [   // [who, south, north, west, east], the first that fits
-  ['newzealand', -48, -34, 166, 179], ['australia', -44, -10, 112, 154], ['britain', 49.9, 61, -8.5, 1.8], ['norway', 57.9, 60, 4, 11.7], ['norway', 60, 61.9, 4, 12.7], ['norway', 61.9, 64.5, 4, 12.05], ['norway', 64.5, 71.5, 9, 15.4], ['norway', 68.5, 71.5, 9, 31.5], ['sweden', 55.3, 69.1, 11.1, 24.2], ['japan', 30, 46, 129, 146.5],
+  ['newzealand', -48, -34, 166, 179], ['australia', -44, -10, 112, 154], ['southafrica', -35, -22, 16, 33], ['britain', 49.9, 61, -8.5, 1.8], ['norway', 57.9, 60, 4, 11.7], ['norway', 60, 61.9, 4, 12.7], ['norway', 61.9, 64.5, 4, 12.05], ['norway', 64.5, 71.5, 9, 15.4], ['norway', 68.5, 71.5, 9, 31.5], ['sweden', 55.3, 69.1, 11.1, 24.2], ['japan', 30, 46, 129, 146.5],
   ['slovenia', 46.3, 46.53, 13.6, 16.6], ['slovenia', 45.7, 46.3, 13.68, 15.7], ['italy', 46.38, 46.64, 9.98, 10.4], ['italy', 45.66, 45.83, 6.9, 7.05], ['swiss', 46.42, 47.6, 8.5, 10.48], ['swiss', 45.9, 47.6, 6.84, 8.5], ['italy', 36, 46.42, 7.05, 14], ['france', 42, 49, -5, 7.5],
   ['austria', 46.4, 47.72, 9.53, 17], ['germany', 47.5, 55, 6, 15], ['canada', 49, 72, -141, -95], ['canada', 45.02, 62, -80, -66.9], ['america', 24, 72, -170, -60],
 ];

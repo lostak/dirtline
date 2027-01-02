@@ -1,7 +1,7 @@
 // Loads and decodes map tiles off the main thread so the game never stutters while the world streams in.
 import { paintAutumn, turningShare } from './autumn.js';
 import { greenAt, greenUp } from './greenup.js';
-import { findTrees, groundTint, canopyGrid, coverGrid, markCrowns, canopy as treeAt, outOfGloom } from './decode.js';
+import { findTrees, groundTint, canopyGrid, coverGrid, markCrowns, CROWNS, canopy as treeAt, outOfGloom } from './decode.js';
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 const gridCaches = new Map();   // per tile: heights + RTIN error map, reused while the rider moves
@@ -36,7 +36,7 @@ import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
 
 // the woods on the map, per tile, kept for when its photo sharpens; null when the map can't be had
-const woods = new Map(), WOODS_KEPT = 48;
+const woods = new Map(), WOODS_KEPT = 48, ALL_WOODS = new Uint8Array([1]);   // (ALL_WOODS: where a country is forest wherever nothing else is, and the map leaves most of it out)
 function woodsOf([z, x, y]) {
   const key = tileKey(z, x, y); let p = woods.get(key); if (p) return p;
   p = tileTemplate().then((t) => again(() => bytesOf(t.replace('{z}', z).replace('{x}', x).replace('{y}', y), {}, 6000), [300, 900], { most: 6000 })).then((b) => { if (!b) throw new Error('none'); return b; })
@@ -191,7 +191,7 @@ self.onmessage = async (e) => {
       if (!m.fun) outOfGloom(px, N);
       const region = m.woods && REGIONS.find((r) => r.id === m.woods.id), aspens = m.woods && m.woods.id === 'aspen', leaf = aspens ? undefined : m.woods ? leafOut(px, N, await onMap, region, inLeaf) : undefined;
       markFields(px, N, [await onMap, 1], [leaf, 128], ...(region && region.photo ? [inLeaf] : []));   // (from here on px is only read for what grows where)
-      if (m.trees) markCrowns(px, N, await onMap, m.wood !== 'pines');
+      if (m.trees) { const closed = region && region.closed; markCrowns(px, N, closed ? ALL_WOODS : await onMap, m.wood !== 'pines', closed ? CROWNS.CLOSED : undefined); }
       const woodsPale = aspens ? paleWoods(px, N, inLeaf) : undefined;
       if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); cover = coverGrid(px, N, N); }
       const spires = m.spires ? findSpires(px, N, N, m.spires.n, m.spires.seed) : null;

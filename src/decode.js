@@ -71,13 +71,14 @@ export function canopy(r, g, b) {
 // had less than 0.4 of the cover they have. Only what is neither of these, a meadow, rock, a road or a ski run, is a gap then. markCrowns notes
 // it in the photo's alpha (as src/fields.js does for open ground), and everything that reads the photo for trees goes by that.
 export const TREE = 2;
-export const CROWNS = { DARK: 50, LIGHT: 112, GREEN: 0.96, BLUE: 1.1, TINGE: 0.02, LIKELY: 0.6 };   // lum: shade between crowns; the brightest crown; green over red, blue over green, colour it must have (asphalt has none); how sure such a pixel is a tree
+export const CROWNS = { DARK: 50, LIGHT: 112, CLOSED: 150, GREEN: 0.96, BLUE: 1.1, TINGE: 0.02, LIKELY: 0.6 };   // lum: shade between crowns; the brightest crown; green over red, blue over green, colour it must have (asphalt has none); how sure such a pixel is a tree
 // sunny: no such crowns are looked for in open pine country (src/woods.js PINES: Bend), where what is olive between the trees is brush on dry ground
-export const crownIn = (r, g, b, sunny = true) => { const l = 0.299 * r + 0.587 * g + 0.114 * b; return l < CROWNS.DARK || (sunny && l < CROWNS.LIGHT && g > r * CROWNS.GREEN && b < g * CROWNS.BLUE && g - (r + b) / 2 > l * CROWNS.TINGE); };
+// light: where the whole country is rain forest, crowns in the sun are brighter still (CROWNS.CLOSED)
+export const crownIn = (r, g, b, sunny = true, light = CROWNS.LIGHT) => { const l = 0.299 * r + 0.587 * g + 0.114 * b; return l < CROWNS.DARK || (sunny && l < light && g > r * CROWNS.GREEN && b < g * CROWNS.BLUE && g - (r + b) / 2 > l * CROWNS.TINGE); };
 // wood: G x G bytes, 1 = woods on the map (src/woods.js woodMask), or null. -> how many pixels it noted
-export function markCrowns(px, N, wood, sunny = true) {
+export function markCrowns(px, N, wood, sunny = true, light = CROWNS.LIGHT) {
   if (!wood) return 0; const G = Math.round(Math.sqrt(wood.length)), at = new Uint16Array(N); let n = 0; for (let i = 0; i < N; i++) at[i] = Math.floor(i * G / N);
-  for (let y = 0, k = 0; y < N; y++) { const row = at[y] * G; for (let x = 0; x < N; x++, k += 4) if (wood[row + at[x]] && px[k + 3] !== OPEN && crownIn(px[k], px[k + 1], px[k + 2], sunny)) { px[k + 3] = TREE; n++; } }
+  for (let y = 0, k = 0; y < N; y++) { const row = at[y] * G; for (let x = 0; x < N; x++, k += 4) if (wood[row + at[x]] && px[k + 3] !== OPEN && crownIn(px[k], px[k + 1], px[k + 2], sunny, light)) { px[k + 3] = TREE; n++; } }
   return n;
 }
 const isTree = (px, k) => px[k + 3] !== OPEN && (px[k + 3] === TREE || canopy(px[k], px[k + 1], px[k + 2]) > 0.35);
