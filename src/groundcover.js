@@ -5,6 +5,7 @@
 // across it. Only near the rider, on Medium and High (QUALITY.cover); the photo's own colour is kept on average.
 import { SWARD } from './sward-paint.js';
 import { FLOOR } from './floor-paint.js';
+import { BRUSH } from './kin.js';
 export const COVER = {
   NEAR: [22, 65],        // m: full detail out to NEAR[0], gone by NEAR[1]
   VEG: [0.98, 1.08],     // green / max(red, blue) (linear) that reads as vegetation: a hue test, so pale dry grass counts
@@ -71,9 +72,13 @@ export const meadow = ([r, g, b], hue = MEADOW.HUE) => { const l = r * 0.3 + g *
 export const BUNCH = { PATCH: [0.34, 0.6], MOST: 0.92, K: 0.88 };
 export const bunchShare = (red, n) => 1 - red * BUNCH.MOST * (1 - sm(...BUNCH.PATCH, n));
 const BUNCH_GLSL = `(1.0 - ${RED_GLSL} * ${BUNCH.MOST.toFixed(2)} * (1.0 - smoothstep(${BUNCH.PATCH.map((v) => v.toFixed(2)).join(', ')}, dn * 0.6 + sw.r * 0.4)))`, GREENK_GLSL = `mix(${MEADOW.K.toFixed(2)}, ${BUNCH.K.toFixed(2)}, ${RED_GLSL})`;
+// Under brush (src/kin.js) the ground is dead leaves and dry earth in the shade of the shrubs, whatever pale grey or blue the photo shows of these from above.
+// BRUSH_U: how much of the open land here it covers. UNDER: the colour of that ground, K: how far it goes there, LIT: how much of the photo's own light and dark is left in it
+export const BRUSH_U = { value: 0 }, UNDERBRUSH = { HUE: [0.168, 0.124, 0.076], K: 0.86, LIT: 0.35, AT: 0.16, FAR: [1.0, 1.05, 0.68], FAR_K: 0.8, GONE: [1500, 4000] };
+const BRUSH_GLSL = (() => { const f = (a) => a.map((v) => v.toFixed(3)).join(', '); return `brushK * (1.0 - smoothstep(${f(BRUSH.HUE)}, (pc.r - pc.g) / max(max(pc.r, pc.g), max(pc.b, 1e-4)))) * (1.0 - smoothstep(${f(BRUSH.PALE)}, lumC)) * (1.0 - smoothstep(${f(BRUSH.LAWN)}, pc.g / max(max(pc.r, pc.b), 1e-4)))`; })();
 const c3 = (a) => `vec3(${a.map((v) => v.toFixed(3)).join(', ')})`;
 export const COVER_PARS = `
-  uniform vec3 meadowK; uniform vec3 earthK; uniform vec4 moorK; uniform vec4 floorK; uniform float mossK; uniform float turfy;
+  uniform vec3 meadowK; uniform vec3 earthK; uniform vec4 moorK; uniform vec4 floorK; uniform float mossK; uniform float turfy; uniform float brushK;
 float gcH = 0.0; vec2 gcTree = vec2(1.0);
 `;
 // What lies there (src/floor-paint.js): needles, or leaves where the trees round the rider are broad-leaved (FLOOR_U: that
@@ -99,6 +104,14 @@ export const GRAIN_MAP = `
   // open soil: crumbs and gravel, with thin dry grass over it in patches; the gravel is as red as the rock is there
   #define PEBBLE_C(c, l) mix(vec3((l) * 1.15), (c) * 1.15, ${REDSTONE.toFixed(2)} * ${RED_GLSL})
   #define SOIL_C(c, l) mix(mix((c) * ${grain('g')}, PEBBLE_C(c, l) * ${grain('g')}, sw.a * 0.6), (l) * ${c3(GRAIN.STRAW)} * ${grain('r')}, ${GRAIN.THIN.toFixed(2)} * smoothstep(0.42, 0.68, sw.r * 0.5 + dn * 0.55 - 0.02))
+`;
+// ... and from farther off it is the olive of the brush itself, without the blue of the air in the photo: gone over the last of GONE m
+export const BRUSH_FAR = `
+  if (brushK > 0.0 && camD > ${COVER.NEAR[0].toFixed(1)}) {
+    vec3 pc = diffuseColor.rgb; float lumC = dot(pc, vec3(0.3, 0.59, 0.11));
+    float under = ${BRUSH_GLSL} * ${UNDERBRUSH.FAR_K.toFixed(2)} * (1.0 - smoothstep(${UNDERBRUSH.GONE.map((v) => v.toFixed(1)).join(', ')}, camD));
+    diffuseColor.rgb = mix(pc, lumC * ${c3(UNDERBRUSH.FAR)}, under);
+  }
 `;
 export const COVER_MAP = `
   #ifdef GROUND_COVER
@@ -137,6 +150,7 @@ export const COVER_MAP = `
     if (soil > 0.0) {
       cov += SOIL_C(pale * mix(pc, lumC * earthK, mix(${SOILK_GLSL}, ${MEADOW.SHADE.toFixed(2)}, dark)), pale * lumC) * soil; ch += (sw.g * 0.014 + sw.a * 0.012) * soil;
     }
+    if (brushK > 0.0) { float under = ${BRUSH_GLSL} * ${UNDERBRUSH.K.toFixed(2)}; if (under > 0.0) { vec3 bed = ${c3(UNDERBRUSH.HUE)} * mix(1.0, clamp(lumC * ${(1 / UNDERBRUSH.AT).toFixed(2)}, 0.5, 1.8), ${UNDERBRUSH.LIT.toFixed(2)}); cov = mix(cov, SOIL_C(bed, lumC * 0.6), under); ch = mix(ch, sw.g * 0.014, under); } }
     diffuseColor.rgb = mix(diffuseColor.rgb, cov, cfade);
     gcH = ch * cfade;
   }
@@ -153,6 +167,7 @@ export const COVER_MAP = `
     float moor = veg < 1.0 ? moorK.w * (1.0 - smoothstep(${MOOR.PALE[0].toFixed(3)}, ${MOOR.PALE[1].toFixed(3)}, lumC)) : 0.0;
     if (moor > 0.0) near = mix(near, GRASS_C(mix(pc, lumC * moorK.rgb, mix(${MOOR.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark))), moor);
     near = mix(near, GRASS_C(mix(pc, lumC * meadowK, mix(${GREENK_GLSL}, ${MEADOW.SHADE.toFixed(2)}, dark))), veg);
+    if (brushK > 0.0) { float under = ${BRUSH_GLSL} * ${UNDERBRUSH.K.toFixed(2)}; if (under > 0.0) { vec3 bed = ${c3(UNDERBRUSH.HUE)} * mix(1.0, clamp(lumC * ${(1 / UNDERBRUSH.AT).toFixed(2)}, 0.5, 1.8), ${UNDERBRUSH.LIT.toFixed(2)}); near = mix(near, SOIL_C(bed, lumC * 0.6) / max(pale, 0.05), under); } }
     diffuseColor.rgb = mix(pc, pale * near, mfade);
   }
   #endif

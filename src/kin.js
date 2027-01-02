@@ -63,6 +63,16 @@ export const birchAt = (lat, lon) => (BIRCH.find((b) => inside(b.box, lat, lon))
 export const SAGE = { BOXES: [[35.4, 47.5, -117.5, -104.6, 0.88], [37, 39, -119.3, -117.5, 0.75], [39, 42, -120.4, -117.5, 0.5], [42, 47.5, -121.7, -117.5, 0.55], [32.4, 34.6, -119.6, -117.1, 0.7]], TOP: (lat) => 3150 - 90 * (lat - 39), FADE: 300, SOIL: [0.06, 0.42] };
 export function sageShare(lat, lon, y) { const b = SAGE.BOXES.find((q) => inside(q, lat, lon)); return b ? b[4] * clamp01((SAGE.TOP(lat) - y) / SAGE.FADE) : 0; }
 
+// Brush: where winters are mild and wet and summers dry, a hillside that is neither woods nor grass lies under a closed blanket of shrubs, hip to head
+// high: the chaparral and sage scrub of California, the fynbos of the Cape, the maquis round the Mediterranean. From above it is grey, olive or blue-green,
+// which read as gravel. [south, north, west, east, the share of such ground it covers]; TOP, FADE: m up to which it grows, and over which it gives out under
+// that. HUE: how much redder than green (of the brightest, linear) the photo shows dry grass and earth, from .. fully; PALE: and how bright bare rock, a road
+export const BRUSH = { BOXES: [[32.4, 34.9, -120.8, -116.7, 0.92], [34.9, 38.3, -123.1, -121.2, 0.6], [-34.9, -32.4, 18, 20.6, 0.9], [43.5, 44.4, 7, 10.3, 0.6], [38.8, 43.1, 8, 9.9, 0.85], [42.9, 43.9, 3, 7, 0.6], [36, 42.4, -1.5, 3.4, 0.55], [34.8, 40.5, 20, 28, 0.6], [-36.5, -30, -72, -70.2, 0.65]],
+  TOP: 1500, FADE: 350, HUE: [0.1, 0.26], PALE: [0.4, 0.58], LAWN: [1.3, 1.6] };
+export function brushShare(lat, lon, y = 0) { const b = BRUSH.BOXES.find((q) => inside(q, lat, lon)); return b ? b[4] * clamp01((BRUSH.TOP - y) / BRUSH.FADE) : 0; }
+// how much of it the photo's colour (linear) lets be brush, 0 .. 1. JS twin of src/groundcover.js BRUSH_GLSL
+export const brushy = (r, g, b) => (1 - ss(...BRUSH.HUE, (r - g) / Math.max(r, g, b, 1e-4))) * (1 - ss(...BRUSH.PALE, 0.3 * r + 0.59 * g + 0.11 * b)) * (1 - ss(...BRUSH.LAWN, g / Math.max(r, b, 1e-4)));
+
 // How much moss grows on fallen logs and boulders under the trees, 0..1: little in the dry-summer mountains of the American
 // West and round the Mediterranean, a coat of it in rain forest, a fair share elsewhere. [south, north, west, east, how much]
 // Moor and tussock: where it is cool and wet, brown open ground in the photo is no bare earth. It is last year's moor grass, heather and bracken, on peat.

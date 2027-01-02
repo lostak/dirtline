@@ -11,7 +11,7 @@ import { sent } from './sent.js';
 import { wind } from './world.js';
 import { BRIDGE } from './bridges.js';
 import { juniperShare } from './climate.js';
-import { BLOOM, bloomAt, SAGE } from './kin.js';
+import { BLOOM, bloomAt, brushy, SAGE } from './kin.js';
 import { overShade } from './castshade.js';
 import { coverOf, MOOR_U } from './groundcover.js';
 import { leafLight, hazeOnce } from './leaflight.js';
@@ -41,6 +41,7 @@ export const PLANT = {
   SAGE: 0.6,             // dry country instead: share of open sites with a sagebrush, in drifts, thinning out under trees
   HEATH: 0.6, STRAY: 0.3, HEATH_TOP: 0.3,   // open ground elsewhere: share of sites with a shrub on dry, bare slopes, in drifts (STRAY of that between them, LUSH of it on green meadow); canopy over which there is none
   LUSH: 0.22,
+  BRUSH: 0.9, BRUSH_TOP: 0.6, GREY: 0.34, TALL: [1.35, 1.1], SIDE: [0.55, 0.75],   // under a blanket of brush (src/kin.js BRUSH): share of sites with a shrub, canopy over which there is none, the grey ones among them, their size and how much more; right beside a trail no more than SIDE, so much more for each m from it
   LUSH_FERN: 1.4, LUSH_BUSH: 0.6,      // in rain forest (w.lush): ferns against elsewhere, and the share of the bushes that is ferns too
   THICK: 0.9,            // the most a site's odds come to in the middle of a thicket
   FLAT: 0.55,            // normal.y under this: too steep (scree, cliffs)
@@ -93,6 +94,9 @@ export const SKIRT = 0.72;
 // A shrub's own shape, by a draw 0 .. 1: some shoot up, some are round, some creep along the ground: [draw below this, width, height]
 export const HABIT = [[0.3, 0.8, 1.28], [0.62, 1, 1], [1.01, 1.3, 0.62]];
 export const habitOf = (yaw, x, z) => { const u = (yaw * 7.13) % 1, b = bloomAt(x, z); return b >= 0 && BLOOM.LOW[b] ? HABIT[2] : HABIT.find(([k]) => u < k); };
+// ... and in the brush of a dry coast: round and dense, olive and blue-green more than green
+export const BRUSHY = [0, 1.12, 1.02];
+export const brushColor = (tone, o = []) => { const t = (tone * 5) % 1, g = 0.72 + t * 0.34; if (tone < 0.45) { o[0] = g * 1.12; o[1] = g * 0.9; o[2] = g * 0.92; } else if (tone < 0.8) { o[0] = g * 1.36; o[1] = g * 0.98; o[2] = g * 0.8; } else { o[0] = g * 1.05; o[1] = g * 0.96; o[2] = g * 1.5; } return o; };
 export const BUSHY = 1.45;   // the shrub's leaves thin out toward its edge, so one a metre wide on paper looks far smaller
 // what the shrub's green is multiplied by in dry country: silver-green sagebrush, with darker blackbrush and saltbush among it
 export function sageColor(tone, o = []) {
@@ -100,10 +104,10 @@ export function sageColor(tone, o = []) {
   return o;
 }
 
-// Chunk (ci, cj): { ferns, shrubs } as [x, y, z, scale, yaw, tone (1 .. 2: a sagebrush), ...] and whether a site still lacked data.
+// Chunk (ci, cj): { ferns, shrubs } as [x, y, z, scale, yaw, tone (1 .. 2: a sagebrush, 2 .. 3: brush), ...] and whether a site still lacked data.
 // w: { canopyAt(x, z) -> 0..1 | undefined, has(x, z), ground(x, z), normalY(x, z), trailEdge(x, z) -> m past the
 //      nearest trail's edge (negative on it, Infinity none near), blocked(x, z) -> jump, lift, water, building,
-//      dryAt(x, z) -> 0..1 (src/climate.js; optional), sageAt(x, z) -> 0..1, where sagebrush covers the open slopes of no desert (optional), bareAt(x, z) -> 0 green .. 1 bare soil (the photo; optional) }
+//      dryAt(x, z) -> 0..1 (src/climate.js; optional), brushAt(x, z) -> 0..1, how much of the open ground is under brush (optional), sageAt(x, z) -> 0..1, where sagebrush covers the open slopes of no desert (optional), bareAt(x, z) -> 0 green .. 1 bare soil (the photo; optional) }
 // only: just what grows in the open, sagebrush and heath (src/scrub.js draws those farther out)
 const TH = [0, 0];
 export function plantUnder(w, ci, cj, S, size = C, only = false) {
@@ -115,12 +119,13 @@ export function plantUnder(w, ci, cj, S, size = C, only = false) {
     const x = (i + 0.1 + hash(i, j, 21) * 0.8) * S, z = (j + 0.1 + hash(i, j, 22) * 0.8) * S;
     const c = w.canopyAt(x, z);
     if (c === undefined || !w.has(x, z)) { incomplete = true; continue; }
-    const r = hash(i, j, 23); let arid = hash(i, j, 27) < dry; if (!arid && w.sageAt && c < PLANT.HEATH_TOP && r < PLANT.SAGE) { const k = w.sageAt(x, z); arid = k > 0 && hash(i, j, 29) < k * clamp01((w.bareAt(x, z) - SAGE.SOIL[0]) / (SAGE.SOIL[1] - SAGE.SOIL[0])); }
-    if (only && (arid ? r >= PLANT.SAGE : c >= PLANT.HEATH_TOP || r >= PLANT.THICK)) continue;
+    const r = hash(i, j, 23), brush = w.brushAt && c < PLANT.BRUSH_TOP ? w.brushAt(x, z) * PLANT.BRUSH * (1 - 0.5 * c / PLANT.BRUSH_TOP) : 0, thick = r < brush; let arid = !thick && hash(i, j, 27) < dry; if (!arid && !thick && w.sageAt && c < PLANT.HEATH_TOP && r < PLANT.SAGE) { const k = w.sageAt(x, z); arid = k > 0 && hash(i, j, 29) < k * clamp01((w.bareAt(x, z) - SAGE.SOIL[0]) / (SAGE.SOIL[1] - SAGE.SOIL[0])); }
+    if (only && !thick && (arid ? r >= PLANT.SAGE : c >= PLANT.HEATH_TOP || r >= PLANT.THICK)) continue;
     const y = w.ground(x, z);
     const pf = arid ? 0 : Math.min(0.85, fernOdds(c, y) * (w.lush ? PLANT.LUSH_FERN : 1));
     let kind = -1, pe = null, heath = false, deep = 0;
-    if (arid) { if (r < sageOdds(c, x, z)) kind = 1; }
+    if (thick) { kind = 1; heath = true; }
+    else if (arid) { if (r < sageOdds(c, x, z)) kind = 1; }
     else if (r < pf) { if (only) continue; kind = 0; }
     else if (c < PLANT.HEATH_TOP && r < (w.sageAt && dry < 1 && w.sageAt(x, z) > 0 ? PLANT.SAGE : PLANT.THICK) && r < thicken(heathOdds(c, w.bareAt ? w.bareAt(x, z) : 0, x, z), thicketAt(x, z), TH)[0]) { deep = TH[1]; kind = 1; heath = true; }
     else if (only) continue;
@@ -133,6 +138,8 @@ export function plantUnder(w, ci, cj, S, size = C, only = false) {
     if (pe < PLANT.TRAIL_GAP) continue;                     // the trail and its shoulder stay clear
     if (w.normalY(x, z) < PLANT.FLAT || w.blocked(x, z)) continue; if (w.tilt && !only) { const n = w.tilt(x, z); tilts[kind].push(n.x, n.z); }
     const h = hash(i, j, 24), out = kind ? shrubs : ferns;
+    // (the grey ones come out wider for their size: BUSHY)
+    if (thick) { const grey = hash(i, j, 30) < PLANT.GREY; out.push(x, y, z, Math.min(PLANT.TALL[0] + PLANT.TALL[1] * h * h, PLANT.SIDE[0] + PLANT.SIDE[1] * pe) / (grey ? BUSHY : 1), hash(i, j, 25) * 6.283, hash(i, j, 26) + (grey ? 1 : 2)); continue; }
     out.push(x, y, z, (arid || heath ? 0.45 + h * h * 0.75 : kind ? 0.7 + h * 0.75 : 0.75 + h * 0.6) * (kind && !arid ? THICKET.BIG[0] + THICKET.BIG[1] * deep : 1), hash(i, j, 25) * 6.283, hash(i, j, 26) + (arid ? 1 : 0));
   }
   return { ferns: new Float32Array(ferns), shrubs: new Float32Array(shrubs), tilts: tilts.map((t) => new Float32Array(t)), incomplete };
@@ -251,7 +258,7 @@ export class Understory {
   // the planting interface over the world
   static view(world) {
     return {
-      lush: !!world.lush, canopyAt: (x, z) => world.canopyAt(x, z), dryAt: world.dryAt ? (x, z) => world.dryAt(x, z) : null, sageAt: world.sagy ? (x, z) => world.sageAt(x, z) : null,
+      lush: !!world.lush, canopyAt: (x, z) => world.canopyAt(x, z), dryAt: world.dryAt ? (x, z) => world.dryAt(x, z) : null, sageAt: world.sagy ? (x, z) => world.sageAt(x, z) : null, brushAt: world.brushK > 0 ? (x, z) => world.brushAt(x, z) : null,
       bareAt: (x, z) => { const o = world.coverAt && world.coverAt(x, z); if (!o) return 0; const w = coverOf(...o.map((v) => ((v / 255 + 0.055) / 1.055) ** 2.4)); return Math.min(1, w.soil + w.litter * 0.5 + w.stone * 0.3 + w.veg * HEATH * MOOR_U.value[3]); },
       has: (x, z) => world.terrain.has(x, z),
       ground: (x, z) => world.ground(x, z),
@@ -295,13 +302,13 @@ export class Understory {
         const a = k ? ch.shrubs : ch.ferns, T = ch.tilts[k], im = this.meshes[k], cap = im.instanceMatrix.count;
         for (let i = 0; i < a.length && n[k] < cap; i += 6) {
           const px = a[i], pz = a[i + 2]; if ((px - x) ** 2 + (pz - z) ** 2 > R2 || (view && !inView(px - x, pz - z, 5.5, view))) continue;
-          const sage = k && a[i + 5] >= 1, tone = a[i + 5] % 1, sc = a[i + 3] * (sage ? BUSHY : 1);
+          const sage = k && a[i + 5] >= 1 && a[i + 5] < 2, brush = k && a[i + 5] >= 2, tone = a[i + 5] % 1, sc = a[i + 3] * (sage ? BUSHY : 1);
           q.setFromAxisAngle(up, a[i + 4]); if (T.length) { const nx = T[i / 3] * SKIRT, nz = T[i / 3 + 1] * SKIRT; q.premultiply(tq.setFromUnitVectors(up, nv.set(nx, Math.sqrt(Math.max(0.1, 1 - nx * nx - nz * nz)), nz))); }
-          const [, wide, high] = k && !sage ? habitOf(a[i + 4], px, pz) : HABIT[1];
+          const [, wide, high] = brush ? BRUSHY : k && !sage ? habitOf(a[i + 4], px, pz) : HABIT[1];
           s.set(sc * wide, sc * high * (k ? 0.75 + tone * 0.5 : 0.85 + tone * 0.3), sc * wide); p.set(px, a[i + 1] - (k ? 0.08 : 0.02), pz);
           m.compose(p, q, s); im.setMatrixAt(n[k], m);
           // ferns: lusher or a little yellowed; shrubs: a range of greens (salal dark, huckleberry and alder light)
-          if (sage) col.setRGB(...sageColor(tone));
+          if (sage) col.setRGB(...sageColor(tone)); else if (brush) col.setRGB(...brushColor(tone));
           else if (k) col.setRGB(...shrubColor(tone)); else col.setRGB(0.88 + tone * 0.25, 0.9 + tone * 0.2, 0.8 + (1 - tone) * 0.15);
           im.setColorAt(n[k], col);
           n[k]++;

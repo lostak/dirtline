@@ -14,7 +14,7 @@ export const CARD = {
 // slope, as you see them from across a valley: all on one line, a stand was a little boat with a flat bottom
 const CROWNS = {
   0: ['spruce', [[0.5, 0, 1, 0.46]]],
-  1: ['leafy', [[0.5, 0.06, 0.98, 0.47]]],
+  1: ['leafy', [[0.5, 0, 0.98, 0.47]]],
   2: ['pine', [[0.5, 0, 1, 0.46]]],
   4: ['spruce', [[0.36, 0.2, 0.86, 0.19], [0.81, 0.17, 0.8, 0.18], [0.6, 0.1, 1, 0.24], [0.17, 0.12, 0.68, 0.16], [0.41, 0, 0.6, 0.18], [0.84, 0.07, 0.5, 0.14]]],
   5: ['leafy', [[0.33, 0.16, 0.98, 0.27], [0.72, 0.14, 0.9, 0.26], [0.5, 0.04, 0.72, 0.24], [0.2, 0.09, 0.64, 0.19], [0.8, 0, 0.58, 0.18]]],
@@ -84,10 +84,14 @@ function pine(c, m, y0, H, half, seed) {
     for (let q = 0; q < (Math.abs(side) > 0.35 ? 3 : 1); q++) clump(c, m + out * (1 - 0.36 * q) + (rnd(i, 7 + q) - 0.5) * r * 0.5, y + sag * (1 - 0.36 * q) + (rnd(i, 11 + q) - 0.4) * r * 0.45, r * (1 - 0.16 * q) * (0.8 + 0.4 * rnd(i, 15 + q)), r * (0.36 + 0.2 * rnd(i, 19 + q)), n, leaf, base, seed * 50 + i * 3 + q);
   }
 }
+// A broadleaf by itself out in the open has leaves low down on every side, on a stout stem with its shade about the foot: as thin as in a wood, the stem was
+// less than a pixel, and the crowns hung over a bare hill like balloons. STEM: its half width at the foot (of the crown's), SKIRT: how far down boughs hang, how many, SHADE: how wide
+export const ALONE = { STEM: 0.13, SKIRT: [0.05, 0.3], BOUGHS: 9, SHADE: 0.42 };
 // A broadleaf's crown is limbs, each holding out its own cloud of leaves: flat below and in the shade of the one above it, humped and in the light on top,
 // with dark between them and here and there the sky. (As one ball of leaves, all of it as lit, a wood across the valley was a heap of popcorn)
-function leafy(c, m, y0, H, half, seed) {
+function leafy(c, m, y0, H, half, seed, alone = false) {
   const P = PAINT.LEAFY, rnd = (a, b) => hash(seed * 131 + a, b), foot = y0 + H * P.FOOT, mid = foot + H * (1 - P.FOOT) * 0.5, tall = H * (1 - P.FOOT) * 0.5, stem = Math.max(1.4, half * 0.06);
+  if (alone) { c.dab(m, y0 + H * 0.012, half * ALONE.SHADE, H * 0.014, 0, 0.09); for (let k = 0; k < 30; k++) c.dab(m, y0 + H * 0.34 * k / 30, half * ALONE.STEM * (1.1 - 0.55 * k / 30), H * 0.016, 0, 0.12); }
   // how far out its crown reaches at an angle, a share of the round: no two sides alike
   const reach = (a) => 0.96 + 0.07 * Math.sin(a * 2 + 6.3 * rnd(1, 90)) + 0.07 * Math.sin(a * 3 + 6.3 * rnd(2, 90)) + 0.05 * Math.sin(a * 5 + 6.3 * rnd(3, 90));
   for (let k = 0; k < 24; k++) c.dab(m, y0 + H * 0.4 * k / 24, stem * (1.15 - 0.5 * k / 24), H * 0.014, 0, 0.1);
@@ -97,6 +101,10 @@ function leafy(c, m, y0, H, half, seed) {
     return { u: Math.cos(a) * far, v: Math.sin(a) * far, r: P.SIZE[0] + (P.SIZE[1] - P.SIZE[0]) * rnd(i, 4) * (1.15 - 0.4 * q), z, i };
   }).sort((p, q) => p.z - q.z || p.i - q.i);
   for (const { u, v } of all) { const n = 9, x1 = m + u * half * 0.9, y1 = mid + v * tall - tall * 0.12, yf = y0 + H * (0.2 + 0.12 * (v + 1)); if (y1 > yf) for (let s = 0; s <= n; s++) { const t = s / n; c.dab(m + (x1 - m) * t, yf + (y1 - yf) * (0.6 * t + 0.4 * t * t), stem * (0.62 - 0.42 * t), Math.max(1, (y1 - yf) / n * 0.7), 0, 0.12); } }
+  if (alone) for (let b = 0; b < ALONE.BOUGHS; b++) {   // (the lowest boughs, those at the side longest)
+    const side = (b / (ALONE.BOUGHS - 1)) * 2 - 1, x = m + side * half * 0.62, y = y0 + H * (ALONE.SKIRT[0] + (ALONE.SKIRT[1] - ALONE.SKIRT[0]) * (0.35 + 0.65 * rnd(b, 71)) * (0.6 + 0.4 * Math.abs(side))), r = half * (0.2 + 0.08 * rnd(b, 72));
+    clump(c, x, y + H * 0.05, r, H * 0.075, 60, Math.max(0.9, half * P.LEAF), 0.24 + 0.05 * rnd(b, 73), seed * 90 + b);
+  }
   // the leaves deep inside it, in the shade: loose at the edge, so the sky comes through there
   for (let k = 0; k < P.DEEP; k++) { const a = 6.2832 * rnd(k, 31), q = Math.sqrt(rnd(k, 32)) * reach(a) * 0.93, l = half * P.LEAF * (1 + 1.1 * rnd(k, 33)); c.dab(m + Math.cos(a) * q * half, mid + Math.sin(a) * q * tall, l, l * 0.75, (rnd(k, 34) - 0.5) * 1.1, 0.13 + 0.12 * rnd(k, 35)); }
   for (const { u, v, r, z, i } of all) {
@@ -134,7 +142,7 @@ export function paintCards() {
     list.forEach(([m, foot, top, w], q) => {
       // the ones in front are lighter at the tip, and every foot is lost in the shade between the trees
       c.of = (v) => (list.length > 1 ? 0.35 + 0.85 * Math.min(1, Math.max(0, (v - foot) / (top - foot)) * 1.3) : 1) * (0.86 + 0.28 * q / list.length);
-      c.tone = toneOf(q, list.length); KINDS[kind](c, EDGE * SS + m * wide, foot * high, (top - foot) * high, w * wide, q + 1 + Number(cell) * 10);
+      c.tone = toneOf(q, list.length); KINDS[kind](c, EDGE * SS + m * wide, foot * high, (top - foot) * high, w * wide, q + 1 + Number(cell) * 10, list.length < 2);
     });
     let all = 0, sum = 0; for (const v of c.lit) if (v >= 0) { all++; sum += v; } const gain = PAINT.MEAN * all / sum;   // (so that no kind of tree darkens its hillside)
     for (let j = 0; j < PX; j++) for (let i = 0; i < PX; i++) {

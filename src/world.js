@@ -23,7 +23,7 @@ import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout, again, bytesOf } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt, dryMost } from './woods.js';
-import { kinAt, birchAt, aspenShare, fernsAt, lushAt, fernShare, sageShare, mossAt, moorAt, bloomsAt, setBlooms } from './kin.js';
+import { kinAt, birchAt, aspenShare, fernsAt, lushAt, fernShare, sageShare, brushShare, brushy, mossAt, moorAt, bloomsAt, setBlooms } from './kin.js';
 import { leafLight, hazeOnce } from './leaflight.js';
 import { creekMaterial, CREEK, fordFade } from './creek.js';
 import { BASIN, digTile } from './basin.js';
@@ -58,7 +58,7 @@ import { SLENDER, sidesOf, slender } from './slender.js';
 import { SNOW_GROUND, FOREST_GLSL, SNOW_DRIFTS, SNOW_TRAIL, SNOW_JUMP, ICE, iceSnow, EVER_U } from './winter.js';
 import { EARTH, MATTER_AT, WETTED, isMatter, partOf } from './matter.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLevel, puddleDeep, puddleBend, rutSide, wettenAs } from './rain.js';
-import { MEADOW_U, MOOR_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, FLOOR_U, DAMP_U, mossy, floorOf, groundLights, KEEN } from './groundcover.js';
+import { MEADOW_U, MOOR_U, BRUSH_U, BRUSH_FAR, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, FLOOR_U, DAMP_U, mossy, floorOf, groundLights, KEEN } from './groundcover.js';
 import { Forest, FOREST, HUE } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP, GREENEST, natureGlsl } from './cliff.js';
 import { LEDGE_MAP } from './ledges.js';
@@ -180,7 +180,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.swardMap = { value: swardTexture() }; sh.uniforms.ribsMap = { value: ribsTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
-    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.moorK = MOOR_U; sh.uniforms.uEver = EVER_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; SLAB_FACE.value ||= rockTexture(); sh.uniforms.rockMap = SLAB_FACE; sh.uniforms.floorMap = { value: floorTexture() }; sh.uniforms.floorK = FLOOR_U; sh.uniforms.mossK = DAMP_U; sh.uniforms.turfy = TURF_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
+    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.moorK = MOOR_U; sh.uniforms.brushK = BRUSH_U; sh.uniforms.uEver = EVER_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; SLAB_FACE.value ||= rockTexture(); sh.uniforms.rockMap = SLAB_FACE; sh.uniforms.floorMap = { value: floorTexture() }; sh.uniforms.floorK = FLOOR_U; sh.uniforms.mossK = DAMP_U; sh.uniforms.turfy = TURF_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
     if (clip) { Object.assign(sh.uniforms, clip); sh.vertexShader = clipShader(sh.vertexShader); }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
@@ -212,6 +212,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
         diffuseColor.rgb *= mix(1.0, 0.7 + dn * 0.6, dfade) ;
         ${LITTER_K}
         ${GRAIN_MAP}
+        ${BRUSH_FAR}
         ${COVER_MAP}
         ${HILL_MAP}
         ${RIBS_MAP}
@@ -666,7 +667,7 @@ export class World {
     // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
     loadClimate();                       // asked for before the first tile arrives; loadWater replants if it came late
     mossy(frame ? mossAt(frame.lat0, frame.lon0) : 0.7);
-    this.ferny = !!frame && fernsAt(frame.lat0, frame.lon0); this.lush = !!frame && lushAt(frame.lat0, frame.lon0); this.sagy = !!frame && !this.fun && sageShare(frame.lat0, frame.lon0, 0) > 0;
+    this.ferny = !!frame && fernsAt(frame.lat0, frame.lon0); this.lush = !!frame && lushAt(frame.lat0, frame.lon0); this.sagy = !!frame && !this.fun && sageShare(frame.lat0, frame.lon0, 0) > 0; this.brushK = BRUSH_U.value = frame && !this.fun ? brushShare(frame.lat0, frame.lon0) : 0;
     this.forest = quality.forest ? new Forest(this.root, {
       dryAt: (x, z) => this.dryAt(x, z), leafyAt: (x, z, y) => this.leafyAt(x, z, y), tint: this.woods && this.woods.tint, mossy: frame ? mossAt(frame.lat0, frame.lon0) : undefined,
       grove: (x, z) => !!this.groves && this.groves.on(x, z), olives: (...box) => { if (this.groves) this.groves.trees(...box); }, inWall: (...a) => this.inWall(...a),
@@ -698,6 +699,8 @@ export class World {
   dryAt(x, z) { return this.fun ? this.fun.dry : Math.min(this.dryMost, dryness(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx)); }
   // which share of the shrubs on a bare open slope there is sagebrush (src/kin.js)
   sageAt(x, z) { return sageShare(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx, this.terrain.ground(x, z)); }
+  // how much of the ground there is under a blanket of brush: its share of the land, where the photo shows neither grass, earth nor rock
+  brushAt(x, z) { const c = this.brushK > 0 && this.coverAt(x, z); return c ? brushShare(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx, this.terrain.ground(x, z)) * brushy(...c.map((v) => srgbToLinear(v / 255))) : 0; }
   // a house's garden: the grass there is mown and little grows wild
   mown(x, z) { return this.buildings.yard(x, z) > 1 || !!this.golf && this.golf.rough(x, z) || !!this.hay && this.hay.mown(x, z) || !!this.groves && this.groves.on(x, z) || !!this.graves && this.graves.mown(x, z); }
   lawn(x, z) { return !!this.gardens && this.gardens.mown(x, z); }
