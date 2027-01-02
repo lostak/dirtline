@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CITY, GRADE, STAIR, WIDE, cityWays, withCity, gradeAt, gradePoints, gradeTile, kindAt, laneFrom, stair } from '../src/city.js';
-import { LANE, paving, topsOf, wallsOf, walling } from '../src/lane.js';
+import { LANE, paving, sittersOf, topsOf, wallsOf, walling } from '../src/lane.js';
 import { parseArea, pointAt } from '../src/trails.js';
 import { makeFrame, tileAt, unpackPark } from '../src/geo.js';
 import { FEATURED } from '../src/spots.js';
@@ -75,5 +75,13 @@ test('the ramps: of planks, where the lane is straight and no street is, with ro
   for (const t of own()) {
     assert.ok(t.own.length >= 6); t.own.forEach((p, i) => { assert.equal(fits(t, p, t.own.filter((_, k) => k !== i)), '', `${t.name} ${p.s}`); for (const q of [-5, 0, 5]) assert.notEqual(kindAt(t.lane, p.s + q), 'r', `${t.name} ${p.s}: on a street`); });
     const F2 = ownFeatures(t); assert.equal(F2.length, t.own.length); for (const f of F2) { assert.equal(f.wood, 1); assert.ok(f.town); assert.equal(f.halfW, BUILT.TOWN); assert.ok(f.halfW < t.width / 2); } assert.ok(ownFeatures({ ...t, lane: undefined }).every((f) => !f.town && f.halfW > BUILT.TOWN));
+  }
+});
+test('who sits on the walls: up on the cap, looking at the lane, apart from each other, the same for everybody, and never in the lane', () => {
+  const t = line('s0'), W = wallsOf(t, () => true).map((w) => ({ ...w, t })), at = [40, 90].map((s) => { const p = pointAt(t.pts, s); return { id: `${t.id}/${s}`, trail: t.id, x: p.x, z: p.z, most: 5 }; }), F2 = sittersOf(W, at, hill); assert.ok(F2.length >= 6 && F2.length <= 10, `${F2.length}`);
+  assert.deepEqual(sittersOf(W, at, hill), F2); assert.equal(sittersOf(W, [{ ...at[0], trail: 'way/2' }], hill).length, 0);
+  for (const p of F2) {
+    let d = Infinity, q = null; for (let s = 0; s < t.len; s += 0.25) { const e = pointAt(t.pts, s), h = Math.hypot(e.x - p.x, e.z - p.z); if (h < d) { d = h; q = e; } } assert.ok(d > t.width / 2 + 0.3 && d < t.width / 2 + 0.8, `${d}`); const up = p.top - hill(p.x, p.z); assert.ok(up > 1.3 && up < LANE.SIT.HIGH + 0.1, `${up}`);
+    assert.ok((-Math.sin(p.yaw) * (q.x - p.x) - Math.cos(p.yaw) * (q.z - p.z)) / d > 0.85, 'facing it'); assert.ok(F2.every((o) => o === p || Math.hypot(o.x - p.x, o.z - p.z) >= LANE.SIT.APART)); assert.ok(p.base && p.kit.every((k) => k >= 0 && k < 10));
   }
 });

@@ -8,13 +8,14 @@ import { SNOW_PAVE } from './winter.js';
 import { lot } from './house-style.js';
 import { kindAt, WIDE, STAIR } from './city.js';
 import { pointAt } from './trails.js';
-import { hashStr } from './geo.js';
+import { hashStr, rng } from './geo.js';
 
 export const LANE = {
   ...STAIR,
   LIFT: 0.05, OUT: 0.3, DOWN: 0.3,          // m over the ground; how far past the tread's half the stones go; how deep its edge reaches down
   BRICK: 0.42,                              // m, half the strip of brick
   WALL: { OFF: 0.34, THICK: 0.34, HIGH: [1.5, 2.6], RUN: [14, 34], LOOK: 2, SINK: 0.5, LEVEL: 4, HIT: 0.24 },   // m: from the tread's edge to its face; ...; one is so long and of one make; the map is asked every LOOK m; its top goes level for LEVEL m
+  SIT: { FAR: 11, APART: 1.1, HIGH: 3.6, FILM: 0.2, RAMP: 5, LAST: 60, EVERY: 12, END: 4 },   // who sits on the walls: m from what they look at; m between two; how high a wall is too high; the share standing with a phone; at most so many by a ramp; the last LAST m, every EVERY m, so many
   GRIP: 1.0, ROLL: 0.011, ROUGH: [0.16, 0.5],   // of the paving; rough: flat, on steps
   CHUNK: STAIR.TREAD * 34, R: { low: 130, medium: 220, high: 340 },
 };
@@ -36,6 +37,15 @@ export function wallsOf(t, free) {
 }
 // how high a wall's top is at its i-th place: level for a few metres, then down a step with the hill, never lower than its own height over the ground beside it
 export function topsOf(w, ground) { const n = Math.max(1, Math.round(L.WALL.LEVEL / L.WALL.LOOK)), g = w.at.map((a) => ground(a.x, a.z)); return w.at.slice(0, -1).map((a, i) => { const k = Math.floor(i / n) * n; let top = -Infinity; for (let j = k; j <= Math.min(w.at.length - 1, k + n); j++) if (g[j] != null) top = Math.max(top, g[j]); return top + w.high; }); }
+
+// Who sits on the walls to see you come down: by every ramp and along the last stretch. walls: wallsOf's, each with its t; at: [{ id, x, z, most }]. As src/crowd.js has its people, from the
+// names alone; top: how high they sit
+export function sittersOf(walls, at, ground) {
+  const S = L.SIT, out = []; for (const f of at) {
+    const r = rng(hashStr(`${f.id}/walls`)), all = []; for (const w of walls) { if (w.t && f.trail && w.t.id !== f.trail) continue; let T = null; w.at.slice(0, -1).forEach((a, i) => { const b = w.at[i + 1], x = (a.x + b.x) / 2 + a.ox * L.WALL.THICK / 2, z = (a.z + b.z) / 2 + a.oz * L.WALL.THICK / 2, d = Math.hypot(x - f.x, z - f.z); if (d > S.FAR) return; T ||= topsOf(w, ground); const g = ground(x, z); if (g == null || !(T[i] - g < S.HIGH)) return; all.push({ x, z, top: T[i] + 0.01, ox: a.ox, oz: a.oz, key: r() }); }); }
+    all.sort((a, b) => a.key - b.key); let n = Math.round(f.most * (0.6 + 0.4 * r())); for (const q of all) { if (!n) break; if (out.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < S.APART)) continue; n--; const K = () => Math.floor(r() * 10); out.push({ x: q.x, z: q.z, top: q.top, yaw: Math.atan2(q.ox, q.oz) + (r() - 0.5) * 0.7, pose: r() < S.FILM ? 'film' : 'sit', by: f.id, base: true, wall: true, u: r(), kit: [K(), K(), K()] }); }
+  } return out;
+}
 
 const geo = () => ({ pos: [], nor: [], uv: [], kd: [], ix: [] });
 function quad(g, P, n, uv, kd) { const o = g.pos.length / 3; for (let i = 0; i < 4; i++) { g.pos.push(...P[i]); g.nor.push(...n); g.uv.push(...uv[i]); g.kd.push(...kd); } g.ix.push(o, o + 1, o + 2, o, o + 2, o + 3); }
@@ -114,12 +124,15 @@ export class Lanes {
   set(trails) { const own = trails.filter((t) => t.lane); if (own.length === this.list.length && own.every((t, i) => t === this.list[i])) return; this.dispose(); this.list = own; this.walls = null; this.parts = own.flatMap((t) => { const out = []; for (let a = 0; a < t.len; a += L.CHUNK) { const b = Math.min(t.len, a + L.CHUNK), p = pointAt(t.pts, (a + b) / 2); out.push({ t, a, b, x: p.x, z: p.z, mesh: null }); } return out; }); }
   // the houses and roads are known now, or others than before: the walls go where they leave room
   stand() {
-    if (!this.list.length) return; this.walls = this.list.flatMap((t) => wallsOf(t, this.o.free).map((w) => ({ ...w, t }))); this.grid = new Map(); for (const w of this.walls) for (let i = 0; i + 1 < w.at.length; i++) { const a = w.at[i], k = `${Math.floor(a.x / 8)},${Math.floor(a.z / 8)}`; if (!this.grid.has(k)) this.grid.set(k, []); this.grid.get(k).push([w, i]); } for (const p of this.parts) p.old = true;
+    if (!this.list.length) return; this.walls = this.list.flatMap((t) => wallsOf(t, this.o.free).map((w) => ({ ...w, t }))); this.grid = new Map(); for (const w of this.walls) for (let i = 0; i + 1 < w.at.length; i++) { const a = w.at[i], k = `${Math.floor(a.x / 8)},${Math.floor(a.z / 8)}`; if (!this.grid.has(k)) this.grid.set(k, []); this.grid.get(k).push([w, i]); } for (const p of this.parts) p.old = true; this.folk = null; this.seats = this.seatsOf();
   }
+  // the people on the walls, once the land under them is in
+  seatsOf() { return this.list.flatMap((t) => { const e = []; for (let s = t.len - L.SIT.LAST; s < t.len - 4; s += L.SIT.EVERY) { const p = pointAt(t.pts, s); e.push({ id: `${t.id}/end${Math.round(s)}`, trail: t.id, x: p.x, z: p.z, most: L.SIT.END }); } return [...(t.own || []).map((q) => { const p = pointAt(t.pts, q.s); return { id: `${t.id}/${q.s}`, trail: t.id, x: p.x, z: p.z, most: L.SIT.RAMP }; }), ...e]; }); }
+  seat(x, z) { const i = this.seats.findIndex((f) => Math.hypot(f.x - x, f.z - z) < 300 && [[40, 0], [-40, 0], [0, 40], [0, -40]].every(([a, b]) => this.o.ground(f.x + a, f.z + b) != null)); if (i < 0) return false; const [f] = this.seats.splice(i, 1), got = sittersOf(this.walls, [f], this.o.ground); if (got.length) this.folk = [...(this.folk || []), ...got]; return true; }
   // the ground changed (a finer tile, a jump): what lies there is laid again
   touch() { for (const p of this.parts) p.old = true; }
   update(x, z) {
-    if (!this.parts.length || this.job) return; const R = L.R[this.q]; let best = null, d = R; for (const p of this.parts) { const e = Math.hypot(p.x - x, p.z - z); if (p.mesh) p.mesh.visible = e < R + L.CHUNK; if (e > R * 1.6 && p.mesh) this.drop(p); if ((!p.mesh || p.old) && !(p.wait > performance.now()) && e < d) { d = e; best = p; } } if (best) this.job = this.lay(best);
+    if (!this.parts.length || this.job) return; if (this.seats && this.seats.length && this.seat(x, z)) return; const R = L.R[this.q]; let best = null, d = R; for (const p of this.parts) { const e = Math.hypot(p.x - x, p.z - z); if (p.mesh) p.mesh.visible = e < R + L.CHUNK; if (e > R * 1.6 && p.mesh) this.drop(p); if ((!p.mesh || p.old) && !(p.wait > performance.now()) && e < d) { d = e; best = p; } } if (best) this.job = this.lay(best);
   }
   tick(ms = 1) { if (!this.job) return; const t0 = performance.now(); let s; do s = this.job.next(); while (!s.done && performance.now() - t0 < ms); if (s.done) this.job = null; }
   *lay(p) {
