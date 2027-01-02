@@ -26,7 +26,8 @@ import { FEATURED } from '../../src/spots.js';
 import { FUN_START } from '../../src/funmaps.js';
 
 const OUT = join(tmpdir(), `dirtline-portal-${process.pid}`);
-const report = await buildPortal({ out: OUT });
+const esbuild = await import('esbuild').catch(() => null);   // (there when the upload is built: the packed game is what is played then)
+const report = await buildPortal({ out: OUT, esbuild });
 assert.ok(report.ok, `build within the portal's limits: ${JSON.stringify(report)}`);
 assert.equal(report.absolute.length, 0);
 

@@ -86,7 +86,7 @@ it: who joins starts half a lap from the other, and whoever closes the gap has c
 
 ## Progress and gear
 
-Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 101 achievements across runs,
+Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 103 achievements across runs,
 trails, vertical, air, tricks, lifts, places, skill and riding together, and rider levels from XP. Achievements and
 levels unlock gear in the **Garage** (B): frames (incl. raw alloy, gold, chrome), jerseys, helmets and rims.
 Saved in this browser; shaped to sync to an account once sign-in lands.
@@ -156,6 +156,11 @@ crews stay together wherever each rider starts. Two riders or more can play **Fo
 everyone at the same moment and the result card shows the finish order. Ride close behind one another and you are a **train**: a small sign counts the metres and points (more the longer the train), and a jump you all take is worth extra. Any rider you meet on the trail will do. Right behind another rider you are in their **slipstream**: up to 27% less air to push (the measured figure), a bar under your speed shows how much, and it works on rivals in a race too, but not in the daily (`src/slipstream.js`). Side by side you brush shoulders and are eased apart, never off your line (`src/elbow.js`). Reactions (🔥 🤙 👏) pop over your rider.
 Uses Supabase Realtime (presence + broadcast) on Dirtline's own free project; positions go out 6 times a second,
 only while someone else is in the room.
+
+**Game night** strings five of these games together for two to eight friends: a race to a spot first, slopestyle last, and three others between them, called one after
+the other without a tap. Every place is worth points (5, 3, 2, and 1 for riding), the table comes up between two games, and the last one names the winner. Where the mountain
+has no slope for a game another takes its place, and when the host leaves the next in the table goes on with it (`src/gamenight.js`, checked in
+`tests/gamenight.accuracy.test.js` and `tests/browser/night.smoke.mjs`).
 
 **Fair start** (beside Group run) is for friends who are not equally fast. Each game says how long its rider will take down this trail: their own best there, or else
 how they ride elsewhere against a trail's reference time. Who takes longest drops first, the others as much later as they are quicker, 90 seconds at most. Ridden as

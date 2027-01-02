@@ -264,3 +264,25 @@ test('a portal page: no text under 11 px, the privacy notice is in the build and
   assert.match(html.slice(html.indexOf('<div id="loading"'), html.indexOf('<div id="hud"')), /href="privacy\.html"/);
   const notice = await readFile(new URL('../privacy.html', import.meta.url), 'utf8'); for (const w of ['Supabase', 'IP', 'CrazyGames', 'issues']) assert.ok(notice.includes(w), w);
 });
+
+test('the packed build: only what it was packed into ships, the plan files stay as they are, and the page asks for the new files first', async () => {
+  const { buildPortal, portalHtml } = await import('../scripts/portal-build.mjs'), { ASIS, PAGE, WORKERS, preload } = await import('../scripts/portal-bundle.mjs'), { PLANS } = await import('../src/plankeep.js');
+  const { readFile, mkdtemp, rm } = await import('node:fs/promises'), { tmpdir } = await import('node:os'), { join } = await import('node:path'), root = new URL('..', import.meta.url).pathname, asked = [];
+  // a stand-in for esbuild: one file an entry, and a shared one for the page
+  const fake = { async build(o) {
+    asked.push(o); const outputs = {}, outputFiles = o.entryPoints.map((e) => { const k = `src/${e.split('/src/')[1]}`; outputs[k] = { imports: o.splitting ? [{ path: 'src/part-A.js', kind: 'import-statement' }, { path: 'src/part-B.js', kind: 'dynamic-import' }, { path: '../vendor/three.module.min.js', kind: 'import-statement', external: true }] : [] }; return { path: join(root, k), text: `packed ${k}` }; });
+    if (o.splitting) for (const k of ['src/part-A.js', 'src/part-B.js']) { outputs[k] = { imports: [] }; outputFiles.push({ path: join(root, k), text: k }); } return { outputFiles, metafile: { outputs } };
+  } };
+  const out = await mkdtemp(join(tmpdir(), 'pack-')), r = await buildPortal({ out, esbuild: fake, imagery: '/nonexistent' }), plain = await buildPortal({ write: false, imagery: '/nonexistent' });
+  try {
+    assert.equal(r.packed, PAGE.length + WORKERS.length + 2); assert.ok(r.ok && r.files < plain.files - 200 && r.initialMB < plain.initialMB); assert.equal(plain.packed, 0);
+    assert.equal(await readFile(join(out, 'src/main.js'), 'utf8'), 'packed src/main.js'); await assert.rejects(readFile(join(out, 'src/world.js')));
+    for (const f of PLANS.FILES) assert.equal(await readFile(join(out, `src/${f}.js`), 'utf8'), await readFile(join(root, `src/${f}.js`), 'utf8')); assert.equal(ASIS.length, PLANS.FILES.length);
+    const html = await readFile(join(out, 'index.html'), 'utf8'); assert.deepEqual([...html.matchAll(/modulepreload" href="([^"]+)"/g)].map((m) => m[1]), ['vendor/three.module.min.js', 'src/headstart.js', 'src/part-A.js', 'src/main.js']);
+    // names are kept (two functions of one text would share a graphics program), and every worker the page starts is one of those packed
+    for (const o of asked) assert.ok(!o.minify && !o.minifyIdentifiers && o.minifyWhitespace); const page = await readFile(join(root, 'index.html'), 'utf8'); for (const [, w] of page.matchAll(/new Worker\('src\/([\w.]+)\.js'/g)) assert.ok(WORKERS.includes(w), w); for (const [, w] of page.matchAll(/<script type="module" src="src\/([\w.]+)\.js"/g)) assert.ok(PAGE.includes(w), w);
+    assert.throws(() => preload('<head></head>', []), /no place/); assert.ok(portalHtml(html, 'crazygames').includes('part-A'));
+  } finally { await rm(out, { recursive: true, force: true }); }
+  // a module asks for its own address as if it were still where it was
+  const load = {}; asked[0].plugins[0].setup({ onLoad: (_, f) => { load.f = f; } }); const c = await load.f({ path: join(root, 'src/net/client.js') }); assert.ok(c.contents.includes("new URL('../../vendor/supabase.js', new URL('./net/client.js', import.meta.url).href)")); assert.equal(await load.f({ path: join(root, 'vendor/three.module.min.js') }), null);
+});

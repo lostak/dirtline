@@ -2948,6 +2948,7 @@ const together = new Together({
   findSpot: (mark, past) => findSpot(mark, past), dash: (was, s, ends) => dashNow(was, s, ends), dashSecs: () => (dash && dash.run ? dash.run.t : null),
   dashed: (won, there, alone) => { award(progress.dash(won)); if (won) { sound.chime(); pop(alone ? 'You beat the time' : 'You were there first', alone ? 'The next one will be tighter' : 'Your line was the best', 'best'); } else if (there) sound.chime(false); },
   // a game of Foxtail (src/foxtail.js), and who you are in the world: the tail hangs from there
+  nighted: (won) => { award(progress.night(won)); if (won) sound.chime(); },
   foxed: (secs, won) => { award(progress.fox(secs, won)); if (won) sound.chime(); }, rider: () => (replay ? null : rider),
   // hide and seek (src/hideseek.js): a bell where somebody hides, and how it went
   cowbell: (d, pan, n) => sound.call('hidden', d, pan, n),
