@@ -29,7 +29,7 @@ test('built a step at a time, a trail and a house front come out just as in one 
 const wood = (n) => {
   const w = Object.create(World.prototype), t = { key: 'a', tx: 8000, ty: 6000, ring: 0, bounds: [-1000, 1000, -1000, 1000] }, asked = [], raw = new Float32Array(n * 3).map((_, i) => (i % 3 === 2 ? 1 : ((i * 7919) % 997) / 997));
   Object.assign(w, { frame: { lat0: pxToLat(6000.5 * 256, 14), lon0: pxToLon(8000.5 * 256, 14), kx: 81000, kz: 111000 }, tiles: new Map([['a', t]]), uploadQueue: [], root: new THREE.Group(), treeGrid: new Map(), stats: { trees: 0 }, q: { treeLod: 1, treeChunks: 2 }, focus: null, treeMat: new THREE.MeshBasicMaterial(), index: { nearest: () => null }, terrain: { ground: () => 100 },
-    nearLift: () => false, bridges: { on: () => false }, liftFoot: () => false, tableNear: () => false, dryAt: () => 0, leafyAt: () => 0.4, canopyAt: () => 0.5, roomAt: () => 5, wet: (x) => x < -500, gardens: { on: () => false, *surveyed(x, z) { asked.push([x, z]); yield; } }, pave: { *surveyed() { yield; } } });
+    nearLift: () => false, buildings: { walled: () => false }, bridges: { on: () => false }, liftFoot: () => false, tableNear: () => false, dryAt: () => 0, leafyAt: () => 0.4, canopyAt: () => 0.5, roomAt: () => 5, wet: (x) => x < -500, gardens: { on: () => false, *surveyed(x, z) { asked.push([x, z]); yield; } }, pave: { *surveyed() { yield; } } });
   return { w, t, raw, asked };
 };
 test('trees are planted a few at a time: the old ones stand until the new ones are all there, and they are the same as in one go', () => {

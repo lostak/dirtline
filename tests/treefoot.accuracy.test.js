@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { nearness, roomed, SPARE } from '../src/forest.js';
-import { FOOT, footPoints, footGeometry, girth, setFoot, footing, STANDS_GLSL, STANDS_READ, FOOT_GLSL } from '../src/treefoot.js';
+import { FOOT, footPoints, footGeometry, girth, setFoot, footing, STANDS_GLSL, STANDS_READ, FOOT_GLSL, BURIED, buriedAt } from '../src/treefoot.js';
 import { SPRUCE, PINE, KINDS, spruce, pine, leafyTree, barkOf, FLARE } from '../src/foliage.js';
 import { Forest, FOREST } from '../src/forest.js';
 import { treeMaterial, treeGeometries } from '../src/world.js';
@@ -113,4 +113,12 @@ test('the dead ones too: a grey foot of their own, as thick as their trunk, whic
     near(Math.hypot(F[j * 16], F[j * 16 + 2]) * 0.17, girth('snag', 0) * wideAt(habitOf(x, z), 0) * sc, 2e-3); for (let c = 0; c < 3; c++) near(C[j * 3 + c], S[i * 3 + c] * deadFoot('spruce')[c], 1e-5); feet++;
   }
   assert.ok(feet >= 3, `${feet}`); for (const sort of ['spruce', 'pine']) { const b = barkOf(sort), c = new THREE.Color(SNAG.BARK), k = deadFoot(sort); assert.ok(c.r > 0 && k.every((v) => v > 0.3 && v < 3)); near(k[0] * (b.foot[0] + b.up[0]) / 2, c.r, 1e-9); }
+});
+
+test('in winter snow is heaped round the trunk and the roots are gone under it; in summer their ends are under the soil', async () => {
+  const P = footPoints(), out = (p) => Math.hypot(p[0], p[2]); assert.ok(P[0].every((p) => buriedAt(out(p)) < 0.05), 'the trunk over it is bare'); for (const row of P.slice(3)) for (const [k, p] of row.entries()) if (k % 4 === 1) assert.ok(buriedAt(out(p)) > 0.99 && out(p) > BURIED.ENDS[0], `${out(p)}`);
+  assert.equal(buriedAt(1, 0), 0, 'none of it in summer'); assert.ok(P.at(-1).filter((p, k) => k % 4 === 1).every((p) => out(p) > BURIED.ENDS[1]), 'no root end is left');
+  // the order in the program the trees are drawn with: how far a root has gone under is set after the leaves' own start values, or those wipe it out
+  const THREE = await import('../vendor/three.module.min.js'), { treeMaterial } = await import('../src/world.js'), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; globalThis.document ||= { createElement: () => ({ getContext: () => null }) };
+  treeMaterial().onBeforeCompile(sh); const v = sh.vertexShader, start = v.indexOf('vFall = vec3(-1.0'), foot = v.indexOf('if (stands.x > 0.5) vFall.z ='), laid = v.indexOf('if (buried > 0.0) { vSnow'), snow = v.indexOf('vSnow = wetP.w'); assert.ok(start > 0 && foot > start && laid > snow && laid > v.indexOf('float buried ='), `${start} ${foot} ${snow} ${laid}`);
 });

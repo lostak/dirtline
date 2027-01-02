@@ -4,7 +4,7 @@
 // with gaps and teleports, and fits remote bikes to the local ground.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Interp, STALL, Crew, EXTRAP, MAX_DELAY, SEND_HZ, FAR_HZ, IDLE_HZ, groundFit, geoDist, encodeState, decodeState } from '../src/crew.js';
+import { Interp, STALL, Crew, EXTRAP, ROLL, LEAD, MIN_DELAY, MAX_DELAY, SEND_HZ, FAR_HZ, IDLE_HZ, groundFit, geoDist, encodeState, decodeState } from '../src/crew.js';
 
 const LAT0 = 50.1, LON0 = -122.95, KX = 111320 * Math.cos(LAT0 * Math.PI / 180);
 const R = 30, V = 12, W = V / R;                       // circle radius m, speed m/s, rad/s
@@ -72,11 +72,12 @@ test('a dropout: the rider coasts on, then the catch-up is eased, not snapped', 
   assert.ok(Math.max(...late.map((f) => f.err)) < 0.6, 'back on the true path after the gap');
 });
 
-test('coasting stops after EXTRAP ms and a crashed rider never coasts', () => {
+test('coasting slows after EXTRAP ms and comes to rest, without a dead stop, and a crashed rider never coasts', () => {
   const it = new Interp(), g = (t, z, crashed = false) => ({ t, lat: LAT0 + z / 111320, lon: LON0, y: 1000, yaw: 0, crashed });
   it.push(g(0, 0), 0); it.push(g(100, 1), 100);
   assert.ok(Math.abs(it.raw(100 + EXTRAP).z - (1 + EXTRAP / 100)) < 1e-6);
-  assert.equal(it.raw(100 + EXTRAP + 3000).z, it.raw(100 + EXTRAP).z);
+  assert.equal(it.raw(100 + EXTRAP + 3000).z, it.raw(100 + EXTRAP + ROLL).z); assert.ok(Math.abs(it.raw(100 + EXTRAP + ROLL).z - it.raw(100 + EXTRAP).z - ROLL / 200) < 1e-6);
+  for (let t = 100, v = 1, z = 1; t < 1200; t += 10) { const q = it.raw(t + 10).z - it.raw(t).z; if (t > 100 + EXTRAP) assert.ok(q <= v + 1e-9 && v - q < 0.005, 'slower and slower'); v = q; z += q; }
   it.push(g(200, 2, true), 200);
   assert.equal(it.raw(900).z, it.raw(200).z);
 });
@@ -202,4 +203,28 @@ test('freezes that keep coming, and a link that keeps being late, still buy slac
   const st = steps(late.filter((f) => f.now > 6000)); assert.ok(Math.min(...st) > 0.5 * V / 60 && Math.max(...st) < 1.5 * V / 60, 'so nobody freezes or lurches on it');
   // far apart, each one stands alone
   assert.ok(Math.max(...frozen([[4000, 5000], [17000, 18000]]).filter((f) => f.now > 5000).map((f) => f.delay)) < 250);
+});
+
+test('no news for a moment: they ride on round their bend, and come down out of the air onto the ground, no further', () => {
+  // a circle of 30 m at 12 m/s, and the last snapshot is half a second old
+  const it = new Interp(); for (let t = 0; t <= 1000; t += 100) { const p = truth(t); it.push({ t, ...toGeo(p), y: 1000, yaw: p.yaw, speed: V }, t); }
+  const o = it.raw(1450), w = truth(1450), m = toM({ lat: LAT0, lon: LON0 }), at = { x: it.o.lon === LON0 ? o.x : o.x + toM(it.o).x - m.x, z: o.z + toM(it.o).z - m.z }, off = Math.hypot(at.x - w.x, at.z - w.z);
+  assert.ok(off < 0.25, `${off.toFixed(2)} m off after 450 ms`); const straight = { x: truth(1000).x + (truth(1000).x - truth(900).x) * 4.5, z: truth(1000).z + (truth(1000).z - truth(900).z) * 4.5 }; assert.ok(Math.hypot(straight.x - w.x, straight.z - w.z) > 0.5, 'straight on it was over half a metre');
+  // off a lip at 4 m/s up, over level ground at 1000
+  const fly = (t) => 1000 + 4 * t / 1000 - 9.81 / 2 * (t / 1000) ** 2, up = new Interp(); up.floor = () => 1000;
+  for (let t = 0; t <= 300; t += 100) up.push({ t, lat: LAT0 + t * 1e-7, lon: LON0, y: fly(t), yaw: 0, speed: 11, air: t > 0 }, t);
+  for (const t of [350, 500, 700]) assert.ok(Math.abs(up.raw(t).y - fly(t)) < 0.02, `at ${t} ms ${up.raw(t).y} for ${fly(t)}`); assert.ok(up.raw(1100).y === 1000 && up.raw(1100).air === false && up.raw(700).air, 'down, and then it rolls');
+  for (const t of [140, 250]) assert.ok(Math.abs(up.raw(t).y - fly(t)) < 1e-6, 'between two snapshots in the air it is the very arc');
+  // ground not loaded yet: it falls on
+  const no = new Interp(); no.floor = () => NaN; for (let t = 0; t <= 300; t += 100) no.push({ t, lat: LAT0, lon: LON0, y: fly(t), yaw: 0, speed: 11, air: true }, t); assert.ok(no.raw(1100).air && Number.isFinite(no.raw(1100).y));
+});
+
+test('a friend beside you is drawn nearer to where they are now, sits steady on the bike, and a correction of how they lean is eased', () => {
+  const clean = simulate({ jitter: 5, loss: 0 }).filter((f) => f.now > 5000), behind = clean.reduce((s, f) => s + f.behind, 0) / clean.length, gap = 1000 / SEND_HZ; assert.ok(behind < 60 + 5 + gap + 60 - LEAD && MIN_DELAY < gap, `${behind} ms`);
+  const it = new Interp(), lean = (t) => 0.5 * Math.sin(t / 250); let last = null, most = 0; for (let t = 0, n = 0; t < 8000; t += 16) { if (t >= n * 66) { if (n % 7 !== 3) it.push({ t: n * 66, lat: LAT0, lon: LON0, y: 1000, yaw: 0, speed: 0, lean: lean(n * 66) }, t + (n % 5) * 9); n++; } const o = it.sample(t); if (o && t > 2000) { if (last != null) most = Math.max(most, Math.abs(o.lean - last)); assert.ok(Math.abs(o.lean - lean(it.rt)) < 0.12, `${o.lean} for ${lean(it.rt)}`); } last = o && o.lean; }
+  assert.ok(most < 0.5 * 16 / 250 * 2.2, `the most it turned in a frame ${most}`);
+});
+
+test('the crew tells every rider it follows where the ground is, also those who came before the land', () => {
+  const c = new Crew(() => ({ onMessage() {}, onPeers() {} }), { id: 'me', name: 'A' }), it = c.follow(); assert.ok(Number.isNaN(it.floor(50, -122))); c.ground = (lat, lon) => lat + lon; assert.equal(it.floor(50, -122), -72);
 });

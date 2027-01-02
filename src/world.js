@@ -66,7 +66,7 @@ import { HILL_MAP } from './hillside.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
 import { openness, isYoung, youngSize, fitted, letDown, uneven, roomFor, HABIT_GLSL } from './stature.js';
 import { snagGeometry, snagShare } from './snag.js';
-import { STANDS_GLSL, STANDS_READ, FRONT_GLSL, FOOT_GLSL } from './treefoot.js';
+import { STANDS_GLSL, STANDS_READ, FRONT_GLSL, FOOT_GLSL, BURIED_GLSL, LAID_GLSL } from './treefoot.js';
 import { FLARE, Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, KIN_U, treeFernGeometry, shared, inCrown, wearFoliage, growBark, foliageParams, foliageTexture, leavesOut, paintBy, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
@@ -333,7 +333,7 @@ export function treeMaterial(edge = null, smooth = false, taken = null) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + STANDS_GLSL + SEE_GLSL + FOLD_GLSL + HABIT_GLSL + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : '') + (taken ? '\nuniform vec3 uTaken;' : ''))
       .replace('void main() {', 'void main() {' + STANDS_READ)
       .replace('#include <project_vertex>', '#include <project_vertex>' + FRONT_GLSL)
-      .replace('vFol = aFol;', 'vFol = aFol; if (heartBark > 0.0) vFol.z = -heartBark;')
+      .replace('vFol = aFol;', 'vFol = aFol; if (heartBark > 0.0) vFol.z = -heartBark;').replace('vSnow = 0.0;', 'vSnow = 0.0;' + FOOT_GLSL).replace('#include <project_vertex>', LAID_GLSL + '#include <project_vertex>')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float heartBark = 0.0;
         #ifdef USE_INSTANCING
@@ -341,7 +341,7 @@ export function treeMaterial(edge = null, smooth = false, taken = null) {
             if (aFol.z < -0.5 && instanceColor.r > ${HUE.KNOWN.toFixed(2)} * instanceColor.b) vColor.rgb *= vec3(${HUE.RUST.map((v) => (HUE.BARK / v).toFixed(3)).join(', ')});   // (a dying tree's needles are red, not its bark)
           #endif
           float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;
-          ${FOOT_GLSL}
+          ${BURIED_GLSL}
           if (stands.x < 0.5) transformed = habit(transformed, instanceMatrix[3].xz, step(${FOL.NEEDLE[3].toFixed(2)}, aFol.y) * step(0.5, aFol.z));   // (src/stature.js: no two alike)
           if (stands.y > 0.0 && aFol.z < -0.5) { if (transformed.y < -0.05) transformed.xz /= ${FLARE.toFixed(2)}; transformed.y = max(transformed.y, stands.y); }   // (a trunk ends where the ground is, and its own wide foot is not wanted)
           float bend = max(0.0, transformed.y - 1.2) * 0.012;
@@ -677,7 +677,7 @@ export class World {
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 5, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 1.7) return false;
-        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !this.bridges.on(x, z, BRIDGE.TREES) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z) && !(this.gardens && this.gardens.on(x, z, 0.9)) && !(this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9));
+        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !this.bridges.on(x, z, BRIDGE.TREES) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z) && !(this.buildings && this.buildings.walled(x, z)) && !(this.gardens && this.gardens.on(x, z, 0.9)) && !(this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9));
       },
     }, quality.forest, { ...treeGeometries(), treeFern: shared(treeFernGeometry()), treeFernFar: shared(treeFernGeometry(true)), snag: snagGeometry(), log: logGeometry(), boulder: rockGeometry(), boulderClose: quality.fine > 1 ? rockGeometry(quality.fine) : null, feet: this.treeSorts() }, (edge) => treeMaterial(edge, !!quality.post && quality.samples !== 0)) : null;
     // rock breaking out of the steep faces around the rider (src/crags.js); none in forest (where the imagery
@@ -1648,7 +1648,7 @@ export class World {
       if (near && near.dist < near.trail.width / 2 + 1.8) continue;
       if (this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z) || this.bridges.on(x, z, BRIDGE.TREES) || this.pumps && this.pumps.clears(x, z)) continue;
       yield* this.surveyed(x, z);
-      if (this.wet(x, z) || this.gardens.on(x, z, 0.9) || this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
+      if (this.wet(x, z) || this.buildings.walled(x, z) || this.gardens.on(x, z, 0.9) || this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       let y = this.terrain.ground(x, z), sc = arr[i * 3 + 2];
       if (!clings(Math.hypot(this.terrain.ground(x + 6, z) - y, this.terrain.ground(x, z + 6) - y) / 6, species(i * 23 + 9))) continue;   // (a rock wall)
       if (this.groves && this.groves.on(x, z)) { jun[n] = 2; sp[n] = 1; sc = this.olive.SIZE[0] + (this.olive.SIZE[1] - this.olive.SIZE[0]) * species(i * 19 + 2); }

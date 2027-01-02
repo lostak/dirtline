@@ -280,3 +280,12 @@ test('a house in the middle of a bike trail is out of its way; one beside it, at
   const A = Math.abs(ringArea(left[0].outer)); assert.ok(A > 0.6 * 40 * 38 && A < 40 * 38, `${A}`); for (const [x] of left[0].outer) assert.ok(x < 36 - THROUGH.ROOM + 1e-6); for (const [x, z] of left[0].outer) assert.ok(((x + 10) * 14 + (z - 8) * 28) / Math.hypot(14, 28) > THROUGH.ROOM - 1e-6, 'room beside the trail');
   assert.equal(lodge.outer.length, 4, 'the map\'s own stays as it was'); assert.equal(cutBack({ ...lodge, holes: [[[5, 5], [6, 5], [6, 6]]] }, [[1, 1], [9, 1]]), null);
 });
+
+test('no tree stands within a porch\'s depth of a wall, whatever side, and the garden past it is free for them', async () => {
+  const { PORCH } = await import('../src/house-dress.js'), B = new Buildings(new THREE.Group()); assert.equal(B.walled(0, 0), false, 'no houses yet');
+  B.set([{ id: 5, outer: [[0, 0], [10, 0], [10, 8], [0, 8]], holes: [], h: 6 }]);
+  for (const [x, z] of [[5, 4], [5, -1.5], [5, 9.6], [-1.6, 4], [11.7, 4], [-1, -1]]) assert.ok(B.walled(x, z), `${x}, ${z}`);
+  for (const [x, z] of [[5, -2.6], [5, 10.8], [-2.6, 4], [12.7, 4], [400, 4]]) assert.ok(!B.walled(x, z), `${x}, ${z}`);
+  assert.ok(BUILDING.TRUNK > PORCH.DEEP + PORCH.STEP + 0.5, 'a trunk half a metre thick clears the step');
+  const src = (await import('node:fs')).readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'); assert.equal(src.split('this.buildings.walled(x, z)').length, 3, 'the trees of the photo and those of the woods');
+});

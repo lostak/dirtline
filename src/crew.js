@@ -130,10 +130,14 @@ function herm(p1, p2, m1, m2, dt, k) {
 // slopes from the neighbours), not straight lines with corners. If snapshots stop coming the rider
 // carries on along their last heading for a moment instead of stopping dead, and when the next
 // snapshot lands the difference is eased out over a few frames instead of snapping. Teleports
-// (Ride to, a new trail) jump straight there.
+// (Ride to, a new trail) jump straight there. A bike goes on for a moment as it went, round its bend or through the air, so they are
+// drawn LEAD ms nearer to where they are now than a snapshot to blend towards would allow.
 export const DELAY = 260;             // starting delay before a rider's connection has been measured
-export const MIN_DELAY = 90, MAX_DELAY = 750;
+export const LEAD = 60, MIN_DELAY = 40, MAX_DELAY = 750;
 export const EXTRAP = 450;            // ms a rider keeps coasting with no fresh snapshot
+export const ROLL = 400;              // ... then comes to rest over this long, no dead stop
+export const coasted = (ms) => { if (ms <= EXTRAP) return ms; const u = Math.min(1, (ms - EXTRAP) / ROLL); return EXTRAP + ROLL * (u - u * u / 2); };
+const TURNS = 0.6, FALL = 9.81 / 2e6;  // rad a coasting rider turns at most; m per ms squared, half of what falling takes
 export const SNAP_MS = 90;            // faster than this (m/s) between two snapshots = a teleport
 const EASE = 140;                     // ms time constant for easing out a correction
 export const WOB_TAU = 4000;          // ms for the measured wobble to settle back after a late snapshot
@@ -143,11 +147,14 @@ export const WOB_TAU = 4000;          // ms for the measured wobble to settle ba
 // the same stall held up land; one that is late after that is late for its own reasons
 export const STALL = { LONE: 120, AGAIN: 10000, BURST: 150 };
 const BUF = 32;
+// how they sit on the bike: from one snapshot to the next, and a little (LEAN_ON ms) past the last; a correction of it is eased out like one of their place
+const POSE = ['pitch', 'lean', 'crouch', 'steer', 'susp', 'fwd', 'up'], LEAN_ON = 70, bent = (a, b, k) => { const o = {}; for (const q of POSE) o[q] = lerp(a[q] || 0, b[q] || 0, k); return o; };
 export class Interp {
   constructor() {
     this.buf = []; this.hops = 0; this.trips = []; this.off = null; this.lastAt = 0; this.gap = 1000 / 6; this.wob = 40;
+    this.floor = null;                                   // (lat, lon) -> how high the ground is there, or NaN: where a flight ends that nobody has told us the end of
     this.stall = null; this.before = null;               // the last two stalls { at (first snapshot of it), w }
-    this.rt = null; this.lastNow = 0; this.err = { x: 0, y: 0, z: 0, yaw: 0 }; this.o = null;
+    this.rt = null; this.lastNow = 0; this.err = { x: 0, y: 0, z: 0, yaw: 0 }; this.offs = {}; this.o = null;
   }
   // how far our clock is ahead of the sender's, ms: the quickest of the last few trips; null: not enough heard yet
   get ahead() { return this.trips.length < 4 ? null : Math.min(...this.trips); }
@@ -173,12 +180,12 @@ export class Interp {
     this.lastAt = at;
     if (last && !(s.lift && last.lift) && Math.hypot(q.x - last.x, q.z - last.z, q.y - last.y) > SNAP_MS * Math.max(s.t - last.t, 100) / 1000) {
       this.hops++; b.length = 0;                          // teleported (a long lift can run faster than that): nothing to blend from
-      this.err = { x: 0, y: 0, z: 0, yaw: 0 }; this.rt = null;
+      this.err = { x: 0, y: 0, z: 0, yaw: 0 }; this.offs = {}; this.rt = null;
     }
     b.push(q); if (b.length > BUF) b.shift();
     if (pre && this.rt != null) {
       const post = this.raw(this.rt), e = this.err;
-      e.x += pre.x - post.x; e.y += pre.y - post.y; e.z += pre.z - post.z; e.yaw = wrap(e.yaw + wrap(pre.yaw - post.yaw));
+      e.x += pre.x - post.x; e.y += pre.y - post.y; e.z += pre.z - post.z; e.yaw = wrap(e.yaw + wrap(pre.yaw - post.yaw)); for (const q of POSE) this.offs[q] = (this.offs[q] || 0) + (pre[q] || 0) - (post[q] || 0);
     }
     return true;
   }
@@ -191,7 +198,7 @@ export class Interp {
     const B = this.before;
     return B && at - B.at < STALL.AGAIN ? Math.min(w, B.w) : STALL.LONE;
   }
-  get delay() { return Math.min(MAX_DELAY, Math.max(MIN_DELAY, this.gap + this.wob + 25)); }
+  get delay() { return Math.min(MAX_DELAY, Math.max(MIN_DELAY, this.gap + this.wob + 25 - LEAD)); }
   // the bare curve at sender time t, in local metres
   raw(t) {
     const b = this.buf, n = b.length;
@@ -200,9 +207,13 @@ export class Interp {
     if (t >= L.t) {
       // coasting: carry on at the last velocity for a moment, then hold
       if (n < 2 || L.crashed || L.away) return L;
-      const P = b[n - 2], dt = L.t - P.t || 1, e = Math.min(t - L.t, EXTRAP);
-      const dy = wrap(L.yaw - P.yaw);
-      return { ...L, x: L.x + (L.x - P.x) / dt * e, z: L.z + (L.z - P.z) / dt * e, y: L.y + (L.y - P.y) / dt * e, yaw: L.yaw + Math.max(-0.6, Math.min(0.6, dy / dt * e)) };
+      const P = b[n - 2], dt = L.t - P.t || 1, e = coasted(t - L.t), fly = L.air && !L.lift;
+      // on round the bend they are in (the last two spots say how fast they turn; TURNS rad at the most), and through the air as anything falls
+      const w = fly ? 0 : wrap(L.yaw - P.yaw) / dt, on = Math.max(-TURNS, Math.min(TURNS, w * e)), a = on / 2 + Math.max(-TURNS, Math.min(TURNS, w * dt)) / 2, k = Math.abs(on) > 1e-3 ? Math.sin(on / 2) / (on / 2) : 1;
+      const vx = (L.x - P.x) / dt, vz = (L.z - P.z) / dt, c = Math.cos(a) * k * e, q = Math.sin(a) * k * e;
+      const x = L.x + vx * c + vz * q, z = L.z + vz * c - vx * q, y = L.y + (L.y - P.y) / dt * e - (fly ? FALL * e * (e + (P.air ? dt : 0)) : 0);
+      const land = fly && this.floor ? this.floor(this.o.lat + z / M_LAT, this.o.lon + x / this.o.kx) : NaN;   // (down to the ground, and no further)
+      const B = bent(P, L, 1 + Math.min(t - L.t, LEAN_ON) / dt); return y < land ? { ...L, ...B, x, z, y: land, yaw: L.yaw + on, air: false } : { ...L, ...B, x, z, y, yaw: L.yaw + on };
     }
     let i = n - 2; while (i > 0 && b[i].t > t) i--;
     const p0 = b[i - 1] || b[i], p1 = b[i], p2 = b[i + 1], p3 = b[i + 2] || p2;
@@ -210,10 +221,12 @@ export class Interp {
     const slope = (key, a, c) => (c[key] - a[key]) / ((c.t - a.t) || 1);
     const o = { ...(k < 0.5 ? p1 : p2) };                 // flags from the nearer snapshot
     for (const key of ['x', 'y', 'z']) o[key] = herm(p1[key], p2[key], slope(key, p0, p2), slope(key, p1, p3), dt, k);
+    // in the air from one to the other: the arc there is between the two, whatever they did before the lip or after they came down
+    if (p1.air && p2.air && !p1.lift) o.y = lerp(p1.y, p2.y, k) + FALL * dt * dt * k * (1 - k);
     // yaw: unwrap the four around p1 so the curve never spins the long way round
     const y1 = p1.yaw, y0 = y1 - wrap(y1 - p0.yaw), y2 = y1 + wrap(p2.yaw - y1), y3 = y2 + wrap(p3.yaw - p2.yaw);
     o.yaw = herm(y1, y2, (y2 - y0) / ((p2.t - p0.t) || 1), (y3 - y1) / ((p3.t - p1.t) || 1), dt, k);
-    for (const key of ['pitch', 'lean', 'crouch', 'steer', 'susp', 'spin', 'fwd', 'skid', 'up']) o[key] = lerp(p1[key] || 0, p2[key] || 0, k);
+    for (const key of ['spin', 'skid']) o[key] = lerp(p1[key] || 0, p2[key] || 0, k); Object.assign(o, bent(p1, p2, k));
     return o;
   }
   // The pose to draw at local time now.
@@ -231,12 +244,13 @@ export class Interp {
       const e = this.err, f = Math.exp(-el / EASE), L = this.buf[this.buf.length - 1];
       const mag = Math.hypot(e.x, e.y, e.z), cut = mag * (1 - f), cap = (1.5 + 0.35 * Math.abs(L.speed || 0) + 0.4 * mag) * el / 1000;
       const k = mag > 25 ? f : mag > 0 ? 1 - Math.min(cut, cap) / mag : 1;
-      e.x *= k; e.y *= k; e.z *= k; e.yaw *= f;
+      e.x *= k; e.y *= k; e.z *= k; e.yaw *= f; for (const q in this.offs) this.offs[q] *= f;
     }
     this.lastNow = now;
     const r = this.raw(this.rt), e = this.err, o = this.o;
     const x = r.x + e.x, z = r.z + e.z;
-    return { ...r, lat: o.lat + z / M_LAT, lon: o.lon + x / o.kx, y: r.y + e.y, yaw: wrap(r.yaw + e.yaw), stale: this.rt - b[b.length - 1].t, lag: Math.max(0, now - this.off - this.rt) };   // lag: ms, how far in the past this is
+    const sat = {}; for (const q of POSE) sat[q] = (r[q] || 0) + (this.offs[q] || 0);
+    return { ...r, ...sat, lat: o.lat + z / M_LAT, lon: o.lon + x / o.kx, y: r.y + e.y, yaw: wrap(r.yaw + e.yaw), stale: this.rt - b[b.length - 1].t, lag: Math.max(0, now - this.off - this.rt) };   // lag: ms, how far in the past this is
   }
   // where they are about now, not where they are drawn: carried on from the last snapshot to this moment (src/foxtail.js)
   atNow(now) { if (!this.buf.length) return null; const r = this.raw(now - this.off), o = this.o; return { ...r, lat: o.lat + r.z / M_LAT, lon: o.lon + r.x / o.kx }; }
@@ -474,7 +488,7 @@ export class Crew {
       const cur = this.peers.get(p.id);
       const look = { frame: String(p.frame || ''), jersey: String(p.jersey || ''), helmet: String(p.helmet || ''), rims: String(p.rims || ''), you: cleanYou(p.you), bike: cleanBike(p.bike) };
       if (!cur) {
-        this.peers.set(p.id, { id: p.id, name: String(p.name || 'Rider').slice(0, 16), ...look, interp: new Interp() });
+        this.peers.set(p.id, { id: p.id, name: String(p.name || 'Rider').slice(0, 16), ...look, interp: this.follow() });
         fresh.push(p.id);
         // not news: back after our own reconnect, or only heard in a neighbouring cell (they're near, not here)
         if (!(this.known.has(p.id) && this.clock() < this.knownUntil) && this.mainIds.has(p.id)) joined.push(p.name);
@@ -500,7 +514,7 @@ export class Crew {
     const p = this.peers.get(from), name = p ? p.name : 'A rider';
     if (m.type === 's') {
       const s = decodeState(m.d); if (!s) return;
-      let q = p; if (!q) { q = { id: from, name: 'Rider', interp: new Interp(), unlisted: true }; this.peers.set(from, q); this.meshPeers(); this.onChange('peers'); }
+      let q = p; if (!q) { q = { id: from, name: 'Rider', interp: this.follow(), unlisted: true }; this.peers.set(from, q); this.meshPeers(); this.onChange('peers'); }
       if (q.interp.push(s, this.clock()) && s.race) raceLog(q, s.race);
       q.recv = this.clock();
       if (q.unlisted && !q.named) this.ask(from);
@@ -894,6 +908,7 @@ export class Crew {
     return [...g.results.entries()].map(([id, r]) => ({ id, ...r, you: id === this.me.id })).sort((a, b) => a.time + (a.late || 0) - b.time - (b.late || 0));
   }
 
+  follow() { const it = new Interp(); it.floor = (lat, lon) => (this.ground ? this.ground(lat, lon) : NaN); return it; }   // ground: set by the game (src/together.js)
   // Remote riders posed for drawing now (see Interp for the smoothing).
   riders(now = this.clock()) {
     const out = [];
