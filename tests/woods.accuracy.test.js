@@ -59,10 +59,11 @@ test('every park has its own region\'s trees', () => {
   const by = Object.fromEntries(FEATURED.map((s) => [s.id, regionAt(s.lat, s.lon)?.id || null]));
   for (const s of ['pisgah', 'snowshoe', 'killington', 'thunder', 'kingdom', 'bentonville', 'mtstanne']) assert.equal(by[s], 'east-america', s);
   for (const s of ['thredbo', 'derby']) assert.equal(by[s], 'australia', s); for (const s of ['morzine', 'fortwilliam', 'finale', 'bpw', 'leogang']) assert.equal(by[s], 'europe', s);
-  for (const s of ['whistler', 'moab', 'sedona', 'bend', 'mammoth', 'rotorua', 'queenstown', 'steamboat', 'sunvalley']) assert.equal(by[s], null, s);
+  for (const s of ['whistler', 'squamish', 'northshore']) assert.equal(by[s], 'north-west', s);
+  for (const s of ['moab', 'sedona', 'bend', 'mammoth', 'rotorua', 'queenstown', 'steamboat', 'sunvalley']) assert.equal(by[s], null, s);
   // the Appalachian spruce line: ~1700 m in the Smokies, ~800 m in Vermont
   assert.ok(leafyShare(1000, 35.3, -82.7) > 0.8 && leafyShare(1750, 35.3, -82.7) === 0); assert.ok(leafyShare(300, 43.6, -72.8) > 0.8 && leafyShare(900, 43.6, -72.8) === 0);
-  assert.equal(leafyShare(1500, -36.5, 148.3), 1, 'no spruces among the gums'); for (const y of [200, 1000, 1225, 1500, 2500]) assert.equal(leafyShare(y, 50.1, -122.95), leafyShare(y), 'Whistler as it was');
+  assert.equal(leafyShare(1500, -36.5, 148.3), 1, 'no spruces among the gums'); for (const y of [200, 1000, 1225, 1500, 2500]) assert.equal(leafyShare(y, 50.88, -119.9), leafyShare(y), 'Sun Peaks as it was');
 });
 
 test('hardwoods stand further apart than spruces and mixed woods are as they were', () => {
@@ -75,4 +76,26 @@ test('the worker paints before anything reads the photo, asks the map beside it,
   const src = (f) => readFile(new URL(`../src/${f}`, import.meta.url), 'utf8'), w = await src('tiles.worker.js'), m = await src('world.js');
   const o = ['onMap = ', 'await Promise.all(m.urls', 'meltSnow(px', 'leafOut(px', 'findTrees(px', 'canopyGrid(px', 'findSpires(px', 'groundTint(px', 'createImageBitmap(shot'].map((s) => w.indexOf(s)); assert.ok(o.every((v, i) => v > 0 && (!i || v > o[i - 1])), `${o}`);
   assert.equal((m.match(/woods: this\.woodsJob\(/g) || []).length, 4, 'near tiles, their first look, mid distance and far view'); assert.ok(m.includes('t.leaf = r.leaf'));
+});
+
+// ---------- woods the map knows, in a photo whose crowns don't read as trees (Squamish in April, Jan 2) ----------
+const { markCrowns, crownIn, canopyGrid: gridOf, findTrees: treesOf, groundTint: tintOf, canopy: byColour, TREE } = await import('../src/decode.js'); const { OPEN: CLEAR } = await import('../src/fields.js');
+// a photo of 256 x 256: olive crowns in the sun, black shade between them, a tan ski run down the middle, a grey road across
+const SUN = [104, 101, 66], SHADE = [33, 38, 39], RUN = [150, 126, 92], ROAD = [84, 85, 84];
+const april = () => { const N = 256, px = new Uint8ClampedArray(N * N * 4); for (let y = 0, k = 0; y < N; y++) for (let x = 0; x < N; x++, k += 4) { const c = x >= 112 && x < 144 ? RUN : y >= 120 && y < 126 ? ROAD : (x >> 2) + (y >> 2) & 1 ? SUN : SHADE; px[k] = c[0]; px[k + 1] = c[1]; px[k + 2] = c[2]; px[k + 3] = 255; } return px; };
+test('crowns in a low sun and the shade between them are woods where the map has woods; a run, a road and what is off the map are not', () => {
+  assert.ok(crownIn(...SUN) && crownIn(...SHADE) && !crownIn(...RUN) && !crownIn(...ROAD) && !crownIn(70, 90, 130) && !crownIn(200, 205, 210)); assert.ok(byColour(...SUN) <= 0.35, 'by its colour alone it is none');
+  const wood = new Uint8Array(256 * 256).fill(1); for (let j = 200; j < 256; j++) wood.fill(0, j * 256, j * 256 + 256); const share = (G, x0, x1, y0, y1) => { let s = 0, n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { s += G[y * 64 + x] / 255; n++; } return s / n; };
+  const px = april(), was = gridOf(px, 256, 256, 64), n = markCrowns(px, 256, wood), now = gridOf(px, 256, 256, 64); assert.ok(n > 30000, `${n}`);
+  assert.ok(share(was, 0, 27, 0, 29) < 0.6); assert.equal(share(now, 0, 27, 0, 29), 1); assert.equal(share(now, 29, 35, 0, 64), 0, 'the run stays open'); assert.equal(share(now, 0, 27, 30, 31), 0, 'so does the road'); assert.equal(share(now, 0, 27, 51, 64), share(was, 0, 27, 51, 64), 'no woods on the map: as it was');
+  const at = treesOf(px, 256, 256, 6, 5000, 3), seen = { run: 0, wood: 0 }; for (let i = 0; i < at.length; i += 3) seen[at[i] * 256 > 114 && at[i] * 256 < 142 ? 'run' : 'wood']++; assert.equal(seen.run, 0); assert.ok(seen.wood > 400, `${seen.wood}`);
+  const dry = april(); markCrowns(dry, 256, wood, false); const q = gridOf(dry, 256, 256, 64); assert.ok(share(q, 0, 27, 0, 29) < 0.75 && share(q, 0, 27, 0, 29) >= share(was, 0, 27, 0, 29), 'in open pine country olive brush is no tree, only the shade is');
+  const t = tintOf(px, 256, 256, 2), plain = tintOf(april(), 256, 256, 2); assert.ok(t[0] > plain[0], 'the open ground takes its colour from the run, not from the crowns'); assert.equal(markCrowns(april(), 256, null), 0);
+});
+test('ground noted as open stays open, and the photo itself keeps every colour', () => {
+  const px = april(), same = april(), wood = new Uint8Array(256 * 256).fill(1); px[3] = CLEAR; markCrowns(px, 256, wood); assert.equal(px[3], CLEAR); assert.equal(px[7], TREE); for (let k = 0; k < px.length; k += 4) if (px[k] !== same[k] || px[k + 1] !== same[k + 1] || px[k + 2] !== same[k + 2]) assert.fail(`${k}`);
+});
+test('the north-west coast: fir and cedar with some alder, up to a height; inland and the Sierra are as they were', () => {
+  for (const [lat, lon] of [[49.7016, -123.13], [49.37, -123.02], [50.115, -122.95]]) { assert.equal(regionAt(lat, lon).id, 'north-west'); assert.ok(leafyShare(50, lat, lon) <= 0.25 && leafyShare(50, lat, lon) > 0.1); assert.equal(leafyShare(1200, lat, lon), 0); }
+  for (const [lat, lon] of [[44.0, -121.33], [39.27, -120.13], [50.88, -119.9]]) assert.notEqual(regionAt(lat, lon)?.id, 'north-west');
 });

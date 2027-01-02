@@ -13,6 +13,8 @@ export const REGIONS = [
   // (Appalachian spruce line: about 1680 m at 35 N, coming down 100 m a degree)
   { id: 'east-america', box: [28, 48, -97, -60], share: 0.86, line: (lat) => 1680 - 100 * (lat - 35), photo: true, green: [49, 66, 33], pines: 0.7 },
   { id: 'australia', box: [-44, -10, 112, 154], share: 1, line: () => 9000, photo: false, green: [70, 77, 46], tint: [1.22, 1.0, 0.92], pines: 0 },
+  // the wet coast of the north-west: fir, hemlock and cedar, with alder and maple among them in the valleys and where it was logged. Its photo is from April over Squamish
+  { id: 'north-west', box: [41.8, 60, -136, -121.7], share: 0.22, line: () => 1000, photo: false, green: [46, 62, 33], pines: 0.7 },
   { id: 'europe', box: [36, 60, -11, 32], share: 0.5, line: () => 1450, photo: false, green: [54, 74, 42], pines: 0.7 },
   { id: 'east-asia', box: [30, 46, 120, 146], share: 0.7, line: (lat) => 1600 - 100 * (lat - 36), photo: false, green: [56, 76, 42], pines: 0.7 },
 ];

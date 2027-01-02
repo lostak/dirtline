@@ -1,7 +1,7 @@
 // Loads and decodes map tiles off the main thread so the game never stutters while the world streams in.
 import { paintAutumn, turningShare } from './autumn.js';
 import { greenAt, greenUp } from './greenup.js';
-import { findTrees, groundTint, canopyGrid, coverGrid, canopy as treeAt, outOfGloom } from './decode.js';
+import { findTrees, groundTint, canopyGrid, coverGrid, markCrowns, canopy as treeAt, outOfGloom } from './decode.js';
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 const gridCaches = new Map();   // per tile: heights + RTIN error map, reused while the rider moves
@@ -161,7 +161,7 @@ self.onmessage = async (e) => {
       // the photo, put together from its tiles. On a canvas only where that can't be helped (src/pixels.js)
       const N = m.size; let cv = null, g = null, shot = null;
       const canvas = () => { if (g) return g; cv = new OffscreenCanvas(N, N); g = cv.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#56603f'; g.fillRect(0, 0, N, N); return g; };
-      const step = N / m.n, onMap = m.woods && m.woods.map ? woodsOf(m.at) : null, clouds = m.sky ? mapsOf(m.at).map((w) => [w, mapAt(w, (z, x, y) => pixelsOf(tileUrl(m.sky, z, x, y)), breath)]) : [];   // (asked for beside the photo, not after it)
+      const step = N / m.n, onMap = m.at && !m.fun && (m.wood || m.woods && m.woods.map) ? woodsOf(m.at) : null, clouds = m.sky ? mapsOf(m.at).map((w) => [w, mapAt(w, (z, x, y) => pixelsOf(tileUrl(m.sky, z, x, y)), breath)]) : [];   // (asked for beside the photo, not after it)
       let ok = 0, sharp = 0, bare = 0;
       if (m.fun) { shot = new ImageData(N, N); paintFun(shot.data, N, m.at); ok = 1; }
       else if (m.baked) ok = await drawCuts(canvas(), m.baked, (url) => bakedImage(url, fetchBitmap));
@@ -191,6 +191,7 @@ self.onmessage = async (e) => {
       if (!m.fun) outOfGloom(px, N);
       const region = m.woods && REGIONS.find((r) => r.id === m.woods.id), aspens = m.woods && m.woods.id === 'aspen', leaf = aspens ? undefined : m.woods ? leafOut(px, N, await onMap, region, inLeaf) : undefined;
       markFields(px, N, [await onMap, 1], [leaf, 128], ...(region && region.photo ? [inLeaf] : []));   // (from here on px is only read for what grows where)
+      if (m.trees) markCrowns(px, N, await onMap, m.wood !== 'pines');
       const woodsPale = aspens ? paleWoods(px, N, inLeaf) : undefined;
       if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); cover = coverGrid(px, N, N); }
       const spires = m.spires ? findSpires(px, N, N, m.spires.n, m.spires.seed) : null;

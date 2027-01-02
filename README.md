@@ -185,6 +185,10 @@ each other; who has handed over is set down at their next flags (`src/relay.js`,
 - Hips: in bends of 20 to 37 degrees on gravity trails, too sharp for a tabletop and too gentle for a berm, stands a jump whose landing points down the next stretch. You carve off the lip, turn the bike in the air with the steering, and the tyres take you round on the landing. `src/hips.js` chooses the bends, bends the tabletop and says how far you came round.
   Not for navigation.
 
+**Where the woods are** comes from the photo and the map together. Crowns in a low sun look olive and the shade between them black, which by colour alone is no tree, so in woods that
+OpenStreetMap knows only a clear gap (a meadow, rock, a road, a ski run) is a gap: Squamish, photographed in April, has 59% tree cover along its trails and not 27%. In the open pine country
+of the American West only the shade counts, as the olive there is brush (`markCrowns` in `src/decode.js`, checked in `tests/woods.accuracy.test.js`).
+
 ## Code
 
 Static site, no build step (ES modules). GitHub Pages serves the repo root.

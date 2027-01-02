@@ -8,7 +8,8 @@ export const HIDE = {
   R: 200,              // m from where it began that you can hide
   REACH: 6, UP: 3,     // m: this near and they are found; m of height that don't count (two phones' ground is not quite the same)
   OUT: 15000,          // ms too far off, on a lift or away, and you are found as well
-  HOP: 30,             // m set down somewhere else while you hide: it is over for you (a reset beside the trail is nothing)
+  HOP: 30,             // m set down somewhere else while the others look for you: it is over for you (a reset beside the trail is nothing)
+  LAG: 2000,           // ms into the search: word of one from just before it may still be on its way
   WAIT: 5000,          // ms: a seeker who was set down somewhere ("Ride to") finds nobody yet
   BELL: 15000, RING: 4500,   // ms from ring to ring; so long the words tell which way it came from
 };
@@ -38,7 +39,7 @@ export class HideSeek {
     this.at = next; if (this.ph === 'hide' && !this.home) { const s = next.get(this.seeker); if (s) { this.home = { lat: s.lat, lon: s.lon, x: s.x, z: s.z }; this.n++; return true; } }
     if (this.ph !== 'seek') return false; let news = false; const seekers = [...next].filter(([id, r]) => this.p.get(id) !== 0 && r.here && !r.down && !(now - r.jump < HIDE.WAIT));
     for (const id of this.hidden()) {
-      const r = next.get(id); if (r && r.off) { this.find(id, null, now); news = true; continue; }
+      const r = next.get(id); if (r && r.off && now - this.began >= HIDE.LAG) { this.find(id, null, now); news = true; continue; }
       if (!r || !r.here || (this.home && flat(r, this.home) > HIDE.R)) { if (!this.late.has(id)) this.late.set(id, now); if (now - this.late.get(id) >= HIDE.OUT) { this.find(id, null, now); news = true; } if (!r || !r.here) continue; } else this.late.delete(id);
       let by = null, d = HIDE.REACH; for (const [s, q] of seekers) { const v = far(q, r); if (v <= d) { d = v; by = s; } } if (by && this.p.get(id) === 0) { this.find(id, by, now); news = true; }
     }
